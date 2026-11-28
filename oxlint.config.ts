@@ -59,6 +59,10 @@ export default defineConfig({
   rules: {
     curly: ['error', 'multi-line'],
     'no-var': 'error',
+    // Every `as` (but `as const`) skips a check the compiler would make; type
+    // or decode the value instead. A warning, so files marked
+    // // @effect-migrated fail on it (tests/effect-migrated.test.ts).
+    'typescript/consistent-type-assertions': ['warn', { assertionStyle: 'never' }], // 347
     'vitest/no-standalone-expect': [
       'error',
       { additionalTestBlockFunctions: effectTestBlockFunctions },
@@ -105,6 +109,8 @@ export default defineConfig({
       // apps/agent and apps/desktop repeat the server boundary.
       files: [
         'apps/agent/src/*',
+        'apps/agent/src/contract/**',
+        'apps/agent/src/execution/**',
         'apps/agent/src/session/**',
         'apps/desktop/src/*',
         'apps/desktop/src/components/**',
@@ -123,10 +129,18 @@ export default defineConfig({
     {
       files: [
         'apps/server/src/auth/**',
+        'apps/server/src/capabilities/**',
+        'apps/server/src/features/**',
+        'apps/server/src/integrations/search/**',
         'apps/server/src/memory/**',
+        'apps/server/src/platform/**',
+        'apps/server/src/settings/**',
+        'apps/server/src/telemetry/**',
         'packages/game-data/src/**',
         'packages/releases/src/**',
         'packages/wow-bridge/src/**',
+        // engine/entry.mjs runs inside the packaged engine, without Effect.
+        'scripts/**/*.ts',
       ],
       rules: {
         'no-restricted-imports': ['error', effectRestrictedImports],

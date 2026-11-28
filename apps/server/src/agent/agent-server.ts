@@ -5,57 +5,65 @@ import { bodyLimit } from 'hono/body-limit';
 import { getRequestListener, type HttpBindings } from '@hono/node-server';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { rpcRequests } from '@wisp/agent/contract/agent-rpc';
-import { Effect, Schema } from 'effect';
+import { Cause, Effect, Exit, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { routineEvents } from '@wisp/protocol/routines';
-import { panelInput } from '@wisp/agent/contract/panels';
-import { simulationInput, simulationNeedsLiveState } from '@wisp/agent/contract/simulation';
+import { simulationNeedsLiveState } from '@wisp/agent/contract/simulation';
 import { databaseRequest } from '@wisp/agent/contract/database';
+import { KeyedRecord } from '@wisp/agent/contract/tool-inputs';
 import { wowheadQuery, type WebSearchQuery } from '@wisp/protocol/search';
 import type { Chat } from '../chat/events.ts';
-import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
+import type { TurnRunner } from '#/turns';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
-import type { CapabilitySettings } from '../integrations/capabilities.ts';
 import type { RoutineStore } from '../routines/routine-store.ts';
 import type { PanelStore } from '../panels/panel-store.ts';
 import type { TheWoWDB } from '../integrations/thewowdb/index.ts';
 import type { Simulator } from '../integrations/simulation/simulator.ts';
-import type { ModelConnections } from '../models/model-connections.ts';
+import type { PromiseModelConnections } from '../models/connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
+import { SessionState } from '#/session';
+import type { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { proxyConnectionModel } from '../models/model-proxy.ts';
 import { createModelProxy } from '../models/model-proxy.ts';
-import type { WowheadSearch } from '../integrations/search/web-search.ts';
-import type { UsageTelemetry } from '../telemetry.ts';
+import type { WebSearch } from '#/integrations/search';
+import type { WebSearchTelemetry } from '#/telemetry';
 import { chooseChatModel } from '../chat/chat-model.ts';
 import { characterIdentity, conversationTitle } from '../chat/context.ts';
 interface AgentDependencies {
-  telemetry?: Pick<UsageTelemetry, 'webSearch'>;
+  /** `runtime.ts` adapts `UsageTelemetry` to it; remove it when this server migrates. */
+  telemetry?: { webSearch(search: WebSearchTelemetry): void };
   token: string;
   auth: PromiseChatGPTAuth;
-  connections: ModelConnections;
+  connections: Pick<PromiseModelConnections, 'models' | 'selection' | 'forward'>;
   /** Records why model requests failed, for chat telemetry. */
   modelFailures?: ModelFailures;
-  webSearch: WowheadSearch;
-  capabilitySettings: CapabilitySettings;
+  webSearch: WebSearch['Service'];
+  capabilitySettings: { enabled: (id: string) => boolean };
   routineStore: RoutineStore;
   panelStore: PanelStore;
   database: TheWoWDB['Service'];
   simulator: Simulator['Service'];
-  getChats: () => Chat[];
+  getChats: () => readonly Chat[];
   currentTransport: () => string;
   defaultModel: () => string;
   readSimulationCharacter: (chat?: string) => Promise<unknown>;
-  changed: () => void;
-  presentReply: (
-    chat: Chat,
-    callId: string,
-    presentation: ReplyPresentation,
-    signal: AbortSignal,
-  ) => Promise<ReplyPresentation>;
+  /** Told when the agent changes routines or panels the snapshot shows. */
+  snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
+  /** Accepts a presentation of the chat's running turn; a hang-up interrupts it. */
+  presentReply: TurnRunner['Service']['present'];
 }
 type AgentContext = Context<{ Bindings: HttpBindings }>;
 // Web search requests are strict, like the protocol schema they use.
 const decodeWebSearch = Schema.decodeUnknownSync(wowheadQuery, rejectUnknownKeys);
+// Database requests are strict, like their contract.
+const decodeDatabase = Schema.decodeUnknownSync(databaseRequest, rejectUnknownKeys);
+// A knowledge request: its operation, if any, and every other key as sent but an
+// own `__proto__`, which zod's `passthrough` dropped.
+const decodeKnowledge = Schema.decodeUnknownSync(
+  Schema.StructWithRest(Schema.Struct({ operation: Schema.optionalKey(Schema.String) }), [
+    KeyedRecord(Schema.String, Schema.Unknown),
+  ]),
+);
 // The agent shows these messages to the model, so they are passed through unsanitized.
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // Aborts the game, simulator or search work when the agent hangs up before the reply is written.
@@ -72,6 +80,7 @@ function abortOnHangUp(c: AgentContext) {
 export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependencies) {
   // Runs migrated services from the Hono handlers; a hang-up interrupts the run.
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const session = yield* SessionState;
   const proxyChatGPT = yield* createModelProxy(deps.auth, deps.modelFailures);
   const {
     token,
@@ -86,7 +95,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     currentTransport,
     defaultModel,
     readSimulationCharacter,
-    changed,
+    snapshot,
   } = deps;
   const expected = Buffer.from('Bearer ' + token);
   const app = new Hono<{ Bindings: HttpBindings }>();
@@ -97,6 +106,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       return c.text('Forbidden', 403);
     }
     await next();
+    return undefined;
   });
 
   // Model proxies stream on the raw Node request and response.
@@ -145,7 +155,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
         ...selected,
         ...(await connections.selection(selected.model)),
         webSearchAvailable:
-          capabilitySettings.enabled('tool:web_search') && webSearch.available(selected.model),
+          capabilitySettings.enabled('tool:web_search') &&
+          (await runPromise(webSearch.provider(selected.model))) !== undefined,
         contextWindow: models.find((m) => m.slug === selected.model)?.contextWindow,
       });
     } catch (error) {
@@ -215,7 +226,9 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
 
   tool('/present', async ({ raw, chat, signal }) => {
     const data = rpcRequests.present.parse(raw);
-    return deps.presentReply(chat, data.callId, data.presentation, signal());
+    return runPromise(deps.presentReply(chat, data.callId, data.presentation), {
+      signal: signal(),
+    });
   });
 
   tool(
@@ -225,8 +238,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       if (chat.proactive || !capabilitySettings.enabled('tool:simulate_dps')) {
         throw Error('DPS simulation is disabled or not allowed for automatic suggestions.');
       }
-      const { agentSession: _session, ...args } = data;
-      const input = simulationInput.parse(args);
+      // The request decodes the simulation's own schema, defaults included.
+      const { agentSession: _session, ...input } = data;
       const abort = signal();
       const needsLiveState = simulationNeedsLiveState(input);
       const snapshot = needsLiveState ? await readSimulationCharacter(chat.id) : undefined;
@@ -244,7 +257,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
 
   const knowledge = (route: '/database' | '/wowhead') =>
     tool(route, async ({ raw, chat, signal }) => {
-      const data = z.object({ operation: z.string().optional() }).passthrough().parse(raw);
+      const data = decodeKnowledge(raw);
       const name =
         route === '/wowhead'
           ? 'web_search'
@@ -258,7 +271,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       const { agentSession: _session, ...args } = data;
       return route === '/database'
         ? // Hanging up interrupts the lookup, which cancels its request.
-          runPromise(database.query(databaseRequest.parse(args)), { signal: abort })
+          runPromise(database.query(decodeDatabase(args)), { signal: abort })
         : measuredWebSearch(
             decodeWebSearch(args),
             chat.modelSettings?.model || defaultModel(),
@@ -266,28 +279,34 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
           );
     });
   // Web search is the slowest tool, so record its budget and outcome to tune depth defaults.
-  async function measuredWebSearch(query: WebSearchQuery, model: string, abort: AbortSignal) {
+  // A hang-up interrupts the search, which cancels its requests.
+  function measuredWebSearch(query: WebSearchQuery, model: string, abort: AbortSignal) {
     const started = performance.now();
-    try {
-      const result = await webSearch.search(query, model, abort);
-      deps.telemetry?.webSearch({
-        depth: query.depth,
-        provider: result.provider,
-        outcome: result.status,
-        duration: performance.now() - started,
-        resultCount: result.sources.length,
-      });
-      return result;
-    } catch (error) {
-      deps.telemetry?.webSearch({
-        depth: query.depth,
-        provider: undefined,
-        outcome: 'failed',
-        duration: performance.now() - started,
-        resultCount: 0,
-      });
-      throw error;
-    }
+    const record = (outcome: string, provider: string | undefined, resultCount: number) =>
+      Effect.sync(() =>
+        deps.telemetry?.webSearch({
+          depth: query.depth,
+          provider,
+          outcome,
+          duration: performance.now() - started,
+          resultCount,
+        }),
+      );
+    return runPromise(
+      webSearch.search(query, model).pipe(
+        Effect.onExit((exit) =>
+          Exit.isSuccess(exit)
+            ? record(exit.value.status, exit.value.provider, exit.value.sources.length)
+            : Cause.hasInterruptsOnly(exit.cause)
+              ? // A cancelled search counts as unavailable from the provider it chose.
+                Effect.flatMap(webSearch.provider(model), (provider) =>
+                  record('unavailable', provider, 0),
+                )
+              : record('failed', undefined, 0),
+        ),
+      ),
+      { signal: abort },
+    );
   }
   knowledge('/database');
   knowledge('/wowhead');
@@ -304,7 +323,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     const routines = ['save', 'pause', 'resume', 'remove'].includes(input.operation)
       ? await routineStore.mutate(chat.characterKey, input, chat.id)
       : routineStore.list(chat.characterKey);
-    changed();
+    await runPromise(snapshot.invalidate);
     return input.operation === 'catalog'
       ? {
           events: routineEvents,
@@ -333,12 +352,13 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     if (!chat.characterKey) {
       throw Error('A fresh character identity is required');
     }
-    const input = panelInput.parse(data.input);
+    // The request decodes the panel input's own schema.
+    const { input } = data;
     const panels =
       input.operation === 'save' || input.operation === 'remove'
         ? await panelStore.mutate(chat.characterKey, input)
         : panelStore.list(chat.characterKey);
-    changed();
+    await runPromise(snapshot.invalidate);
     return input.operation === 'get'
       ? { panel: panels.find((p) => p.id === input.id) || null }
       : input.operation === 'list'
@@ -364,7 +384,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     }
     chat.title = title;
     chat.titleGenerated = true;
-    changed();
+    await runPromise(session.commit);
     return { title };
   });
 

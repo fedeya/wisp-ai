@@ -18,19 +18,14 @@ const sourceFolder = 'apps/server/src';
 /** Today's files at the `src/` root. A file may leave this list, never join it. */
 const rootFiles = new Set([
   'account-operations.ts',
-  'app-config.ts',
   'application-database.ts',
-  'bridge-config.ts',
   'errors.ts',
-  'features.ts',
   'json-file.ts',
   'logger.ts',
   'loopback-server.ts',
   'main.ts',
   'runtime-resources.ts',
   'runtime.ts',
-  'session-state.ts',
-  'telemetry.ts',
 ]);
 
 /** The composition root wires every domain's internals until phase 5 replaces it. */

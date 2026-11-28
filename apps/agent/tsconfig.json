@@ -1,5 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "exactOptionalPropertyTypes": false, "noUncheckedIndexedAccess": true },
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": false,
+    "noUncheckedIndexedAccess": true
+  },
   "include": ["src/**/*.ts", "tests/**/*.ts", "vitest*.config.ts", "evals/**/*.ts"]
 }

@@ -2,7 +2,7 @@
 import { Context, Effect, Layer, Redacted, Schema, Stream } from 'effect';
 import type { Duration } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { AppConfig } from '../app-config.ts';
+import { AppConfig } from '#/platform/config';
 
 /** The most output a helper may print before the call fails, in decoded characters. */
 const MAX_OUTPUT = 1024 * 1024;
@@ -41,9 +41,11 @@ export interface HelperOptions {
   readonly command: readonly [executable: string, ...args: string[]];
   /** How long one call may run before the helper is stopped. */
   readonly timeout?: Duration.Input;
+  /** Variables set for the helper on top of this process's environment. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
-const make = Effect.fnUntraced(function* ({ command, timeout = '10 seconds' }: HelperOptions) {
+const make = Effect.fnUntraced(function* ({ command, timeout = '10 seconds', env }: HelperOptions) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const [executable, ...prefix] = command;
 
@@ -53,6 +55,8 @@ const make = Effect.fnUntraced(function* ({ command, timeout = '10 seconds' }: H
         ChildProcess.make(executable, [...prefix, '--secret', operation, key], {
           detached: false,
           stderr: 'ignore',
+          env,
+          extendEnv: true,
         }),
       );
       // A helper can exit without reading its input, which fails this write
