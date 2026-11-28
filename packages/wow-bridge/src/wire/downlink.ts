@@ -1,12 +1,23 @@
+// @effect-migrated
 // Reusable downlink state messages. Paths use JSON/JavaScript's zero-based indexes.
+import { Predicate, Result, Schema } from 'effect';
 import { deflateSync } from 'node:zlib';
 import { MAX_DECODED_BYTES, MAX_ENCODED_BYTES } from './mailbox.ts';
 
 export { parseDownlinkAck, type DownlinkAck } from './protocol.ts';
 
+/** A downlink state, envelope or patch that cannot be prepared or applied. */
+export class DownlinkError extends Schema.TaggedError<DownlinkError>()('DownlinkError', {
+  message: Schema.String,
+}) {}
+
+const failure = (message: string) => Result.fail(new DownlinkError({ message }));
+
 export const MAX_PATCH_OPERATIONS = 4096;
 export const MAX_STATE_DEPTH = 32;
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Json = Schema.MutableJson;
+/** A complete downlink state: a JSON object with a positive revision. */
+type State = { [key: string]: Json; rev: number };
 export type StatePath = (string | number)[];
 export type StateOperation =
   | ['s', StatePath, Json]
@@ -18,16 +29,22 @@ export type DownlinkEnvelope =
   | { r: number; b: number; p: StateOperation[] };
 const unsafe = new Set(['__proto__', 'constructor', 'prototype']);
 const own = (value: object, key: string | number) => Object.hasOwn(value, key);
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
+const isJsonObject = (value: Json): value is Schema.MutableJsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const revision = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) > 0;
 const unsigned = (value: unknown, maximum: number): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= maximum;
 
-function validateJson(value: unknown, depth = 0): asserts value is Json {
+/** Fails with `message` when the input did not decode. */
+const decodeOr = <A>(decoded: Result.Result<A, unknown>, message: string) =>
+  Result.mapError(decoded, () => new DownlinkError({ message }));
+
+/** Checks that a value is JSON data that the addon can hold. */
+function validateJson(value: unknown, depth = 0): Result.Result<void, DownlinkError> {
   if (depth > MAX_STATE_DEPTH) {
-    throw Error('Downlink state is nested too deeply');
+    return failure('Downlink state is nested too deeply');
   }
   if (
     value === null ||
@@ -35,95 +52,121 @@ function validateJson(value: unknown, depth = 0): asserts value is Json {
     typeof value === 'boolean' ||
     (typeof value === 'number' && Number.isFinite(value))
   ) {
-    return;
+    return Result.void;
   }
-  if (Array.isArray(value)) {
+  if (isList(value)) {
     for (let index = 0; index < value.length; index++) {
       if (!own(value, index)) {
-        throw Error('Sparse downlink arrays are invalid');
+        return failure('Sparse downlink arrays are invalid');
       }
-      validateJson(value[index], depth + 1);
+      const item = validateJson(value[index], depth + 1);
+      if (Result.isFailure(item)) return item;
     }
-    return;
+    return Result.void;
   }
-  if (record(value)) {
+  if (Predicate.isObject(value)) {
     for (const [key, child] of Object.entries(value)) {
       if (unsafe.has(key)) {
-        throw Error('Unsafe downlink state key');
+        return failure('Unsafe downlink state key');
       }
-      validateJson(child, depth + 1);
+      const field = validateJson(child, depth + 1);
+      if (Result.isFailure(field)) return field;
     }
-    return;
+    return Result.void;
   }
-  throw Error('Downlink state must be JSON data');
+  return failure('Downlink state must be JSON data');
 }
 
-function state(value: unknown): { [key: string]: Json } {
-  if (!record(value) || !revision(value.rev)) {
-    throw Error('Downlink state needs a positive revision');
+function state(value: Json): Result.Result<State, DownlinkError> {
+  if (!isJsonObject(value) || !revision(value.rev)) {
+    return failure('Downlink state needs a positive revision');
   }
-  validateJson(value);
-  return value;
+  const rev = value.rev;
+  return Result.map(validateJson(value), () => ({ ...value, rev }));
 }
+
+const parseJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.MutableJson));
+
+// JSON.stringify throws on a BigInt, a cycle or a throwing toJSON.
+const stringify = (value: unknown) =>
+  Result.try({
+    try: () => JSON.stringify(value),
+    catch: (cause) =>
+      new DownlinkError({ message: cause instanceof Error ? cause.message : String(cause) }),
+  });
+
+/** `value` as JSON.stringify writes it and JSON.parse reads it back. */
+const jsonCopy = (value: unknown) =>
+  Result.flatMap(stringify(value), (json) =>
+    decodeOr(parseJson(json), 'Downlink state must be JSON data'),
+  );
 
 // Normalize producer objects exactly as the existing bulk JSON publication does.
-function normalize(value: unknown): { [key: string]: Json } {
-  const json = JSON.stringify(value);
-  if (json === undefined || Buffer.byteLength(json) > MAX_DECODED_BYTES) {
-    throw Error('Downlink state exceeds decoded limit');
-  }
-  return state(JSON.parse(json));
+function normalize(value: unknown): Result.Result<State, DownlinkError> {
+  return Result.gen(function* () {
+    const json = yield* stringify(value);
+    if (json === undefined || Buffer.byteLength(json) > MAX_DECODED_BYTES) {
+      return yield* failure('Downlink state exceeds decoded limit');
+    }
+    return yield* state(yield* decodeOr(parseJson(json), 'Downlink state must be JSON data'));
+  });
 }
 
-function diff(before: Json, after: Json, path: StatePath, operations: StateOperation[]) {
+/**
+ * Appends the operations that turn `before` into `after`. Returns false when
+ * the patch would need more than MAX_PATCH_OPERATIONS operations.
+ */
+function diff(before: Json, after: Json, path: StatePath, operations: StateOperation[]): boolean {
   if (before === after) {
-    return;
+    return true;
   }
   const add = (operation: StateOperation) => {
     if (operations.length >= MAX_PATCH_OPERATIONS) {
-      throw Error('Downlink patch operation limit reached');
+      return false;
     }
     operations.push(operation);
+    return true;
   };
   if (Array.isArray(before) && Array.isArray(after)) {
     for (const [index, value] of after.entries()) {
       const next = [...path, index];
       // JSON arrays are dense, so only an index past the end of `before` reads as undefined.
       const previous = before[index];
-      if (previous === undefined) {
-        add(['s', next, value]);
-      } else {
-        diff(previous, value, next, operations);
+      const fits =
+        previous === undefined ? add(['s', next, value]) : diff(previous, value, next, operations);
+      if (!fits) {
+        return false;
       }
     }
-    if (after.length < before.length) {
-      add(['l', path, after.length]);
-    }
-  } else if (record(before) && record(after)) {
+    return after.length < before.length ? add(['l', path, after.length]) : true;
+  }
+  if (isJsonObject(before) && isJsonObject(after)) {
     for (const key of Object.keys(before)) {
-      if (!own(after, key)) {
-        add(['d', [...path, key]]);
+      if (!own(after, key) && !add(['d', [...path, key]])) {
+        return false;
       }
     }
     for (const [key, child] of Object.entries(after)) {
       // JSON holds no undefined values, so only a field `before` lacks reads as undefined.
       const previous = own(before, key) ? before[key] : undefined;
-      if (previous === undefined) {
-        add(['s', [...path, key], child]);
-      } else {
-        diff(previous, child, [...path, key], operations);
+      const next = [...path, key];
+      const fits =
+        previous === undefined ? add(['s', next, child]) : diff(previous, child, next, operations);
+      if (!fits) {
+        return false;
       }
     }
-  } else if (
+    return true;
+  }
+  if (
     path.length &&
     typeof before === 'string' &&
     typeof after === 'string' &&
     after.startsWith(before)
   ) {
-    add(['a', path, after.slice(before.length)]);
-  } else {
-    add(['s', path, after]);
+    return add(['a', path, after.slice(before.length)]);
   }
+  return add(['s', path, after]);
 }
 
 function encode(envelope: DownlinkEnvelope) {
@@ -136,148 +179,191 @@ function encode(envelope: DownlinkEnvelope) {
 }
 
 export function prepareDownlink(snapshot: unknown, base?: unknown) {
-  const next = normalize(snapshot);
-  const r = Number(next.rev);
-  let body = encode({ r, s: next });
-  let full = true;
-  if (base !== undefined) {
-    const previous = normalize(base);
-    if (Number(previous.rev) < r) {
-      try {
-        const operations: StateOperation[] = [];
-        diff(previous, next, [], operations);
-        if (operations.length <= MAX_PATCH_OPERATIONS) {
-          const patch = encode({ r, b: Number(previous.rev), p: operations });
-          if (patch && (!body || patch.length < body.length)) {
-            body = patch;
-            full = false;
-          }
+  return Result.gen(function* () {
+    const next = yield* normalize(snapshot);
+    const r = next.rev;
+    let body = encode({ r, s: next });
+    let full = true;
+    if (base !== undefined) {
+      const previous = yield* normalize(base);
+      const operations: StateOperation[] = [];
+      // An overly complex delta is optional; the complete state is canonical.
+      if (previous.rev < r && diff(previous, next, [], operations)) {
+        const patch = encode({ r, b: previous.rev, p: operations });
+        if (patch && (!body || patch.length < body.length)) {
+          body = patch;
+          full = false;
         }
-      } catch {
-        // An overly complex delta is optional; the complete state is canonical.
       }
     }
-  }
-  if (!body) {
-    throw Error('Downlink message exceeds transport limits');
-  }
-  return { revision: r, body, full };
+    if (!body) {
+      return yield* failure('Downlink message exceeds transport limits');
+    }
+    return { revision: r, body, full };
+  });
 }
 
-function path(value: unknown): asserts value is StatePath {
-  if (
-    !Array.isArray(value) ||
-    value.length > MAX_STATE_DEPTH ||
-    value.some(
-      (part) =>
-        !(typeof part === 'string' && !unsafe.has(part)) &&
-        !(typeof part === 'number' && unsigned(part, MAX_DECODED_BYTES)),
-    )
-  ) {
-    throw Error('Invalid downlink path');
-  }
+const Revision = Schema.Int.check(Schema.isGreaterThan(0));
+const decodeRevised = Schema.decodeUnknownResult(Schema.Struct({ r: Revision }));
+const decodeComplete = Schema.decodeUnknownResult(
+  Schema.Struct({ r: Revision, s: Schema.Unknown }),
+  { onExcessProperty: 'error' },
+);
+const decodePatch = Schema.decodeUnknownResult(
+  Schema.Struct({
+    r: Revision,
+    b: Revision,
+    p: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(MAX_PATCH_OPERATIONS)),
+  }),
+  { onExcessProperty: 'error' },
+);
+const decodeOperation = Schema.decodeUnknownResult(
+  Schema.TupleWithRest(Schema.Tuple([Schema.Literals(['s', 'd', 'l', 'a'])]), [Schema.Unknown]),
+);
+const decodePath = Schema.decodeUnknownResult(
+  Schema.Array(
+    Schema.Union([
+      Schema.String.check(Schema.makeFilter((part: string) => !unsafe.has(part))),
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_DECODED_BYTES })),
+    ]),
+  ).check(Schema.isMaxLength(MAX_STATE_DEPTH)),
+);
+
+/**
+ * A patch operation whose kind, path and argument count are checked, and a
+ * replacement's value is JSON data. The other values are checked as they apply.
+ */
+type Operation =
+  | { kind: 'd'; path: StatePath }
+  | { kind: 's' | 'l' | 'a'; path: StatePath; value: unknown };
+
+function operation(entry: unknown): Result.Result<Operation, DownlinkError> {
+  return Result.gen(function* () {
+    const decoded = yield* decodeOr(decodeOperation(entry), 'Invalid downlink operation');
+    const [kind, location, value] = decoded;
+    const path = [...(yield* decodeOr(decodePath(location), 'Invalid downlink path'))];
+    if (decoded.length !== (kind === 'd' ? 2 : 3)) {
+      return yield* failure('Invalid downlink operation arguments');
+    }
+    if (kind === 'd') {
+      return { kind, path };
+    }
+    if (kind === 's') {
+      yield* validateJson(value);
+    }
+    return { kind, path, value };
+  });
 }
 
-function child(container: Json, key: string | number): Json {
+function child(container: Json, key: string | number): Result.Result<Json, DownlinkError> {
   // JSON holds no undefined values, so only a missing element or field reads as undefined.
   const value =
     Array.isArray(container) && typeof key === 'number'
       ? container[key]
-      : record(container) && typeof key === 'string' && own(container, key)
+      : isJsonObject(container) && typeof key === 'string' && own(container, key)
         ? container[key]
         : undefined;
-  if (value === undefined) {
-    throw Error('Downlink path does not exist');
-  }
-  return value;
+  return value === undefined ? failure('Downlink path does not exist') : Result.succeed(value);
 }
 
-export function applyDownlink(envelope: unknown, base?: unknown): { [key: string]: Json } {
-  if (!record(envelope) || !revision(envelope.r)) {
-    throw Error('Invalid downlink envelope');
+function walk(root: Json, path: StatePath): Result.Result<Json, DownlinkError> {
+  let current = root;
+  for (const key of path) {
+    const next = child(current, key);
+    if (Result.isFailure(next)) return next;
+    current = next.success;
   }
-  const r = envelope.r;
-  let result: Json;
-  if (own(envelope, 's')) {
-    if (Object.keys(envelope).some((key) => key !== 'r' && key !== 's')) {
-      throw Error('Invalid complete downlink envelope');
-    }
-    result = normalize(envelope.s);
-  } else {
-    if (
-      Object.keys(envelope).some((key) => key !== 'r' && key !== 'b' && key !== 'p') ||
-      !revision(envelope.b) ||
-      r <= envelope.b ||
-      !Array.isArray(envelope.p) ||
-      envelope.p.length > MAX_PATCH_OPERATIONS
-    ) {
-      throw Error('Invalid downlink patch envelope');
-    }
-    result = normalize(base);
-    if (result.rev !== envelope.b) {
-      throw Error('Downlink patch requires a different base revision');
-    }
-    for (const operation of envelope.p) {
-      if (!Array.isArray(operation) || !['s', 'd', 'l', 'a'].includes(operation[0])) {
-        throw Error('Invalid downlink operation');
+  return Result.succeed(current);
+}
+
+/**
+ * Applies one operation to the state under construction and returns its new
+ * root. Containers are edited in place; replacement values are copies, so the
+ * state never shares objects with the envelope.
+ */
+function apply(root: Json, operation: Operation): Result.Result<Json, DownlinkError> {
+  return Result.gen(function* () {
+    const { path } = operation;
+    // The last path part, absent only for the root path.
+    const key = path.at(-1);
+    if (operation.kind === 'l') {
+      const target = yield* walk(root, path);
+      if (!Array.isArray(target) || !unsigned(operation.value, target.length)) {
+        return yield* failure('Invalid downlink array truncation');
       }
-      const [kind, location, value] = operation;
-      path(location);
-      if (operation.length !== (kind === 'd' ? 2 : 3)) {
-        throw Error('Invalid downlink operation arguments');
+      target.length = operation.value;
+      return root;
+    }
+    if (key === undefined) {
+      if (operation.kind !== 's') {
+        return yield* failure('Cannot delete downlink root');
       }
-      if (kind === 's') {
-        validateJson(value);
+      return yield* jsonCopy(operation.value);
+    }
+    const container = yield* walk(root, path.slice(0, -1));
+    let assignment: unknown;
+    if (operation.kind === 'a') {
+      const previous = yield* child(container, key);
+      if (typeof previous !== 'string' || typeof operation.value !== 'string') {
+        return yield* failure('Invalid downlink string append');
       }
-      // The last path part, absent only for the root path.
-      const key = location.at(-1);
-      if (kind === 'l') {
-        const target = location.reduce<Json>((container, key) => child(container, key), result);
-        if (!Array.isArray(target) || !unsigned(value, target.length)) {
-          throw Error('Invalid downlink array truncation');
+      assignment = previous + operation.value;
+    } else if (operation.kind === 's') {
+      assignment = operation.value;
+    }
+    if (Array.isArray(container)) {
+      if (operation.kind === 'd' || typeof key !== 'number' || key > container.length) {
+        return yield* failure('Invalid downlink array assignment');
+      }
+      container[key] = yield* jsonCopy(assignment);
+    } else if (isJsonObject(container) && typeof key === 'string') {
+      if (operation.kind === 'd') {
+        if (!own(container, key)) {
+          return yield* failure('Cannot delete missing downlink field');
         }
-        target.length = value;
-      } else if (key === undefined) {
-        if (kind !== 's') {
-          throw Error('Cannot delete downlink root');
-        }
-        result = JSON.parse(JSON.stringify(value));
+        delete container[key];
       } else {
-        const container = location
-          .slice(0, -1)
-          .reduce<Json>((current, key) => child(current, key), result);
-        let assignment: Json = value;
-        if (kind === 'a') {
-          const previous = child(container, key);
-          if (typeof previous !== 'string' || typeof value !== 'string') {
-            throw Error('Invalid downlink string append');
-          }
-          assignment = previous + value;
-        }
-        if (Array.isArray(container)) {
-          if ((kind !== 's' && kind !== 'a') || typeof key !== 'number' || key > container.length) {
-            throw Error('Invalid downlink array assignment');
-          }
-          container[key] = JSON.parse(JSON.stringify(assignment));
-        } else if (record(container) && typeof key === 'string') {
-          if (kind === 'd') {
-            if (!own(container, key)) {
-              throw Error('Cannot delete missing downlink field');
-            }
-            delete container[key];
-          } else {
-            container[key] = JSON.parse(JSON.stringify(assignment));
-          }
-        } else {
-          throw Error('Invalid downlink assignment container');
-        }
+        container[key] = yield* jsonCopy(assignment);
       }
+    } else {
+      return yield* failure('Invalid downlink assignment container');
     }
-    // Bound the completed state too: many individually small assignments can grow it.
-    result = normalize(result);
-  }
-  if (state(result).rev !== r) {
-    throw Error('Downlink revision does not match completed state');
-  }
-  return result;
+    return root;
+  });
+}
+
+export function applyDownlink(
+  envelope: unknown,
+  base?: unknown,
+): Result.Result<State, DownlinkError> {
+  return Result.gen(function* () {
+    const { r } = yield* decodeOr(decodeRevised(envelope), 'Invalid downlink envelope');
+    let result: State;
+    if (Predicate.isObject(envelope) && own(envelope, 's')) {
+      const complete = yield* decodeOr(
+        decodeComplete(envelope),
+        'Invalid complete downlink envelope',
+      );
+      result = yield* normalize(complete.s);
+    } else {
+      const patch = yield* decodeOr(decodePatch(envelope), 'Invalid downlink patch envelope');
+      if (r <= patch.b) {
+        return yield* failure('Invalid downlink patch envelope');
+      }
+      result = yield* normalize(base);
+      if (result.rev !== patch.b) {
+        return yield* failure('Downlink patch requires a different base revision');
+      }
+      let root: Json = result;
+      for (const entry of patch.p) {
+        root = yield* apply(root, yield* operation(entry));
+      }
+      // Bound the completed state too: many individually small assignments can grow it.
+      result = yield* normalize(root);
+    }
+    if (result.rev !== r) {
+      return yield* failure('Downlink revision does not match completed state');
+    }
+    return result;
+  });
 }
