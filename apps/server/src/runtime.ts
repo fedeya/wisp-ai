@@ -385,6 +385,9 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),
       Layer.provideMerge(bridgeLogging),
+      // Turns run in the engine's own runtime: give it the server's configuration so
+      // its environment reads match what the MCP manager saw when it was tested.
+      Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
     );
     const engine = Agent.make(agentLayer);
     async function readSimulationCharacter(chat = 'desktop-simulation'): Promise<unknown> {
