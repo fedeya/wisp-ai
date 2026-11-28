@@ -1,3 +1,4 @@
+// @effect-migrated
 import { Schema } from 'effect';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import { DesktopRequestError } from '@wisp/protocol/desktop-api';

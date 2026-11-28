@@ -179,32 +179,19 @@ describe('web_fetch', () => {
           () => new Response('x'.repeat(60_000), { headers: { 'content-type': 'text/plain' } }),
         );
         const webFetch = yield* WebFetch.Service;
-        const runEffect = Effect.runPromiseWith(yield* Effect.context<never>());
-        const execute = (input: unknown, abortSignal: AbortSignal) =>
+        const execute = (input: unknown) =>
           Schema.decodeUnknownEffect(WebFetch.Input)(input).pipe(
             Effect.flatMap((decoded) =>
-              Effect.tryPromise({
-                try: () =>
-                  Promise.resolve(
-                    definition.execute(decoded, {
-                      session: { id: 'chat-a' },
-                      abortSignal,
-                      callId: 'call',
-                      webFetch,
-                      runEffect,
-                    }),
-                  ),
-                catch: (error) => (error instanceof Error ? error : new Error(String(error))),
-              }),
+              definition.execute(decoded, { session: { id: 'chat-a' }, callId: 'call' }),
             ),
+            Effect.provideService(WebFetch.Service, webFetch),
           );
-        const open = yield* Effect.abortSignal;
         // The URL is trimmed, as zod's `.url()` did.
-        const first = yield* execute({ url: ' https://example.com/guide ' }, open);
+        const first = yield* execute({ url: ' https://example.com/guide ' });
         expect(first).toMatchObject({ url: 'https://example.com/guide', truncated: true });
         const cursor = first.nextCursor ?? '';
         // The snapshot belongs to the tool call's conversation.
-        expect(yield* execute({ url: first.url, cursor }, open)).toMatchObject({
+        expect(yield* execute({ url: first.url, cursor })).toMatchObject({
           truncated: false,
         });
         expect(
@@ -213,11 +200,10 @@ describe('web_fetch', () => {
           ),
         ).toMatchObject({ _tag: 'InvalidWebCursor' });
 
-        expect(
-          Exit.isFailure(
-            yield* Effect.exit(execute({ url: 'https://example.com/other' }, AbortSignal.abort())),
-          ),
-        ).toBe(true);
+        // A call the turn stops before it runs fetches nothing.
+        const stopped = yield* Effect.forkChild(execute({ url: 'https://example.com/other' }));
+        yield* Fiber.interrupt(stopped);
+        expect(Exit.hasInterrupts(yield* Fiber.await(stopped))).toBe(true);
         expect(yield* Effect.flatMap(ImpitTest, (impit) => impit.requests)).toEqual([
           'https://example.com/guide',
         ]);

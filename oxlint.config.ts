@@ -58,6 +58,10 @@ export default defineConfig({
   },
   rules: {
     curly: ['error', 'multi-line'],
+    // AGENTS.md asks for module namespace imports at composition points
+    // (`Capabilities.layerFromFile(...)`) and Effect modules are imported the
+    // same way, so this preset rule only fights the codebase's style.
+    'import/no-namespace': 'off',
     'no-var': 'error',
     // Every `as` (but `as const`) skips a check the compiler would make; type
     // or decode the value instead. A warning, so files marked
@@ -158,7 +162,6 @@ export default defineConfig({
         '@nkzw/no-instanceof': 'warn',
         'array-callback-return': 'warn',
         'import/consistent-type-specifier-style': 'warn',
-        'import/no-namespace': 'warn',
         'jsx-a11y/control-has-associated-label': 'warn',
         'jsx-a11y/label-has-associated-control': 'warn',
         'jsx-a11y/no-noninteractive-tabindex': 'warn',

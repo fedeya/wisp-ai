@@ -17,7 +17,7 @@ export type Emit = (event: EngineEvent) => Effect.Effect<unknown>;
 /** A tool's label, or none when its label function throws. */
 const safeLabel = (label: () => string | undefined) => Result.getOrUndefined(Result.try(label));
 
-type Labels = Pick<ReturnType<typeof assembleTools>, 'labels' | 'deferred'>;
+type Labels = Pick<Effect.Success<ReturnType<typeof assembleTools>>, 'labels' | 'deferred'>;
 
 /** The input of a `tool_call`: the deferred tool it runs and that tool's input. */
 const decodeDeferredCall = Schema.decodeUnknownOption(

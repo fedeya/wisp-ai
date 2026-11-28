@@ -2,7 +2,6 @@
   "apps/server": {
     "@nkzw/no-instanceof": 10,
     "import/consistent-type-specifier-style": 55,
-    "import/no-namespace": 184,
     "no-console": 3,
     "no-empty": 1,
     "no-promise-executor-return": 19,
@@ -52,7 +51,6 @@
   "apps/agent": {
     "@nkzw/no-instanceof": 3,
     "import/consistent-type-specifier-style": 35,
-    "import/no-namespace": 83,
     "no-promise-executor-return": 3,
     "quality/no-array-filter-map": 3,
     "quality/no-chained-type-assertions": 1,
@@ -92,7 +90,6 @@
   "apps/desktop": {
     "@nkzw/no-instanceof": 2,
     "import/consistent-type-specifier-style": 54,
-    "import/no-namespace": 2,
     "jsx-a11y/control-has-associated-label": 1,
     "jsx-a11y/label-has-associated-control": 1,
     "jsx-a11y/no-noninteractive-tabindex": 3,
@@ -130,7 +127,6 @@
   "packages/protocol": {
     "array-callback-return": 1,
     "import/consistent-type-specifier-style": 1,
-    "import/no-namespace": 8,
     "quality/no-array-filter-map": 4,
     "quality/no-conditional-empty-object-spread": 2,
     "quality/no-known-value-widening": 3,
@@ -142,7 +138,6 @@
   },
   "packages/wow-bridge": {
     "import/consistent-type-specifier-style": 11,
-    "import/no-namespace": 5,
     "quality/no-array-filter-map": 1,
     "quality/no-known-value-widening": 4,
     "quality/no-object-parameters": 1,
@@ -164,12 +159,10 @@
     "vitest/valid-expect": 13
   },
   "packages/db": {
-    "import/no-namespace": 7,
     "typescript/no-unsafe-assignment": 1
   },
   "packages/game-data": {
     "import/consistent-type-specifier-style": 14,
-    "import/no-namespace": 16,
     "quality/no-array-filter-map": 1,
     "quality/no-conditional-empty-object-spread": 8,
     "quality/no-known-value-widening": 2,
@@ -185,7 +178,6 @@
   },
   "scripts": {
     "import/consistent-type-specifier-style": 4,
-    "import/no-namespace": 15,
     "no-console": 3,
     "quality/no-array-filter-map": 1,
     "quality/no-conditional-empty-object-spread": 1,
@@ -225,7 +217,6 @@
   },
   "tests": {
     "import/consistent-type-specifier-style": 1,
-    "import/no-namespace": 35,
     "no-promise-executor-return": 2,
     "quality/no-known-value-widening": 5,
     "quality/no-object-parameters": 1,

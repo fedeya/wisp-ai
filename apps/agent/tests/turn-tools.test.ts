@@ -1,21 +1,27 @@
 import { expect, it } from '@effect/vitest';
-import { asSchema } from 'ai';
-import { Effect } from 'effect';
+import { asSchema, generateText, isStepCount } from 'ai';
+import type { ToolSet } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { rejectUnknownKeys } from '@wisp/protocol/checks';
+import { Deferred, Effect, Exit, Fiber, Schema, Scope } from 'effect';
+import { NoArgs } from '../src/contract/tool-inputs.ts';
+import { defineTool, effectToolInput, ToolError } from '../src/tools/tool.ts';
 import { stepUsage } from '../src/execution/usage.ts';
 import { TurnEvents } from '../src/execution/turn-events.ts';
 import { assembleTools, SKILL, TOOL_CALL, TOOL_SEARCH } from '../src/tools/turn-tools.ts';
 
-const { tools } = assembleTools({
+const assembled = assembleTools({
   session: 'session',
   signal: AbortSignal.abort(),
   direct: {},
-  deferred: [{ name: 'map', description: 'Map.', inputSchema: {}, run: () => Promise.resolve({}) }],
+  deferred: [{ name: 'map', description: 'Map.', inputSchema: {}, run: () => Effect.succeed({}) }],
   skills: [{ name: 'gear', description: 'Gear.', instructions: 'Read the gear.' }],
 });
-const fixedTool = (name: string) => {
-  const tool = tools[name];
-  return tool ? Effect.succeed(asSchema(tool.inputSchema)) : Effect.die(new Error(name));
-};
+const fixedTool = (name: string) =>
+  Effect.flatMap(assembled, ({ tools }) => {
+    const tool = tools[name];
+    return tool ? Effect.succeed(asSchema(tool.inputSchema)) : Effect.die(new Error(name));
+  });
 
 it.effect('the fixed tools show the model the JSON Schema zod wrote for them', () =>
   Effect.gen(function* () {
@@ -91,7 +97,7 @@ it('a tool_call is shown as the deferred tool it runs, with its label', () => {
               throw new Error('label failed');
             },
           },
-          run: () => Promise.resolve({}),
+          run: () => Effect.succeed({}),
         },
       ],
     ]),
@@ -117,3 +123,144 @@ it('a tool_call is shown as the deferred tool it runs, with its label', () => {
   });
   expect(settled?.data).toEqual({ callId: 'call', outcome: 'completed', output: {} });
 });
+
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 1, text: 1, reasoning: undefined },
+};
+
+/**
+ * One model step that calls `name` with `input`, run by the AI SDK as a turn
+ * runs it: the call's result, or its error as the model reads it.
+ */
+const callTool = (tools: ToolSet, name: string, input: unknown, abortSignal?: AbortSignal) =>
+  Effect.tryPromise({
+    try: () =>
+      generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call',
+                toolName: name,
+                input: JSON.stringify(input),
+              },
+            ],
+            finishReason: { unified: 'tool-calls', raw: undefined },
+            usage,
+            warnings: [],
+          }),
+        }),
+        tools,
+        prompt: 'Call the tool.',
+        stopWhen: isStepCount(1),
+        abortSignal,
+      }),
+    catch: (error) => error,
+  }).pipe(
+    Effect.map(({ content }) =>
+      content.find((part) => part.type === 'tool-result' || part.type === 'tool-error'),
+    ),
+  );
+
+const failing = defineTool({
+  description: 'Fails.',
+  inputSchema: effectToolInput(NoArgs),
+  execute: (): Effect.Effect<unknown, ToolError> =>
+    Effect.fail(new ToolError({ message: 'No active connection for this character' })),
+});
+
+it.effect('a failed call reaches the model as its message, also through tool_call', () =>
+  Effect.gen(function* () {
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { failing },
+      deferred: [
+        { name: 'map', description: 'Map.', inputSchema: {}, run: () => Effect.succeed({}) },
+      ],
+      skills: [],
+    });
+    expect(yield* callTool(tools, 'failing', {})).toMatchObject({
+      type: 'tool-error',
+      error: { _tag: 'ToolError', message: 'No active connection for this character' },
+    });
+    expect(yield* callTool(tools, TOOL_CALL, { name: 'failing', input: {} })).toMatchObject({
+      type: 'tool-error',
+      error: { message: 'No active connection for this character' },
+    });
+    expect(yield* callTool(tools, TOOL_CALL, { name: 'missing', input: {} })).toMatchObject({
+      type: 'tool-error',
+      error: { message: 'Unknown or disabled tool: missing. Use tool_search to find tools.' },
+    });
+    expect(yield* callTool(tools, TOOL_CALL, { name: 'map', input: {} })).toMatchObject({
+      type: 'tool-result',
+      output: {},
+    });
+  }),
+);
+
+it.effect('a fixture answers in place of the tool, and its failure is what the model reads', () =>
+  Effect.gen(function* () {
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { failing },
+      deferred: [],
+      skills: [],
+      stub: (name) => (name === 'failing' ? { throw: { message: 'Fixture failure' } } : undefined),
+    });
+    expect(yield* callTool(tools, 'failing', {})).toMatchObject({
+      type: 'tool-error',
+      error: { message: 'Fixture failure' },
+    });
+  }),
+);
+
+it.effect('a call is interrupted when its signal aborts', () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const interrupted = yield* Deferred.make<void>();
+    const hanging = defineTool({
+      description: 'Waits.',
+      inputSchema: effectToolInput(NoArgs),
+      execute: (): Effect.Effect<unknown> =>
+        Effect.andThen(Deferred.succeed(started, undefined), Effect.never).pipe(
+          Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+        ),
+    });
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { hanging },
+      deferred: [],
+      skills: [],
+    });
+    // The turn's signal, which the test aborts by closing its scope.
+    const turn = yield* Scope.make();
+    const signal = yield* Effect.abortSignal.pipe(Scope.provide(turn));
+    const call = yield* Effect.forkChild(Effect.exit(callTool(tools, 'hanging', {}, signal)));
+    yield* Deferred.await(started);
+    yield* Scope.close(turn, Exit.void);
+    expect(yield* Deferred.await(interrupted)).toBeUndefined();
+    yield* Fiber.join(call);
+  }),
+);
+
+it.effect('a tool input decodes as its Standard Schema validates, with the same issues', () =>
+  Effect.gen(function* () {
+    const input = effectToolInput(
+      Schema.Struct({ key: Schema.String.check(Schema.isMinLength(2)), count: Schema.Number }),
+      { parseOptions: rejectUnknownKeys },
+    );
+    const invalid = { key: 'a', count: 'x', extra: true };
+    const validated = yield* Effect.promise(() =>
+      Promise.resolve(input['~standard'].validate(invalid)),
+    );
+    const issues = (validated.issues ?? []).map((issue) => issue.message);
+    expect(issues.length).toBeGreaterThan(1);
+    expect((yield* Effect.flip(input.decode(invalid))).message).toBe(issues.join('; '));
+    expect(yield* input.decode({ key: 'ab', count: 1 })).toEqual({ key: 'ab', count: 1 });
+  }),
+);

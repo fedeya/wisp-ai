@@ -6,8 +6,10 @@ import { HostError } from '../execution/engine-errors.ts';
 import {
   defineTool,
   effectToolInput,
+  interruptAfter,
+  toolError,
   type ToolContext,
-  type ToolDefinition,
+  type TurnTool,
 } from '../tools/tool.ts';
 import { MemorySlot, RemoveMemoryInput, SaveMemoryInput } from '../contract/memory.ts';
 import type { MemoryEdit } from '../contract/memory.ts';
@@ -23,15 +25,12 @@ const removeInput = effectToolInput(RemoveMemoryInput);
  * character slot, when the session has no known character: the slot then
  * offers neither recall nor tools.
  */
-export function localMemory(
-  slot: MemorySlot,
-  access: Memory.Service['Service'],
-  runEffect: NonNullable<ToolContext['runEffect']>,
-) {
+export function localMemory(slot: MemorySlot, access: Memory.Service['Service']) {
   const edit = (input: MemoryEdit, ctx: ToolContext) =>
-    runEffect(
-      access.update(ctx.session.id, slot, input).pipe(Effect.map((entries) => ({ entries }))),
-      { signal: AbortSignal.any([ctx.abortSignal, AbortSignal.timeout(35_000)]) },
+    access.update(ctx.session.id, slot, input).pipe(
+      Effect.map((entries) => ({ entries })),
+      Effect.mapError(toolError),
+      interruptAfter(35_000),
     );
   return {
     slot,
@@ -62,7 +61,7 @@ export function localMemory(
             JSON.stringify(entries)
         : null;
     }),
-    tools(): Record<string, ToolDefinition> {
+    tools(): Record<string, TurnTool> {
       return {
         [slot + '__save_memory']: defineTool({
           description:

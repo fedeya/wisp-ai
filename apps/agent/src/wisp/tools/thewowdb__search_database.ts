@@ -1,5 +1,6 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { Effect } from 'effect';
+import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { databaseSearch } from '../../contract/database.ts';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -20,10 +21,8 @@ export default enabledTool(
       complete: ({ kind }) => 'Searched Forever ' + kind + ' database',
     },
     execute: (args, ctx) =>
-      agentRPC(
-        'database',
-        { agentSession: ctx.session.id, operation: 'search', ...args },
-        ctx.abortSignal,
+      agentRPC('database', { agentSession: ctx.session.id, operation: 'search', ...args }).pipe(
+        Effect.mapError(hostToolError),
       ),
   }),
 );

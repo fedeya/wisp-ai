@@ -1,3 +1,4 @@
+// @effect-migrated
 export const BIT_COUNT = 128;
 export const SLOT_COUNT = 1024;
 

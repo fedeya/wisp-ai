@@ -13,7 +13,7 @@ import {
 import { modelError } from '../src/execution/engine-errors.ts';
 import * as MemoryHistory from '../src/session/memory-history.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
-import { defineTool, effectToolInput, type ToolDefinition } from '../src/tools/tool.ts';
+import { defineTool, effectToolInput, type TurnTool } from '../src/tools/tool.ts';
 import type { DeferredTool } from '../src/tools/turn-tools.ts';
 
 const apiError = (statusCode: number) =>
@@ -35,7 +35,7 @@ const usage = {
  */
 function engineLayer(
   model: MockLanguageModelV4,
-  direct: Record<string, ToolDefinition> = {},
+  direct: Record<string, TurnTool> = {},
   deferred: DeferredTool[] = [],
 ) {
   return AgentEngine.layer.pipe(
@@ -158,7 +158,7 @@ it.effect('an endsTurn tool run through tool_call ends the turn', () => {
     description: 'Skip the tip.',
     inputSchema: effectToolInput(NoArgs),
     endsTurn: true,
-    execute: () => ({ skipped: true }),
+    execute: () => Effect.succeed({ skipped: true }),
   });
   return Effect.gen(function* () {
     const engine = yield* AgentEngine;
@@ -168,7 +168,7 @@ it.effect('an endsTurn tool run through tool_call ends the turn', () => {
     Effect.provide(
       engineLayer(model, { skip_tip: skipTip }, [
         // tool_call is offered when the turn has deferred tools, as every real turn does.
-        { name: 'map', description: 'Map.', inputSchema: {}, run: async () => ({}) },
+        { name: 'map', description: 'Map.', inputSchema: {}, run: () => Effect.succeed({}) },
       ]),
     ),
   );

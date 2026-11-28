@@ -1,3 +1,4 @@
+// @effect-migrated
 // Every authored tool, imported statically so the packaged bridge bundles them.
 // apps/agent/tests/tool-registry.test.ts checks this list against ./tools/.
 import type { ToolDefinition } from '../tools/tool.ts';

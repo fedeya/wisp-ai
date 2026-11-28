@@ -1,3 +1,5 @@
+// @effect-migrated
+import { Effect } from 'effect';
 import type { dungeonLootInput, gearCandidatesInput } from '../contract/game-inspection.ts';
 import type { InspectionResult } from '../contract/game-inspection-results.ts';
 import generated from './dungeon-loot.json' with { type: 'json' };
@@ -103,21 +105,23 @@ export interface LootResult {
 // The instances and bosses that match, each item joined with the game's
 // reading of it: name, quality, levels, stats and, for equipment, the change
 // against the weakest equipped item in its slot.
-export async function dungeonLoot(
+export const dungeonLoot = Effect.fn('dungeonLoot')(function* <E, R>(
   args: typeof dungeonLootInput.Type,
-  readGearCandidates: (args: typeof gearCandidatesInput.Encoded) => Promise<GearReading>,
-  data: LootData = generated as LootData,
-): Promise<LootResult> {
+  readGearCandidates: (
+    args: typeof gearCandidatesInput.Encoded,
+  ) => Effect.Effect<GearReading, E, R>,
+  data: LootData = generated,
+): Effect.fn.Return<LootResult, E, R> {
   const wanted = args.dungeon ? fold(args.dungeon) : undefined;
   const boss = args.boss ? fold(args.boss) : undefined;
   const named = data.data.instances.filter((instance) =>
     args.instanceMapId !== undefined
       ? instance.instanceMapId === args.instanceMapId
       : // Word breaks are ignored: AtlasLoot keys run words together
-        // ("TheTempleOfAtal'Hakkar").
-        [instance.name, instance.key].some((name) =>
-          compact(fold(name)).includes(compact(wanted!)),
-        ),
+        // ("TheTempleOfAtal'Hakkar"). The input names a dungeon when it has
+        // no instanceMapId.
+        wanted !== undefined &&
+        [instance.name, instance.key].some((name) => compact(fold(name)).includes(compact(wanted))),
   );
   // A name can match only an empty table of an instance whose loot sits
   // under another name ("Onyxias Lair" is empty; "Onyxia" has the drops):
@@ -159,7 +163,7 @@ export async function dungeonLoot(
   const read = ids.slice(0, MAX_ITEMS);
   // The addon answers { status, data, error }; data holds the gear reading.
   const envelope: GearReading = read.length
-    ? await readGearCandidates({
+    ? yield* readGearCandidates({
         itemIds: read,
         minRequiredLevel: 0,
         maxRequiredLevel: 100,
@@ -257,4 +261,4 @@ export async function dungeonLoot(
     };
   }
   return full;
-}
+});
