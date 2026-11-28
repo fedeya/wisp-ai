@@ -244,7 +244,11 @@ merges.
       the base, so they keep their own.
 - [ ] The type-aware lint rules (`no-unsafe-*`, `no-unsafe-type-assertion`,
       `consistent-type-assertions`, `no-non-null-assertion`, `no-explicit-any`) go
-      from `warn` to `error` repo-wide once their counts reach zero.
+      from `warn` to `error` repo-wide once their counts reach zero. Every rule
+      at `warn` is ratcheted: `tests/lint-baseline.test.ts` fails when its count
+      in a workspace rises above `tests/lint-baseline.json`, which is lowered
+      with `pnpm --filter @wisp/tests lint:baseline` after merging, and the rule
+      goes to `error` at zero.
 - [ ] Mark the files that are already clean with `// @effect-migrated`, so they
       cannot regress (`pnpm --filter @wisp/tests effect:audit` reports them as
       clean): in `apps/agent`, `execution/turn-input.ts`,
