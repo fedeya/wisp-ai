@@ -21,7 +21,7 @@ import { applyEvent } from '@wisp/server/events';
 import { ReplyProjection } from '@wisp/server/reply-stream';
 import { turnInput } from '@wisp/server/context';
 import { rebuildHistory } from '../apps/server/src/chat/history.ts';
-import { replyContent } from '../apps/server/src/reply/reply-content.ts';
+import { replyContent } from '../apps/server/src/chat/replies/content.ts';
 
 type Item = Record<string, unknown>;
 

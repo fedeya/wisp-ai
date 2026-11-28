@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';
 import { ReplyProjection } from '@wisp/server/reply-stream';
-import { replyContent } from '../../apps/server/src/reply/reply-content.ts';
+import { replyContent } from '../../apps/server/src/chat/replies/content.ts';
 
 const require = createRequire(import.meta.url);
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
