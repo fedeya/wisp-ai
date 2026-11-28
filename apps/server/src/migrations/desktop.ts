@@ -15,6 +15,34 @@ export class DesktopMigrationError extends Schema.TaggedError<DesktopMigrationEr
   { message: Schema.String },
 ) {}
 
+/** Copying the previous database or preparing the imported one failed. */
+export class DesktopStorageError extends Schema.TaggedError<DesktopStorageError>()(
+  'DesktopStorageError',
+  { message: Schema.String, cause: Schema.Defect() },
+) {}
+
+/** The storage layers that wrap the driver's error without a message of their own. */
+const storageWrappers: ReadonlySet<string> = new Set([
+  'DatabaseError',
+  'EffectDrizzleQueryError',
+  'PlatformError',
+  'SqlError',
+]);
+
+/**
+ * Reports a storage failure with the message of the error behind it: the
+ * driver's or the file system's for the storage layers, Wisp's own otherwise.
+ */
+const storageError = (error: Error & { readonly _tag: string }) => {
+  let cause: Error = error;
+  if (storageWrappers.has(error._tag)) {
+    while (cause.cause instanceof Error) {
+      cause = cause.cause;
+    }
+  }
+  return new DesktopStorageError({ message: cause.message, cause });
+};
+
 /** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
 const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
@@ -244,7 +272,7 @@ const prepareDatabase = Effect.fn('DesktopMigration.prepareDatabase')(function* 
       yield* chats.save(loaded.map(({ agentSession: _, ...chat }) => chat));
     }
     yield* (yield* ProductImport.ProductImport).run;
-  }).pipe(Effect.provide(storage));
+  }).pipe(Effect.provide(storage), Effect.mapError(storageError));
 });
 
 /** Copies the previous installation's protected credentials, kept by a hash of its folder. */
@@ -321,8 +349,8 @@ export const migrateDesktop = Effect.fn('DesktopMigration.migrate')(function* ({
   const copyDatabase = yield* fs.exists(sourceDatabase);
   yield* clearEmptyWorkspace(destination);
   if (copyDatabase) {
-    // SQLite's snapshot includes the committed WAL pages as well.
-    yield* copyDatabaseSnapshot(sourceDatabase, databaseFile);
+    // The snapshot includes committed WAL pages.
+    yield* copyDatabaseSnapshot(sourceDatabase, databaseFile).pipe(Effect.mapError(storageError));
   }
   for (const name of importedRuntimeFiles) {
     const from = path.join(source, 'runtime', name);

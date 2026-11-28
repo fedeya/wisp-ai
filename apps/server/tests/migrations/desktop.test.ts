@@ -316,5 +316,22 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
         assert.strictEqual(yield* readConfig(root), undefined);
       }),
     );
+
+    it.effect('reports why the previous database could not be copied', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* folder;
+        const source = yield* previousInstallation(root, { 'wisp.sqlite': 'not a database' });
+        const exit = yield* migrateDesktop({ source, destination: path.join(root, 'new') }).pipe(
+          Effect.provide(noBridge),
+          Effect.exit,
+        );
+        // The driver's own message, as Desktop showed it before.
+        assert.strictEqual(failure(exit), 'file is not a database');
+        assert.isFalse(yield* fs.exists(path.join(root, 'new', 'runtime', 'wisp.sqlite')));
+        assert.strictEqual(yield* readConfig(root), undefined);
+      }),
+    );
   },
 );
