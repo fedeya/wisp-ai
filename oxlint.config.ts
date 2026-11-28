@@ -129,6 +129,7 @@ export default defineConfig({
     {
       files: [
         'apps/server/src/auth/**',
+        'apps/server/src/features/**',
         'apps/server/src/integrations/search/**',
         'apps/server/src/memory/**',
         'apps/server/src/platform/**',
