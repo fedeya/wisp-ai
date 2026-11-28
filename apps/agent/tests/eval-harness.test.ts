@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from 'vitest';
+import { Schema } from 'effect';
+import { afterEach, assert, expect, test } from 'vitest';
 import { describeEval, toolCalls } from 'vitest-evals';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -8,6 +9,10 @@ import { setAgentHost } from '../src/host/agent-host.ts';
 import { avoidsTool } from '../evals/judges/tool-calls.ts';
 import { matches, wispHarness, type MatchRule } from '../evals/runtime/harness.ts';
 import { recommendedByName, recommendedItemIds, visibleText } from '../evals/judges/checks.ts';
+
+const decodeBody = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 afterEach(() => setAgentHost(undefined));
 
@@ -46,7 +51,7 @@ async function fakeModel() {
           };
     const response = { id: 'response-' + count, model: 'offline-test', created_at: 1 };
     const completed = { ...response, output: [item], usage: { input_tokens: 5, output_tokens: 5 } };
-    if (!JSON.parse(body).stream) {
+    if (!decodeBody(body).stream) {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(completed));
       return;
     }
@@ -76,7 +81,9 @@ async function fakeModel() {
       .end(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { server, origin: 'http://127.0.0.1:' + (server.address() as { port: number }).port };
+  const address = server.address();
+  assert(address !== null && typeof address === 'object', 'The server listens on a port');
+  return { server, origin: 'http://127.0.0.1:' + address.port };
 }
 
 describeEval('Wisp eval adapter', { harness: wispHarness }, (it) => {

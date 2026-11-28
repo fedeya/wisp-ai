@@ -1,9 +1,13 @@
 import { test, expect, vi } from 'vitest';
+import { Effect } from 'effect';
 import { createServer } from 'node:http';
 import { createAgentHandler } from '../src/agent/agent-server.ts';
+import { layer as SessionStateLayer } from '#/session';
 import { runBridgeEffect } from './capture-logs.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { ReplyProjection } from '../src/reply/reply-stream.ts';
+import { ReplyProjection } from '../src/chat/replies/projection.ts';
+import type { Chat } from '../src/chat/events.ts';
+import { PresentationFailed } from '#/turns';
 
 test('presentation RPC authenticates, scopes the active character and reports bridge acceptance errors', async () => {
   const chat = newChat('presentation', 'addon');
@@ -11,8 +15,10 @@ test('presentation RPC authenticates, scopes the active character and reports br
   chat.agentSession = 'eve';
   let transport = 'addon';
   const projection = new ReplyProjection();
-  const presentReply = vi.fn((_chat, callId, input, signal) =>
-    projection.acceptPresentation(callId, input, signal),
+  const presentReply = vi.fn((_chat: Chat, callId: string, input: unknown) =>
+    projection
+      .acceptPresentation(callId, input)
+      .pipe(Effect.mapError(({ message }) => new PresentationFailed({ message }))),
   );
   const server = createServer(
     runBridgeEffect(
@@ -21,7 +27,9 @@ test('presentation RPC authenticates, scopes the active character and reports br
         getChats: () => [chat],
         currentTransport: () => transport,
         presentReply,
-      } as unknown as Parameters<typeof createAgentHandler>[0]),
+      } as unknown as Parameters<typeof createAgentHandler>[0]).pipe(
+        Effect.provide(SessionStateLayer),
+      ),
     ),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

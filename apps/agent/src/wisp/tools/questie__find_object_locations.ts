@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -17,6 +18,6 @@ export default enabledTool(
       start: () => 'Finding object locations',
       complete: () => 'Looked up object locations',
     },
-    execute: (args, ctx) => runGame(ctx, (game) => game.findObjectLocations(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.findObjectLocations(ctx.session.id, args)),
   }),
 );

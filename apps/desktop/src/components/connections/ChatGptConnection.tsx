@@ -1,6 +1,6 @@
 import { useForm, useSelector } from '@tanstack/react-form';
 import { useNavigate } from 'react-router';
-import { bridge, call } from '../../api';
+import { bridge } from '../../api';
 import { ActionProgress } from '../ui/ActionProgress';
 import Icon from '../ui/Icon';
 import { Badge, Button, Card, Select } from '../ui/Controls';
@@ -27,7 +27,7 @@ export default function ChatGptConnection() {
       if (!profileId || !auth?.profiles.some(({ id }) => id === profileId)) return;
       const saved = await work(
         'Switching account',
-        () => call(bridge.auth.select.$post({ json: { profileId } })),
+        () => bridge((client) => client.auth.select({ payload: { profileId } })),
         undefined,
         'accounts',
       );
@@ -92,7 +92,9 @@ export default function ChatGptConnection() {
         )}
         {authorizationPending && (
           <Button
-            onClick={() => work('Cancelling sign-in', () => call(bridge.auth.cancel.$post()))}
+            onClick={() =>
+              work('Cancelling sign-in', () => bridge((client) => client.auth.cancel()))
+            }
             disabled={!!app.busy}
           >
             Cancel sign-in
@@ -110,7 +112,7 @@ export default function ChatGptConnection() {
                 run: () =>
                   work(
                     'Disconnecting',
-                    () => call(bridge.auth.disconnect.$post()),
+                    () => bridge((client) => client.auth.disconnect()),
                     'Connection disconnected.',
                   ),
               })

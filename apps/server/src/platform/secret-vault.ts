@@ -27,15 +27,6 @@ export class SecretVault extends Context.Service<
   }
 >()('@wisp/server/SecretVault') {}
 
-/**
- * The Promise interface the consumers that are not migrated yet take.
- * `runtime.ts` adapts `SecretVault` to it; remove it when they migrate.
- */
-export interface PromiseSecretVault {
-  read(key: string): Promise<string>;
-  write(key: string, value: string): Promise<void>;
-}
-
 export interface HelperOptions {
   /** The helper's executable followed by any arguments that come before `--secret`. */
   readonly command: readonly [executable: string, ...args: string[]];

@@ -236,7 +236,7 @@ The native host sets `WISP_TELEMETRY_RELEASE=1` only in release builds without
 `WISP_PAYLOAD_ROOT` or an external `DO_NOT_TRACK=1`. Source bridge runs default to
 disabled.
 
-`apps/server/src/telemetry.ts` reads the native preference before each send and
+`apps/server/src/telemetry/` reads the native preference before each send and
 reports `chat_completed`, `tool_executed`, `web_search_finished`, `game_connected`,
 `game_connection_finished` and daily `app_active`.
 Chat outcomes include `completed`, `needs_input`, `cancelled`, `failed` and
@@ -458,12 +458,12 @@ canonical text and panel parts independently of streaming previews coalesced at
 panels publish immediately.
 Component contracts live in `apps/agent/src/contract/ui-schema.ts` and
 `reply-presentation.ts`; adding a component extends that contract and its native
-renderer. The historical NDJSON reader is isolated in `legacy-reply.ts` and is
+renderer. The historical NDJSON reader is isolated in `chat/replies/legacy.ts` and is
 used only for saved replies from earlier versions.
 
 The server entrypoint starts the runtime and handles process signals.
 `runtime.ts` composes services; `packet-receiver.ts` owns game-session coordination,
-`turn-runner.ts` executes agent turns, `game-requests.ts` scopes pending game reads,
+`turns/runner.ts` executes agent turns, `game-requests.ts` scopes pending game reads,
 and the agent and desktop handlers expose their respective HTTP contracts.
 Dependencies and ports can be supplied to `startServer` for isolated integration tests.
 
@@ -499,6 +499,6 @@ Vitest projects and native tests must pass before packaging and signing.
 To add an integration, declare its capabilities in `packages/protocol/src/capabilities.ts`,
 implement its adapter and readiness checks together in a provider file under
 `addon/WispAI/Integrations/`, register it in `WispAI.toc` and the shared
-`Integrations.lua` coordinator / `apps/server/src/integrations/integration-state.ts`, and test
+`Integrations.lua` coordinator / `apps/server/src/capabilities/integrations.ts`, and test
 missing/incompatible providers and disabled-tool admission. Integrations supply
 tools; reply panels and automatic suggestions remain separate features.

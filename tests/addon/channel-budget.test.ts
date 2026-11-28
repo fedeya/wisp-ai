@@ -1,6 +1,5 @@
 import { test } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { Result } from 'effect';
 import {
   DOWNLINK_HELPERS,
   DOWNLINK_KIND,
@@ -8,45 +7,31 @@ import {
   LAST,
   encodeFrame,
 } from '@wisp/wow-bridge/mailbox';
-const require = createRequire(import.meta.url);
-const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+import { createLuaRuntime, publishFrame } from './lua-runtime.ts';
 
 function transportHarness() {
-  const L = lauxlib.luaL_newstate();
-  lualib.luaL_openlibs(L);
-  const run = (code: string) => {
-    if (lauxlib.luaL_dostring(L, to_luastring(code)) !== lua.LUA_OK) {
-      throw new Error(to_jsstring(lua.lua_tolstring(L, -1)));
-    }
-  };
-  run(readFileSync('addon/tests/fixtures/transport.lua', 'utf8'));
-  lua.lua_pushcfunction(L, () => {
-    const revision = lua.lua_tonumber(L, 1);
-    const frame = encodeFrame({
-      kind: DOWNLINK_KIND,
-      flags: FIRST | LAST,
-      generation: 17,
-      sequence: revision & 65535,
-      payload: Buffer.from(JSON.stringify({ r: revision })),
-    });
-    lua.lua_getglobal(L, to_luastring('disk'));
-    for (const [index, name] of DOWNLINK_HELPERS.entries()) {
-      lua.lua_pushboolean(L, Boolean(frame.readUInt8(index >> 3) & (1 << (index % 8))));
-      lua.lua_setfield(L, -2, to_luastring(name));
-    }
-    lua.lua_pop(L, 1);
-    lua.lua_pushnumber(L, revision);
-    lua.lua_setglobal(L, to_luastring('nextRev'));
-    return 0;
-  });
-  lua.lua_setglobal(L, to_luastring('publishRevision'));
-  for (const name of ['Namespace.lua', 'Shared/Numbers.lua', 'Transport/Transport.lua']) {
-    run(
-      `assert(load(${JSON.stringify(readFileSync('addon/WispAI/' + name, 'utf8'))}))('WispAI',ns)`,
+  const runtime = createLuaRuntime();
+  runtime.runFile('addon/tests/fixtures/transport.lua');
+  runtime.defineFunction('publishRevision', (args) => {
+    const revision = args.number(1);
+    const frame = Result.getOrThrow(
+      encodeFrame({
+        kind: DOWNLINK_KIND,
+        flags: FIRST | LAST,
+        generation: 17,
+        sequence: revision & 65535,
+        payload: Buffer.from(JSON.stringify({ r: revision })),
+      }),
     );
+    publishFrame(runtime, frame, DOWNLINK_HELPERS);
+    runtime.setGlobal('nextRev', revision);
+    return undefined;
+  });
+  for (const name of ['Namespace.lua', 'Shared/Numbers.lua', 'Transport/Transport.lua']) {
+    runtime.loadAddonFile(name);
   }
-  run('ns.Transport.StartTransport()');
-  return run;
+  runtime.run('ns.Transport.StartTransport()');
+  return runtime.run;
 }
 
 // A long synchronous Fengari simulation: about 2 s alone, several times that on a

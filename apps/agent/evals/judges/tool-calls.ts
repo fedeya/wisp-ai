@@ -1,3 +1,5 @@
+import { objectContaining } from './matchers.ts';
+import type { Expected } from './matchers.ts';
 import { createJudge, toolCalls } from 'vitest-evals';
 import type { HarnessRun } from 'vitest-evals';
 
@@ -19,4 +21,9 @@ export function maxToolCalls(count: number) {
   return createJudge(`at most ${count} tool calls`, ({ toolCalls }) => ({
     score: Number(toolCalls.length <= count),
   }));
+}
+
+/** Matches a tool call to `name` whose arguments include `args`, for `toContainEqual`. */
+export function toolCallWith(name: string, args: { readonly [key: string]: Expected }) {
+  return objectContaining({ name, arguments: objectContaining(args) });
 }

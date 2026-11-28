@@ -16,12 +16,11 @@ import * as Game from '@wisp/agent/game-access';
 import { actionParseOptions, actionSchema, actionTools } from '@wisp/agent/contract/game-actions';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { expectedCharacter } from '@wisp/protocol/character-key';
-import type { McpManager } from '@wisp/agent/mcp-manager';
+import type * as McpManager from '@wisp/agent/mcp-manager';
 import * as Everloot from '@wisp/agent/everloot';
 import type { Connection, GameCall } from '@wisp/wow-bridge';
 import type { Chat } from '../chat/events.ts';
 import { queryCharacterSections } from '../chat/context.ts';
-import type { CapabilitySettings } from '../integrations/capabilities.ts';
 import { searchGear } from '../integrations/gear-search.ts';
 import { itemSources } from '../integrations/item-sources.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
@@ -61,8 +60,8 @@ interface Dependencies {
   getChats: () => readonly Chat[];
   currentTransport: () => string;
   requestGame: Connection['request'];
-  capabilitySettings: Pick<CapabilitySettings, 'enabled'>;
-  mcpManager: Pick<McpManager, 'call'>;
+  capabilitySettings: { enabled: (id: string) => boolean };
+  mcpManager: Pick<McpManager.Interface, 'call'>;
 }
 
 const asError = (cause: unknown) =>

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { Effect, type FileSystem } from 'effect';
+import { Effect, type FileSystem, Predicate, Result } from 'effect';
 import { systemError } from 'effect/PlatformError';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -27,6 +27,7 @@ import {
   inflateMessage,
 } from '../src/wire/mailbox.ts';
 import { applyDownlink } from '../src/wire/downlink.ts';
+import { at, downlinkOf, frameOf, parseEnvelope, uplinkOf } from './mailbox-fixture.ts';
 import { openTransport } from './transport-fixture.ts';
 import { captureLogs } from './log-fixture.ts';
 
@@ -81,15 +82,20 @@ async function fixture(
     hello,
     async send(packet: unknown, firstSequence = 0, compressed = false, target = file) {
       const raw = Buffer.from(JSON.stringify(packet));
-      const frames = encodeMessage(
-        compressed ? deflateSync(raw) : raw,
-        UPLINK_KIND,
-        77,
-        firstSequence,
-        compressed,
+      const frames = Result.getOrThrow(
+        encodeMessage(
+          compressed ? deflateSync(raw) : raw,
+          UPLINK_KIND,
+          77,
+          firstSequence,
+          compressed,
+        ),
       );
       for (const frame of frames) {
-        await writeFile(target, replaceUplink(await readFile(target, 'utf8'), frame));
+        await writeFile(
+          target,
+          Result.getOrThrow(replaceUplink(await readFile(target, 'utf8'), frame)),
+        );
         await Effect.runPromise(bridge.read(target, false).pipe(Effect.provide(logs.layer)));
       }
       return frames;
@@ -120,7 +126,9 @@ test('fresh sparse AddOns.txt in a numeric realm connects and receives its first
   try {
     await writeFile(f.file, 'Other: disabled\r\n');
     await Effect.runPromise(f.bridge.scan(true));
-    const [frame] = encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77);
+    const [frame] = Result.getOrThrow(
+      encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77),
+    );
     const sparse = [
       'Other: disabled',
       ...UPLINK_HELPERS.flatMap((name, index) =>
@@ -136,7 +144,7 @@ test('fresh sparse AddOns.txt in a numeric realm connects and receives its first
     );
     const current = await readFile(f.file, 'utf8');
     expect(readUplink(current)).toStrictEqual(frame);
-    expect(JSON.parse(decodeFrame(readDownlink(current)!)!.payload.toString())).toStrictEqual({
+    expect(JSON.parse(frameOf(downlinkOf(current)).payload.toString())).toStrictEqual({
       r: 1,
     });
     expect(current.startsWith(sparse + '\r\n')).toBeTruthy();
@@ -150,9 +158,11 @@ test('fresh sparse AddOns.txt in a numeric realm connects and receives its first
 test('initial scan baselines a cached hello and fresh hello retry preserves negotiation across session reset', async () => {
   const f = await fixture();
   try {
-    const frames = encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77);
+    const frames = Result.getOrThrow(
+      encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77),
+    );
     expect(frames.length, 'fixture must exercise the first already-published message').toBe(1);
-    await writeFile(f.file, replaceUplink(f.original, frames[0]));
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(f.original, frames[0])));
     await f.start();
     expect(f.packets.length, 'persisted hello cannot establish a stale session').toBe(0);
     await Effect.runPromise(f.bridge.read(f.file, false));
@@ -162,8 +172,8 @@ test('initial scan baselines a cached hello and fresh hello retry preserves nego
     expect(f.packets[0]?.transportVersion).toBe(2);
     await Effect.runPromise(f.bridge.publish({ rev: 2, session: 'v2', text: 'ready after reset' }));
     const current = await readFile(f.file, 'utf8');
-    const ready = decodeFrame(readDownlink(current)!);
-    expect(JSON.parse(ready!.payload.toString())).toStrictEqual({ r: 2 });
+    const ready = frameOf(downlinkOf(current));
+    expect(JSON.parse(ready.payload.toString())).toStrictEqual({ r: 2 });
     expect(await readFile(f.payload, 'utf8')).toContain('ready after reset');
     expect(readUplink(current)).toStrictEqual(freshHello);
     expect(
@@ -187,22 +197,18 @@ test('cached single-frame user operations are not replayed and fresh user data c
       text: 'x',
       transportVersion: 2,
     };
-    const [frame, ...rest] = encodeMessage(
-      deflateSync(Buffer.from(JSON.stringify(say))),
-      UPLINK_KIND,
-      77,
-      0,
-      true,
+    const [frame, ...rest] = Result.getOrThrow(
+      encodeMessage(deflateSync(Buffer.from(JSON.stringify(say))), UPLINK_KIND, 77, 0, true),
     );
     expect(rest.length, 'fixture must be a complete single-frame user operation').toBe(0);
-    await writeFile(f.file, replaceUplink(f.original, frame));
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(f.original, frame)));
     await f.start();
     await Effect.runPromise(f.bridge.read(f.file, false));
     expect(f.packets.length).toBe(0);
     await f.send({ ...say, seq: 2 }, 10, true);
     await Effect.runPromise(f.bridge.publish({ rev: 1, text: 'not negotiated' }));
     expect(f.packets.length).toBe(0);
-    expect(decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)).toBe(null);
+    expect(decodeFrame(downlinkOf(await readFile(f.file, 'utf8')))).toBe(null);
     await f.send({ ...f.hello, session: 'x' }, 20);
     await f.send({ ...say, seq: 3 }, 30, true);
     expect(f.packets.map((packet) => packet.type)).toStrictEqual(['hello', 'say']);
@@ -247,12 +253,8 @@ test('only fully decoded, CRC-valid, schema-valid v2 application messages reach 
       messageId: 'message',
       text: Array.from({ length: 80 }, (_, i) => 'text-' + i).join(' '),
     };
-    const frames = encodeMessage(
-      deflateSync(Buffer.from(JSON.stringify(say))),
-      UPLINK_KIND,
-      77,
-      20,
-      true,
+    const frames = Result.getOrThrow(
+      encodeMessage(deflateSync(Buffer.from(JSON.stringify(say))), UPLINK_KIND, 77, 20, true),
     );
     expect(frames.length).toBeGreaterThan(2);
     for (const [index, encoded] of frames.entries()) {
@@ -260,7 +262,10 @@ test('only fully decoded, CRC-valid, schema-valid v2 application messages reach 
       if (index === 1) {
         frame.writeUInt8(frame.readUInt8(15) ^ 1, 15);
       }
-      await writeFile(f.file, replaceUplink(await readFile(f.file, 'utf8'), frame));
+      await writeFile(
+        f.file,
+        Result.getOrThrow(replaceUplink(await readFile(f.file, 'utf8'), frame)),
+      );
       await Effect.runPromise(f.bridge.read(f.file, false));
     }
     expect(f.packets.length, 'damaged partial body cannot dispatch').toBe(1);
@@ -282,10 +287,10 @@ test('readiness is reasserted after a game save loses it, then repair stops once
     const [helloFrame] = await f.send(f.hello);
     await Effect.runPromise(f.bridge.publish({ rev: 8, text: 'bulk '.repeat(2000) }));
     expect(await readFile(f.payload, 'utf8')).toContain('bulk '.repeat(2000));
-    const ready = readDownlink(await readFile(f.file, 'utf8'))!;
-    const savedOldControl = replaceUplink(f.original, helloFrame);
+    const ready = downlinkOf(await readFile(f.file, 'utf8'));
+    const savedOldControl = Result.getOrThrow(replaceUplink(f.original, helloFrame));
     await writeFile(f.file, savedOldControl);
-    await waitFor(async () => readDownlink(await readFile(f.file, 'utf8'))!.equals(ready));
+    await waitFor(async () => downlinkOf(await readFile(f.file, 'utf8')).equals(ready));
     expect(f.packets.length, 'control repairs do not replay a game packet').toBe(1);
     await Effect.runPromise(f.bridge.setCursor(2, 8));
     await writeFile(f.file, savedOldControl);
@@ -308,11 +313,11 @@ test('bulk publish is not announced until its file replacement succeeds', async 
     await expect(
       Effect.runPromise(f.bridge.publish({ rev: 4, text: 'must not announce' })),
     ).rejects.toThrow();
-    expect(decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)).toBe(null);
+    expect(decodeFrame(downlinkOf(await readFile(f.file, 'utf8')))).toBe(null);
     await rm(resolved);
     await Effect.runPromise(f.bridge.publish({ rev: 4, text: 'must not announce' }));
     expect(
-      JSON.parse(decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!.payload.toString()),
+      JSON.parse(frameOf(downlinkOf(await readFile(f.file, 'utf8'))).payload.toString()),
     ).toStrictEqual({ r: 4 });
   } finally {
     await f.close();
@@ -334,15 +339,17 @@ async function acknowledge(
 ) {
   if (frame.kind === COMPACT_DOWNLINK_KIND) {
     const current = await readFile(f.file, 'utf8');
-    const lane = readUplink(current)!;
-    encodeFrame({
-      kind: COMPACT_ACK_KIND,
-      flags: (resync ? 1 : 0) | (bulkAvailable ? 2 : 0),
-      generation: frame.generation,
-      sequence: frame.sequence,
-      payload: Buffer.alloc(0),
-    }).copy(lane);
-    await writeFile(f.file, replaceUplink(current, lane));
+    const lane = uplinkOf(current);
+    Result.getOrThrow(
+      encodeFrame({
+        kind: COMPACT_ACK_KIND,
+        flags: (resync ? 1 : 0) | (bulkAvailable ? 2 : 0),
+        generation: frame.generation,
+        sequence: frame.sequence,
+        payload: Buffer.alloc(0),
+      }),
+    ).copy(lane);
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(current, lane)));
     await Effect.runPromise(f.bridge.read(f.file, false));
     await Effect.runPromise(f.bridge.waitForWrites());
     return;
@@ -356,6 +363,10 @@ async function acknowledge(
     ackSequence++,
   );
   await Effect.runPromise(f.bridge.waitForWrites());
+}
+/** The revision a base state declares, or 0 when it declares none. */
+function baseRevision(base: unknown): number {
+  return Predicate.isObject(base) && typeof base.rev === 'number' ? base.rev : 0;
 }
 async function drainMailbox(
   f: TransportFixture,
@@ -378,11 +389,14 @@ async function drainMailbox(
     });
     previous = bytes;
     const message = decoder.add(bytes);
-    const envelope = message && JSON.parse(inflateMessage(message).toString('utf8'));
-    const state = envelope && applyDownlink(envelope, base);
-    await acknowledge(f, frame, Number(state?.rev ?? (base as { rev?: number })?.rev ?? 0));
-    if (state) {
-      return { state, envelope, frames: count + 1 };
+    if (message === null) {
+      await acknowledge(f, frame, baseRevision(base));
+    } else {
+      const text = Result.getOrThrow(inflateMessage(message)).toString('utf8');
+      const raw: unknown = JSON.parse(text);
+      const state = Result.getOrThrow(applyDownlink(raw, base));
+      await acknowledge(f, frame, state.rev);
+      return { state, envelope: parseEnvelope(text), frames: count + 1 };
     }
     expect(++count, 'a bounded message must eventually finish').toBeLessThan(2048);
   }
@@ -411,17 +425,17 @@ test('only matching ACKs advance a fragment, and lost file writes restore the sa
   try {
     await mailbox(f);
     await Effect.runPromise(f.bridge.publish({ rev: 1, text: 'Checked responses '.repeat(40) }));
-    const first = readDownlink(await readFile(f.file, 'utf8'))!;
-    const frame = decodeFrame(first)!;
+    const first = downlinkOf(await readFile(f.file, 'utf8'));
+    const frame = frameOf(first);
     await acknowledge(f, { ...frame, sequence: (frame.sequence + 1) & 65535 }, 0);
     await acknowledge(f, { ...frame, generation: frame.generation === 1 ? 2 : 1 }, 0);
     expect(readDownlink(await readFile(f.file, 'utf8'))).toStrictEqual(first);
-    const uplink = readUplink(await readFile(f.file, 'utf8'))!;
-    await writeFile(f.file, replaceUplink(f.original, uplink));
-    await waitFor(async () => readDownlink(await readFile(f.file, 'utf8'))!.equals(first));
+    const uplink = uplinkOf(await readFile(f.file, 'utf8'));
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(f.original, uplink)));
+    await waitFor(async () => downlinkOf(await readFile(f.file, 'utf8')).equals(first));
     await acknowledge(f, frame, 0);
-    await waitFor(async () => !readDownlink(await readFile(f.file, 'utf8'))!.equals(first));
-    const next = readDownlink(await readFile(f.file, 'utf8'))!;
+    await waitFor(async () => !downlinkOf(await readFile(f.file, 'utf8')).equals(first));
+    const next = downlinkOf(await readFile(f.file, 'utf8'));
     await acknowledge(f, frame, 0);
     expect(
       readDownlink(await readFile(f.file, 'utf8')),
@@ -443,7 +457,7 @@ test(
       const text = Array.from({ length: 60 }, (_, i) => Math.sin(i * 123).toString(36)).join('');
       const snapshot = { rev: 1, text };
       await Effect.runPromise(f.bridge.publish(snapshot));
-      const ready = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+      const ready = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
       expect(ready.flags, 'large state initially uses the optional file accelerator').toBe(3);
       expect(JSON.parse(ready.payload.toString())).toStrictEqual({ r: 1 });
       await Effect.runPromise(f.bridge.setCursor(1024, 0));
@@ -498,7 +512,7 @@ test('publications coalesce without replacing unacknowledged data and patches us
       catalog: Array.from({ length: 100 }, (_, i) => ({ id: 'model-' + i, name: 'Model ' + i })),
     };
     await Effect.runPromise(f.bridge.publish(first));
-    const bytes = readDownlink(await readFile(f.file, 'utf8'))!;
+    const bytes = downlinkOf(await readFile(f.file, 'utf8'));
     const latest = {
       ...first,
       rev: 20,
@@ -555,7 +569,7 @@ test('resynchronization discards a failed delta and delivers a fresh full latest
     await drainMailbox(f);
     const latest = { ...base, rev: 2, text: 'after' };
     await Effect.runPromise(f.bridge.publish(latest));
-    const first = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    const first = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     await acknowledge(f, first, 0, false, true);
     const full = await drainMailbox(f);
     expect(full.state).toStrictEqual(latest);
@@ -592,13 +606,13 @@ test('host restarts discard old ACKs and unknown future cursors cannot suppress 
   try {
     await mailbox(f);
     await Effect.runPromise(f.bridge.publish({ rev: 1, text: 'interrupted' }));
-    const oldFrame = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    const oldFrame = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     await Effect.runPromise(f.bridge.resetSession());
     await Effect.runPromise(f.bridge.setCursor(1024, 9000));
     expect(f.bridge.peerRevision, 'previous-host revision cannot acknowledge unseen state').toBe(0);
     const snapshot = { rev: 2, text: 'fresh generation' };
     await Effect.runPromise(f.bridge.publish(snapshot));
-    const fresh = readDownlink(await readFile(f.file, 'utf8'))!;
+    const fresh = downlinkOf(await readFile(f.file, 'utf8'));
     await acknowledge(f, oldFrame, 1);
     expect(readDownlink(await readFile(f.file, 'utf8'))).toStrictEqual(fresh);
     await Effect.runPromise(f.bridge.setCursor(1024, 9000));
@@ -631,14 +645,14 @@ test('compact-capable peers transfer checked state with header-only ACKs and no 
     await f.send({ ...f.hello, mailboxVersion: 1, compactAck: true, bulkAvailable: false });
     const snapshot = { rev: 1, session: 'v2', text: 'Compacto 🚀 '.repeat(100) };
     await Effect.runPromise(f.bridge.publish(snapshot));
-    const frame = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    const frame = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     expect(frame.kind).toBe(COMPACT_DOWNLINK_KIND);
     const pending = readDownlink(await readFile(f.file, 'utf8'));
     await acknowledge(f, { ...frame, sequence: (frame.sequence + 1) & 65535 }, 0);
     await acknowledge(f, { ...frame, generation: frame.generation === 1 ? 2 : 1 }, 0);
     expect(readDownlink(await readFile(f.file, 'utf8'))).toStrictEqual(pending);
     expect((await drainMailbox(f, undefined, COMPACT_DOWNLINK_KIND)).state).toStrictEqual(snapshot);
-    const ack = decodeFrame(readUplink(await readFile(f.file, 'utf8'))!.subarray(0, 16))!;
+    const ack = frameOf(uplinkOf(await readFile(f.file, 'utf8')).subarray(0, 16));
     expect(ack.kind).toBe(COMPACT_ACK_KIND);
     expect(ack.payload.length).toBe(0);
     expect(f.bridge.peerRevision).toBe(1);
@@ -657,8 +671,8 @@ test('compact ACKs cannot negotiate support for an older peer', async () => {
     await mailbox(f);
     const snapshot = { rev: 1, text: 'Raw ACK compatibility remains available' };
     await Effect.runPromise(f.bridge.publish(snapshot));
-    const bytes = readDownlink(await readFile(f.file, 'utf8'))!;
-    const frame = decodeFrame(bytes)!;
+    const bytes = downlinkOf(await readFile(f.file, 'utf8'));
+    const frame = frameOf(bytes);
     await acknowledge(f, { ...frame, kind: COMPACT_DOWNLINK_KIND }, 0);
     expect(readDownlink(await readFile(f.file, 'utf8'))).toStrictEqual(bytes);
     expect(f.bridge.performance.compactAcknowledgments).toBe(0);
@@ -682,7 +696,7 @@ test(
         text: Array.from({ length: 120 }, (_, i) => Math.sin(i * 719).toString(36)).join(''),
       };
       await Effect.runPromise(f.bridge.publish(snapshot));
-      const ready = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+      const ready = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
       expect(ready.kind).toBe(COMPACT_DOWNLINK_KIND);
       expect(ready.flags).toBe(3);
       expect(JSON.parse(ready.payload.toString())).toStrictEqual({ r: 1 });
@@ -706,7 +720,7 @@ test('a file caught mid-rewrite is never replaced and its pending frame is resto
     await f.start();
     await f.send({ ...f.hello, mailboxVersion: 1, compactAck: true, bulkAvailable: false });
     await Effect.runPromise(f.bridge.publish({ rev: 1, text: 'x' }));
-    const pending = readDownlink(await readFile(f.file, 'utf8'))!;
+    const pending = downlinkOf(await readFile(f.file, 'utf8'));
     // A writer truncated the file and has not written it yet. On Linux the
     // directory watcher reads it in exactly this state.
     await delay(200);
@@ -715,7 +729,7 @@ test('a file caught mid-rewrite is never replaced and its pending frame is resto
     await delay(200);
     expect(await readFile(f.file, 'utf8')).toBe('');
     await writeFile(f.file, f.original);
-    await waitFor(async () => readDownlink(await readFile(f.file, 'utf8'))!.equals(pending));
+    await waitFor(async () => downlinkOf(await readFile(f.file, 'utf8')).equals(pending));
     expect(await readFile(f.file, 'utf8')).toMatch(/^Other: disabled\r\n/);
     expect(f.errors).toStrictEqual([]);
   } finally {
@@ -730,12 +744,12 @@ test('matching first-attempt ACKs update fragment RTT independently from bulk la
     await f.start();
     await f.send({ ...f.hello, mailboxVersion: 1, compactAck: true, bulkAvailable: false });
     await Effect.runPromise(f.bridge.publish({ rev: 1, text: 'x' }));
-    let frame = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    let frame = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     expect(frame.flags & 2, 'exercise multiple latency samples').toBe(0);
     now.mockReturnValue(1060);
     await acknowledge(f, frame, 0);
     expect(f.bridge.performance.fragmentRttMs).toBe(60);
-    frame = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    frame = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     now.mockReturnValue(1140);
     await acknowledge(f, frame, 1);
     expect(f.bridge.performance.fragmentRttMs).toBe(64);
@@ -760,7 +774,7 @@ test('a compact bulk confirmation updates both its latency and slot budget witho
         text: Array.from({ length: 120 }, (_, i) => Math.cos(i * 419).toString(36)).join(''),
       }),
     );
-    const ready = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    const ready = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     expect(ready.flags).toBe(3);
     now.mockReturnValue(1120);
     await acknowledge(f, ready, 1, true);
@@ -777,7 +791,7 @@ test('a compact bulk confirmation updates both its latency and slot budget witho
         text: Array.from({ length: 120 }, (_, i) => Math.cos(i * 293).toString(36)).join(''),
       }),
     );
-    const second = decodeFrame(readDownlink(await readFile(f.file, 'utf8'))!)!;
+    const second = frameOf(downlinkOf(await readFile(f.file, 'utf8')));
     expect(second.flags).toBe(3);
     // An application cursor may reach the host before the transport ACK.
     await Effect.runPromise(f.bridge.setCursor(3, 1));
@@ -923,14 +937,14 @@ test('a reply the game has not read for 10 seconds is reported once, then again 
     clock += 6000;
     await delay(400);
     expect(f.slow.length, 'a stalled transfer is reported once').toBe(1);
-    expect(f.slow[0]!.phase).toBe('stalled');
-    expect(f.slow[0]!.revision).toBe(1);
-    expect(f.slow[0]!.ageMs).toBeGreaterThanOrEqual(SLOW_DOWNLINK_MS);
-    expect(f.slow[0]!.restarts).toBeGreaterThanOrEqual(2);
+    expect(at(f.slow, 0).phase).toBe('stalled');
+    expect(at(f.slow, 0).revision).toBe(1);
+    expect(at(f.slow, 0).ageMs).toBeGreaterThanOrEqual(SLOW_DOWNLINK_MS);
+    expect(at(f.slow, 0).restarts).toBeGreaterThanOrEqual(2);
     expect((await drainMailbox(f)).state).toStrictEqual(snapshot);
     expect(f.slow.length).toBe(2);
-    expect(f.slow[1]!.phase).toBe('delivered');
-    expect(f.slow[1]!.ageMs).toBeGreaterThan(Number(f.slow[0]!.ageMs));
+    expect(at(f.slow, 1).phase).toBe('delivered');
+    expect(at(f.slow, 1).ageMs).toBeGreaterThan(Number(at(f.slow, 0).ageMs));
     // A prompt reply after that is not reported.
     await Effect.runPromise(f.bridge.publish({ rev: 2, text: 'rápido' }));
     await drainMailbox(f, snapshot);

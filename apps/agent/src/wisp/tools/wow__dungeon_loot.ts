@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { dungeonLootInput } from '../../contract/game-inspection.ts';
@@ -17,7 +18,7 @@ export default enabledTool(
     label: { start: () => 'Reading dungeon loot', complete: () => 'Read dungeon loot' },
     execute: (args, ctx) =>
       dungeonLoot(args, (candidates) =>
-        runGame(ctx, (game) => game.readGearCandidates(ctx.session.id, candidates), 60_000),
+        runGame((game) => game.readGearCandidates(ctx.session.id, candidates), 60_000),
       ),
   }),
 );

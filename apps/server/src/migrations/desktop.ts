@@ -1,17 +1,47 @@
 // @effect-migrated
 import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient';
-import { DATABASE_NAME } from '@wisp/db/application-file';
-import { Effect, FileSystem, Option, Path, Schema } from 'effect';
+import { copyDatabaseSnapshot, DATABASE_NAME } from '@wisp/db/application-file';
+import * as Sql from '@wisp/db/sql-database';
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect';
 import { Digest } from 'effect/crypto';
 import { HttpClient, HttpClientRequest } from 'effect/http';
 import * as Reactivity from 'effect/reactivity/Reactivity';
-import { copySnapshot, prepareDatabase } from './desktop-storage.ts';
+import * as Chats from '../chat/repo.ts';
+import * as ProductImport from './product-json.ts';
 
 /** The import stopped; the message says why, and nothing was overwritten. */
 export class DesktopMigrationError extends Schema.TaggedError<DesktopMigrationError>()(
   'DesktopMigrationError',
   { message: Schema.String },
 ) {}
+
+/** Copying the previous database or preparing the imported one failed. */
+export class DesktopStorageError extends Schema.TaggedError<DesktopStorageError>()(
+  'DesktopStorageError',
+  { message: Schema.String, cause: Schema.Defect() },
+) {}
+
+/** The storage layers that wrap the driver's error without a message of their own. */
+const storageWrappers: ReadonlySet<string> = new Set([
+  'DatabaseError',
+  'EffectDrizzleQueryError',
+  'PlatformError',
+  'SqlError',
+]);
+
+/**
+ * Reports a storage failure with the message of the error behind it: the
+ * driver's or the file system's for the storage layers, Wisp's own otherwise.
+ */
+const storageError = (error: Error & { readonly _tag: string }) => {
+  let cause: Error = error;
+  if (storageWrappers.has(error._tag)) {
+    while (cause.cause instanceof Error) {
+      cause = cause.cause;
+    }
+  }
+  return new DesktopStorageError({ message: cause.message, cause });
+};
 
 /** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
 const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -216,6 +246,35 @@ const detachLegacyChats = Effect.fn('DesktopMigration.detachLegacyChats')(functi
   );
 });
 
+/**
+ * Prepares the imported database on one connection: the conversations copied
+ * from the runtime folder `copiedFrom` keep that installation's state and drop
+ * their model sessions, then the legacy JSON routines, panels and memory are
+ * imported.
+ */
+const prepareDatabase = Effect.fn('DesktopMigration.prepareDatabase')(function* (
+  file: string,
+  copiedFrom: string | undefined,
+) {
+  const storage = Layer.mergeAll(
+    Chats.layer(
+      copiedFrom === undefined
+        ? {}
+        : { inheritInstanceId: Chats.conversationInstanceId(copiedFrom) },
+    ),
+    ProductImport.layer,
+  ).pipe(Layer.provide(Sql.layer(file)));
+  yield* Effect.gen(function* () {
+    if (copiedFrom !== undefined) {
+      const chats = yield* Chats.ChatRepository;
+      const loaded = yield* chats.load;
+      // Model histories start over; the visible conversations carry over.
+      yield* chats.save(loaded.map(({ agentSession: _, ...chat }) => chat));
+    }
+    yield* (yield* ProductImport.ProductImport).run;
+  }).pipe(Effect.provide(storage), Effect.mapError(storageError));
+});
+
 /** Copies the previous installation's protected credentials, kept by a hash of its folder. */
 const importSecrets = Effect.fn('DesktopMigration.importSecrets')(function* (
   source: string,
@@ -290,7 +349,8 @@ export const migrateDesktop = Effect.fn('DesktopMigration.migrate')(function* ({
   const copyDatabase = yield* fs.exists(sourceDatabase);
   yield* clearEmptyWorkspace(destination);
   if (copyDatabase) {
-    yield* copySnapshot(sourceDatabase, databaseFile);
+    // The snapshot includes committed WAL pages.
+    yield* copyDatabaseSnapshot(sourceDatabase, databaseFile).pipe(Effect.mapError(storageError));
   }
   for (const name of importedRuntimeFiles) {
     const from = path.join(source, 'runtime', name);
@@ -302,10 +362,7 @@ export const migrateDesktop = Effect.fn('DesktopMigration.migrate')(function* ({
     yield* detachLegacyChats(path.join(destination, 'runtime/chats.json'));
   }
   // The copied database is authoritative when both formats are present.
-  yield* prepareDatabase({
-    file: databaseFile,
-    copiedFrom: copyDatabase ? path.join(source, 'runtime') : undefined,
-  });
+  yield* prepareDatabase(databaseFile, copyDatabase ? path.join(source, 'runtime') : undefined);
   if (localAppData) {
     yield* importSecrets(source, destination, localAppData);
   }

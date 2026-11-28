@@ -1,5 +1,14 @@
+// @effect-migrated
 // Wisp v2 framing. Independent of the original helper-stream wire format.
+import { Result, Schema } from 'effect';
 import { crc32, inflateSync } from 'node:zlib';
+
+/** A frame or message that the mailbox cannot encode, publish or inflate. */
+export class MailboxError extends Schema.TaggedError<MailboxError>()('MailboxError', {
+  message: Schema.String,
+}) {}
+
+const failure = (message: string) => Result.fail(new MailboxError({ message }));
 
 export const UPLINK_KIND = 1;
 export const DOWNLINK_KIND = 2;
@@ -10,6 +19,8 @@ export type MailboxKind =
   | typeof DOWNLINK_KIND
   | typeof COMPACT_ACK_KIND
   | typeof COMPACT_DOWNLINK_KIND;
+/** The lanes that carry messages. Compact acknowledgements are individual frames. */
+export type MessageKind = Exclude<MailboxKind, typeof COMPACT_ACK_KIND>;
 export const FIRST = 1;
 export const LAST = 2;
 export const COMPRESSED = 4;
@@ -33,18 +44,14 @@ const downlinkIndices = new Map(DOWNLINK_HELPERS.map((name, i) => [name, i]));
 export const uplinkHelper = (bitIndex: number) => UPLINK_HELPERS[bitIndex];
 export const downlinkHelper = (bitIndex: number) => DOWNLINK_HELPERS[bitIndex];
 
-export function frameBytes(kind: MailboxKind) {
-  if (kind === UPLINK_KIND) {
-    return UPLINK_BITS / 8;
-  }
-  if (kind === DOWNLINK_KIND || kind === COMPACT_DOWNLINK_KIND) {
-    return DOWNLINK_BITS / 8;
-  }
-  if (kind === COMPACT_ACK_KIND) {
-    return HEADER_BYTES + CRC_BYTES;
-  }
-  throw Error('Unknown Wisp mailbox lane');
-}
+const laneBytes = {
+  [UPLINK_KIND]: UPLINK_BITS / 8,
+  [DOWNLINK_KIND]: DOWNLINK_BITS / 8,
+  [COMPACT_ACK_KIND]: HEADER_BYTES + CRC_BYTES,
+  [COMPACT_DOWNLINK_KIND]: DOWNLINK_BITS / 8,
+} satisfies Record<MailboxKind, number>;
+
+export const frameBytes = (kind: MailboxKind) => laneBytes[kind];
 
 export const payloadBytes = (kind: MailboxKind) => frameBytes(kind) - HEADER_BYTES - CRC_BYTES;
 
@@ -63,7 +70,9 @@ export interface MailboxMessage {
   body: Buffer;
 }
 
-export function encodeFrame(frame: Omit<MailboxFrame, 'payload'> & { payload: Uint8Array }) {
+export function encodeFrame(
+  frame: Omit<MailboxFrame, 'payload'> & { payload: Uint8Array },
+): Result.Result<Buffer<ArrayBuffer>, MailboxError> {
   const size = frameBytes(frame.kind);
   if (
     !Number.isInteger(frame.generation) ||
@@ -78,7 +87,7 @@ export function encodeFrame(frame: Omit<MailboxFrame, 'payload'> & { payload: Ui
     (frame.flags & ~7) !== 0 ||
     frame.payload.length > payloadBytes(frame.kind)
   ) {
-    throw Error('Invalid Wisp mailbox frame');
+    return failure('Invalid Wisp mailbox frame');
   }
   const bytes = Buffer.alloc(size);
   bytes.write('W2', 0, 'ascii');
@@ -89,7 +98,7 @@ export function encodeFrame(frame: Omit<MailboxFrame, 'payload'> & { payload: Ui
   bytes.writeUInt16BE(frame.payload.length, 10);
   bytes.set(frame.payload, HEADER_BYTES);
   bytes.writeUInt32BE(crc32(bytes.subarray(0, -CRC_BYTES)), size - CRC_BYTES);
-  return bytes;
+  return Result.succeed(bytes);
 }
 
 export function decodeFrame(input: Uint8Array): MailboxFrame | null {
@@ -164,26 +173,35 @@ function readLane(text: string, indices: ReadonlyMap<string, number>): Buffer | 
 export const readUplink = (text: string) => readLane(text, uplinkIndices);
 export const readDownlink = (text: string) => readLane(text, downlinkIndices);
 
-function replaceLane(text: string, frame: Uint8Array, indices: ReadonlyMap<string, number>) {
+function replaceLane(
+  text: string,
+  frame: Uint8Array,
+  indices: ReadonlyMap<string, number>,
+): Result.Result<string, MailboxError> {
   if (frame.length !== indices.size / 8) {
-    throw Error('Wrong Wisp mailbox frame size');
+    return failure('Wrong Wisp mailbox frame size');
   }
   // The size check puts every helper's byte inside the frame.
   const bytes = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength);
   const helperState = (index: number) =>
     bytes.readUInt8(index >> 3) & (1 << (index % 8)) ? 'enabled' : 'disabled';
   const seen = new Set<number>();
-  let result = text.replace(/^([^:\r\n]+):[^\r\n]*/gm, (line, name: string) => {
+  let duplicate = false;
+  let result = text.replace(/^([^:\r\n]+):[^\r\n]*/gm, (line: string, name: string) => {
     const index = indices.get(name);
-    if (index === undefined) {
+    if (index === undefined || duplicate) {
       return line;
     }
     if (seen.has(index)) {
-      throw Error('Duplicate Wisp mailbox helper');
+      duplicate = true;
+      return line;
     }
     seen.add(index);
     return `${name}: ${helperState(index)}`;
   });
+  if (duplicate) {
+    return failure('Duplicate Wisp mailbox helper');
+  }
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   for (const [name, index] of indices) {
     if (!seen.has(index)) {
@@ -193,7 +211,7 @@ function replaceLane(text: string, frame: Uint8Array, indices: ReadonlyMap<strin
       result += `${name}: ${helperState(index)}${newline}`;
     }
   }
-  return result;
+  return Result.succeed(result);
 }
 
 export const replaceDownlink = (text: string, frame: Uint8Array) =>
@@ -203,21 +221,18 @@ export const replaceUplink = (text: string, frame: Uint8Array) =>
 
 export function encodeMessage(
   body: Uint8Array,
-  kind: MailboxKind,
+  kind: MessageKind,
   generation: number,
   firstSequence = 0,
   compressed = false,
-): [Buffer<ArrayBuffer>, ...Buffer<ArrayBuffer>[]] {
-  if (kind === COMPACT_ACK_KIND) {
-    throw Error('Compact acknowledgements are individual frames');
-  }
+): Result.Result<[Buffer<ArrayBuffer>, ...Buffer<ArrayBuffer>[]], MailboxError> {
   if (
     body.length > MAX_ENCODED_BYTES ||
     !Number.isInteger(firstSequence) ||
     firstSequence < 0 ||
     firstSequence > 0xffff
   ) {
-    throw Error('Invalid Wisp mailbox message length or initial sequence');
+    return failure('Invalid Wisp mailbox message length or initial sequence');
   }
   const capacity = payloadBytes(kind);
   const count = Math.max(1, Math.ceil(body.length / capacity));
@@ -233,26 +248,29 @@ export function encodeMessage(
       payload: body.subarray(index * capacity, (index + 1) * capacity),
     });
   // Even an empty body takes one frame, so a message always has a first frame.
-  return [frame(0), ...Array.from({ length: count - 1 }, (_, index) => frame(index + 1))];
+  return Result.all([
+    frame(0),
+    ...Array.from({ length: count - 1 }, (_, index) => frame(index + 1)),
+  ]);
+}
+
+/** The message a decoder is assembling, from its FIRST frame to the latest one. */
+interface Assembly {
+  sequence: number;
+  flags: number;
+  parts: Buffer[];
+  size: number;
 }
 
 /** Reassembles one message at a time; packet/application ACK semantics live above it. */
 export class MailboxDecoder {
-  readonly kind: MailboxKind;
+  readonly kind: MessageKind;
   private lastRaw?: Buffer;
   private generation?: number;
   private retired = new Set<number>();
-  private sequence?: number;
-  private parts: Buffer[] = [];
-  private size = 0;
-  private flags = 0;
-  private assembling = false;
+  private assembly?: Assembly;
 
-  constructor(kind: MailboxKind) {
-    frameBytes(kind);
-    if (kind === COMPACT_ACK_KIND) {
-      throw Error('Compact acknowledgements are individual frames');
-    }
+  constructor(kind: MessageKind) {
     this.kind = kind;
   }
 
@@ -260,15 +278,7 @@ export class MailboxDecoder {
     this.lastRaw = undefined;
     this.generation = undefined;
     this.retired.clear();
-    this.dropPartial();
-  }
-
-  private dropPartial() {
-    this.sequence = undefined;
-    this.parts = [];
-    this.size = 0;
-    this.flags = 0;
-    this.assembling = false;
+    this.assembly = undefined;
   }
 
   baseline(bytes: Uint8Array) {
@@ -290,54 +300,59 @@ export class MailboxDecoder {
       return null;
     }
     this.lastRaw = bytes;
-    const start = (frame.flags & FIRST) !== 0;
-    if (start) {
+    let assembly = this.assembly;
+    this.assembly = undefined;
+    if ((frame.flags & FIRST) !== 0) {
       if (this.generation !== undefined && this.generation !== frame.generation) {
         this.retired.add(this.generation);
         // Bounded stale-generation protection, in addition to application session/seq checks.
         if (this.retired.size > 16) {
-          this.retired.delete(this.retired.values().next().value!);
+          const oldest = this.retired.values().next();
+          if (!oldest.done) this.retired.delete(oldest.value);
         }
       }
-      this.dropPartial();
       this.generation = frame.generation;
-      this.flags = frame.flags & COMPRESSED;
-      this.assembling = true;
+      assembly = { sequence: frame.sequence, flags: frame.flags & COMPRESSED, parts: [], size: 0 };
     } else if (
-      !this.assembling ||
+      !assembly ||
       frame.generation !== this.generation ||
-      frame.sequence !== ((this.sequence! + 1) & 0xffff) ||
-      (frame.flags & COMPRESSED) !== this.flags
+      frame.sequence !== ((assembly.sequence + 1) & 0xffff) ||
+      (frame.flags & COMPRESSED) !== assembly.flags
     ) {
-      this.dropPartial();
       return null;
     }
-    this.size += frame.payload.length;
-    if (this.size > MAX_ENCODED_BYTES) {
-      this.dropPartial();
+    assembly.size += frame.payload.length;
+    if (assembly.size > MAX_ENCODED_BYTES) {
       return null;
     }
-    this.sequence = frame.sequence;
-    this.parts.push(frame.payload);
+    assembly.sequence = frame.sequence;
+    assembly.parts.push(frame.payload);
     if ((frame.flags & LAST) === 0) {
+      this.assembly = assembly;
       return null;
     }
-    const result: MailboxMessage = {
+    return {
       generation: frame.generation,
       lastSequence: frame.sequence,
-      flags: this.flags,
-      body: Buffer.concat(this.parts, this.size),
+      flags: assembly.flags,
+      body: Buffer.concat(assembly.parts, assembly.size),
     };
-    this.dropPartial();
-    return result;
   }
 }
 
-export function inflateMessage(message: Pick<MailboxMessage, 'body' | 'flags'>) {
+export function inflateMessage(
+  message: Pick<MailboxMessage, 'body' | 'flags'>,
+): Result.Result<Buffer, MailboxError> {
   if (message.body.length > MAX_ENCODED_BYTES) {
-    throw Error('Wisp mailbox message exceeds encoded limit');
+    return failure('Wisp mailbox message exceeds encoded limit');
   }
-  return message.flags & COMPRESSED
-    ? inflateSync(message.body, { maxOutputLength: MAX_DECODED_BYTES })
-    : Buffer.from(message.body);
+  if ((message.flags & COMPRESSED) === 0) {
+    return Result.succeed(Buffer.from(message.body));
+  }
+  // zlib throws on a corrupt stream and on output past the decoded limit.
+  return Result.try({
+    try: () => inflateSync(message.body, { maxOutputLength: MAX_DECODED_BYTES }),
+    catch: (cause) =>
+      new MailboxError({ message: cause instanceof Error ? cause.message : String(cause) }),
+  });
 }

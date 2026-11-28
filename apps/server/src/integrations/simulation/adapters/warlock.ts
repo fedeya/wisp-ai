@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { ClassAdapter } from './types.ts';
 export const warlock: ClassAdapter = {
   token: 'WARLOCK',

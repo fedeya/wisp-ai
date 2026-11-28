@@ -56,6 +56,13 @@ test('web only shows published, complete releases in their matching channel', as
   expect((await getReleaseHistory('nightly')).unavailable).toBe(true);
   await expect(getPublishedRelease('0.1.0')).rejects.toThrow('temporarily');
 });
+test('web shows nothing for a version without a release channel', async () => {
+  expect(publishedRelease(release('1.0'))).toBeNull();
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal('fetch', fetch);
+  expect(await getPublishedRelease('1.0')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
 test('stable history skips pages filled by nightly builds', async () => {
   const fetch = vi
     .fn()

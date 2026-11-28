@@ -1,7 +1,7 @@
 // @effect-migrated
 import path from 'node:path';
-import { releaseChannel } from '@wisp/releases';
-import { Predicate, Result, Schema } from 'effect';
+import { releaseChannel, unsupportedReleaseVersion } from '@wisp/releases';
+import { Result, Schema } from 'effect';
 
 export class InstallerMismatch extends Schema.TaggedError<InstallerMismatch>()(
   'InstallerMismatch',
@@ -22,13 +22,10 @@ export function installerBuildVersion(
   installer: string,
   manifest: SignedBuild,
 ): Result.Result<string, InstallerMismatch> {
-  const channel = Result.try({
-    try: () => releaseChannel(manifest.version),
-    catch: (cause) =>
-      new InstallerMismatch({ message: Predicate.isError(cause) ? cause.message : String(cause) }),
-  });
-  if (Result.isFailure(channel)) {
-    return Result.fail(channel.failure);
+  if (releaseChannel(manifest.version) === undefined) {
+    return Result.fail(
+      new InstallerMismatch({ message: unsupportedReleaseVersion(manifest.version) }),
+    );
   }
   const platform = manifest.platforms['windows-x86_64'];
   const expected = `WispAI-${manifest.version}-windows-x64-setup.exe`;

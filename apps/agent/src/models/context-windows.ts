@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { ProviderId } from '@wisp/protocol/providers';
 
 // Input limits, in tokens, for model families whose providers do not report one

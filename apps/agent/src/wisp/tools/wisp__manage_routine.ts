@@ -1,4 +1,6 @@
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+// @effect-migrated
+import { Effect } from 'effect';
+import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
 import { enabledTool } from '@wisp/agent/enabled-tool';
 import { agentRPC } from '@wisp/agent/agent-rpc';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
@@ -12,6 +14,8 @@ export default enabledTool(
     inputSchema: effectToolInput(routineInput, { parseOptions: rejectUnknownKeys }),
     label: { start: () => 'Managing routines', complete: () => 'Processed a routine request' },
     execute: (input, ctx) =>
-      agentRPC('routines', { agentSession: ctx.session.id, input }, ctx.abortSignal),
+      agentRPC('routines', { agentSession: ctx.session.id, input }).pipe(
+        Effect.mapError(hostToolError),
+      ),
   }),
 );

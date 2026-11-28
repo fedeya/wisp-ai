@@ -36,6 +36,9 @@ jobs:
           luaVersion: '5.1'
       - uses: leafo/gh-actions-luarocks@v6
       - run: luarocks install luacheck 1.2.0-1
+      # The type-aware rules read the dist types of protocol, wow-bridge and agent;
+      # unbuilt, their imports resolve to any. This is the lint ratchet build.
+      - run: pnpm exec turbo run build --filter=@wisp/tests^...
       - run: pnpm lint
   types:
     if: github.event_name != 'workflow_run' && !inputs.release_run_id

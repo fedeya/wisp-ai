@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { referenceInput } from '../../contract/game-inspection.ts';
 import { runGame } from '../../tools/game-tool.ts';
@@ -12,6 +13,6 @@ export default enabledTool(
       start: ({ kind }) => 'Inspecting ' + kind,
       complete: ({ kind }) => 'Inspected ' + kind,
     },
-    execute: async (args, ctx) => runGame(ctx, (game) => game.readReference(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readReference(ctx.session.id, args)),
   }),
 );

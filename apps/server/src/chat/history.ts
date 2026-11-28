@@ -1,5 +1,5 @@
 import { applyEvent, type Chat, type Message } from './events.ts';
-import { ReplyProjection } from '../reply/reply-stream.ts';
+import { ReplyProjection } from './replies/projection.ts';
 export function rebuildHistory(
   chat: Chat,
   events: { type: string; data: Record<string, unknown> }[],

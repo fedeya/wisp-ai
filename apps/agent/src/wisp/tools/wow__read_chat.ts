@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { chatHistoryInput } from '../../contract/game-inspection.ts';
@@ -15,6 +16,6 @@ export default enabledTool(
       layout: 'zod',
     }),
     label: { start: () => 'Reading WoW chat', complete: () => 'Read WoW chat' },
-    execute: async (args, ctx) => runGame(ctx, (game) => game.readChat(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readChat(ctx.session.id, args)),
   }),
 );

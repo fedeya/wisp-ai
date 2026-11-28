@@ -13,45 +13,44 @@ import { databaseRequest } from '@wisp/agent/contract/database';
 import { KeyedRecord } from '@wisp/agent/contract/tool-inputs';
 import { wowheadQuery, type WebSearchQuery } from '@wisp/protocol/search';
 import type { Chat } from '../chat/events.ts';
-import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
+import type { TurnRunner } from '#/turns';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
-import type { CapabilitySettings } from '../integrations/capabilities.ts';
-import type { RoutineStore } from '../routines/routine-store.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
+import type { RoutineRepository } from '../routines/repo.ts';
+import type { PanelRepository } from '../panels/repo.ts';
 import type { TheWoWDB } from '../integrations/thewowdb/index.ts';
 import type { Simulator } from '../integrations/simulation/simulator.ts';
-import type { ModelConnections } from '../models/model-connections.ts';
+import type { PromiseModelConnections } from '../models/connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
+import { SessionState } from '#/session';
+import type { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { proxyConnectionModel } from '../models/model-proxy.ts';
 import { createModelProxy } from '../models/model-proxy.ts';
 import type { WebSearch } from '#/integrations/search';
-import type { UsageTelemetry } from '../telemetry.ts';
+import type { WebSearchTelemetry } from '#/telemetry';
 import { chooseChatModel } from '../chat/chat-model.ts';
 import { characterIdentity, conversationTitle } from '../chat/context.ts';
 interface AgentDependencies {
-  telemetry?: Pick<UsageTelemetry, 'webSearch'>;
+  /** `runtime.ts` adapts `UsageTelemetry` to it; remove it when this server migrates. */
+  telemetry?: { webSearch(search: WebSearchTelemetry): void };
   token: string;
   auth: PromiseChatGPTAuth;
-  connections: ModelConnections;
+  connections: Pick<PromiseModelConnections, 'models' | 'selection' | 'forward'>;
   /** Records why model requests failed, for chat telemetry. */
   modelFailures?: ModelFailures;
   webSearch: WebSearch['Service'];
-  capabilitySettings: CapabilitySettings;
-  routineStore: RoutineStore;
-  panelStore: PanelStore;
+  capabilitySettings: { enabled: (id: string) => boolean };
+  routineRepository: RoutineRepository['Service'];
+  panelRepository: PanelRepository['Service'];
   database: TheWoWDB['Service'];
   simulator: Simulator['Service'];
-  getChats: () => Chat[];
+  getChats: () => readonly Chat[];
   currentTransport: () => string;
   defaultModel: () => string;
   readSimulationCharacter: (chat?: string) => Promise<unknown>;
-  changed: () => void;
-  presentReply: (
-    chat: Chat,
-    callId: string,
-    presentation: ReplyPresentation,
-    signal: AbortSignal,
-  ) => Promise<ReplyPresentation>;
+  /** Told when the agent changes routines or panels the snapshot shows. */
+  snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
+  /** Accepts a presentation of the chat's running turn; a hang-up interrupts it. */
+  presentReply: TurnRunner['Service']['present'];
 }
 type AgentContext = Context<{ Bindings: HttpBindings }>;
 // Web search requests are strict, like the protocol schema they use.
@@ -81,21 +80,22 @@ function abortOnHangUp(c: AgentContext) {
 export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependencies) {
   // Runs migrated services from the Hono handlers; a hang-up interrupts the run.
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const session = yield* SessionState;
   const proxyChatGPT = yield* createModelProxy(deps.auth, deps.modelFailures);
   const {
     token,
     connections,
     webSearch,
     capabilitySettings,
-    routineStore,
-    panelStore,
+    routineRepository,
+    panelRepository,
     database,
     simulator,
     getChats,
     currentTransport,
     defaultModel,
     readSimulationCharacter,
-    changed,
+    snapshot,
   } = deps;
   const expected = Buffer.from('Bearer ' + token);
   const app = new Hono<{ Bindings: HttpBindings }>();
@@ -226,7 +226,9 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
 
   tool('/present', async ({ raw, chat, signal }) => {
     const data = rpcRequests.present.parse(raw);
-    return deps.presentReply(chat, data.callId, data.presentation, signal());
+    return runPromise(deps.presentReply(chat, data.callId, data.presentation), {
+      signal: signal(),
+    });
   });
 
   tool(
@@ -319,9 +321,9 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     }
     const { input } = data;
     const routines = ['save', 'pause', 'resume', 'remove'].includes(input.operation)
-      ? await routineStore.mutate(chat.characterKey, input, chat.id)
-      : routineStore.list(chat.characterKey);
-    changed();
+      ? await runPromise(routineRepository.mutate(chat.characterKey, input, chat.id))
+      : await runPromise(routineRepository.list(chat.characterKey));
+    await runPromise(snapshot.invalidate);
     return input.operation === 'catalog'
       ? {
           events: routineEvents,
@@ -333,11 +335,13 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       : input.operation === 'get'
         ? {
             routine: routines.find((r) => r.id === input.id) || null,
-            runs: routineStore.history({
-              characterKey: chat.characterKey,
-              routineId: input.id,
-              limit: 20,
-            }),
+            runs: await runPromise(
+              routineRepository.history({
+                characterKey: chat.characterKey,
+                routineId: input.id,
+                limit: 20,
+              }),
+            ),
           }
         : { routines };
   });
@@ -354,9 +358,9 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     const { input } = data;
     const panels =
       input.operation === 'save' || input.operation === 'remove'
-        ? await panelStore.mutate(chat.characterKey, input)
-        : panelStore.list(chat.characterKey);
-    changed();
+        ? await runPromise(panelRepository.mutate(chat.characterKey, input))
+        : await runPromise(panelRepository.list(chat.characterKey));
+    await runPromise(snapshot.invalidate);
     return input.operation === 'get'
       ? { panel: panels.find((p) => p.id === input.id) || null }
       : input.operation === 'list'
@@ -382,7 +386,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     }
     chat.title = title;
     chat.titleGenerated = true;
-    changed();
+    await runPromise(session.commit);
     return { title };
   });
 

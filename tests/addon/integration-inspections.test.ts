@@ -1,13 +1,8 @@
 import { expect, it } from '@effect/vitest';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { Effect, Schema } from 'effect';
 import { inspectionResults } from '@wisp/agent/game-access';
-
-const require = createRequire(import.meta.url);
-const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
-
-const addon = new URL('../../addon/WispAI/', import.meta.url);
+import { createLuaRuntime } from './lua-runtime.ts';
+import type { LuaValue } from './lua-runtime.ts';
 
 /** What the addon reports and answers, as the bridge receives it from the game. */
 const addonReply = Schema.Struct({
@@ -22,14 +17,9 @@ const addonReply = Schema.Struct({
 });
 
 // Synthetic public-API fixtures run through the real Lua adapters, never player data.
-function inspectAddon(): unknown {
-  const L = lauxlib.luaL_newstate();
-  lualib.luaL_openlibs(L);
-  const run = (code: string) => {
-    if (lauxlib.luaL_dostring(L, to_luastring(code)) !== lua.LUA_OK) {
-      throw Error(to_jsstring(lua.lua_tolstring(L, -1)));
-    }
-  };
+function inspectAddon(): LuaValue {
+  const runtime = createLuaRuntime();
+  const { run } = runtime;
   run(`ns={Core = {},
 Chat = {},
 Transport = {},
@@ -62,7 +52,7 @@ Advice = {}}; function time()return 123 end; function GetRealmName()return 'Fixt
     'Integrations/PolestarGuides.lua',
     'Integrations/Polestar.lua',
   ]) {
-    run(`assert(load(${JSON.stringify(readFileSync(new URL(file, addon), 'utf8'))}))('WispAI',ns)`);
+    runtime.loadAddonFile(file);
   }
   run(`RESULT={ report=ns.Integrations.IntegrationReport(), inspections={
     questie_quest=ns.Integrations.InspectIntegration({kind='questie_quest',args={questId=600001}}),
@@ -71,39 +61,7 @@ Advice = {}}; function time()return 123 end; function GetRealmName()return 'Fixt
     stored_item=ns.Integrations.InspectIntegration({kind='stored_item',args={itemId=123,includeGuild=false,limit=20}}),
     item_prices=ns.Integrations.InspectIntegration({kind='item_prices',args={itemIds={123,999}}})
   } }`);
-  function value(index: number): unknown {
-    const type = lua.lua_type(L, index);
-    if (type === lua.LUA_TSTRING) {
-      return to_jsstring(lua.lua_tolstring(L, index));
-    }
-    if (type === lua.LUA_TNUMBER) {
-      return lua.lua_tonumber(L, index);
-    }
-    if (type === lua.LUA_TBOOLEAN) {
-      return !!lua.lua_toboolean(L, index);
-    }
-    if (type !== lua.LUA_TTABLE) {
-      return null;
-    }
-    const absolute = lua.lua_absindex(L, index),
-      rows: [string | number, unknown][] = [];
-    lua.lua_pushnil(L);
-    while (lua.lua_next(L, absolute)) {
-      const key = value(-2);
-      if (typeof key !== 'string' && typeof key !== 'number') {
-        throw Error('Unexpected Lua table key.');
-      }
-      rows.push([key, value(-1)]);
-      lua.lua_pop(L, 1);
-    }
-    // WoW SerializeJSON also represents an empty Lua table as an array.
-    if (rows.every(([key]) => typeof key === 'number' && key >= 1 && key <= rows.length)) {
-      return rows.sort(([a], [b]) => Number(a) - Number(b)).map(([, child]) => child);
-    }
-    return Object.fromEntries(rows);
-  }
-  lua.lua_getglobal(L, to_luastring('RESULT'));
-  return value(-1);
+  return runtime.getGlobal('RESULT');
 }
 
 // The Busted specs check each adapter in Lua; this checks that what the adapters

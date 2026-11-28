@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -17,6 +18,6 @@ export default enabledTool(
       start: () => 'Reading cached auction prices',
       complete: () => 'Read cached auction prices',
     },
-    execute: (args, ctx) => runGame(ctx, (game) => game.readItemPrices(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readItemPrices(ctx.session.id, args)),
   }),
 );

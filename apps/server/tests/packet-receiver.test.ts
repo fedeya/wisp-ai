@@ -1,133 +1,185 @@
 import { test, expect, vi } from 'vitest';
-import { Deferred, Effect } from 'effect';
+import { it } from '@effect/vitest';
+import { Deferred, Effect, Latch, Layer } from 'effect';
+import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
 import { captureLogs, runBridgeEffect } from './capture-logs.ts';
 import { createPacketReceiver } from '../src/game/packet-receiver.ts';
-import { createTurnRunner } from '../src/agent/turn-runner.ts';
-import { createSessionState } from '../src/session-state.ts';
-import { CapabilitySettings } from '../src/integrations/capabilities.ts';
-import { IntegrationState } from '../src/integrations/integration-state.ts';
-import { RoutineStore } from '../src/routines/routine-store.ts';
-import { ApplicationDatabase } from '../src/application-database.ts';
-import { PanelStore } from '../src/panels/panel-store.ts';
+import { SnapshotPublisher } from '../src/game/snapshot-publisher.ts';
+import { bridgeLogging } from '../src/logger.ts';
+import { ModelConnections } from '../src/models/connections.ts';
+import { ModelFailures } from '../src/models/model-failures.ts';
+import type { Chat } from '../src/chat/events.ts';
+import { CapabilitySettings } from '#/capabilities';
+import { initialSession, SessionState } from '#/session';
+import { UsageTelemetry } from '#/telemetry';
+import * as Turns from '#/turns';
+import type { TurnRequest } from '#/turns';
+import { current, sessionState } from './session-fixture.ts';
+import { unsavedCapabilities } from './capabilities/fixture.ts';
+import { RoutineRepository } from '../src/routines/repo.ts';
+import { PanelRepository } from '../src/panels/repo.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { gameEvent } from './game-event-fixture.ts';
 import type { AccountModel } from '../src/chat/chat-model.ts';
 
-function fixture(overrides: Partial<Parameters<typeof createPacketReceiver>[0]> = {}) {
-  const database = new ApplicationDatabase('unused');
-  const chat = { ...newChat('old', 'one'), agentSession: 'eve', status: 'working' as const };
-  const state = createSessionState([chat]);
-  state.activeTransport = 'one';
-  state.currentCharacterKey = 'old-character';
-  state.inlineChat = 'old-inline';
-  state.panelCommand = { seq: 1, id: 'panel', characterKey: 'old-character', action: 'show' };
-  const capabilitySettings = new CapabilitySettings('unused');
-  const cancel = vi.fn();
+const unused = () => Effect.die(new Error('The packet receiver test does not expect this call'));
+
+/** A routine repository with the operations a test gives; the others die if called. */
+const routinesWith = (operations: Partial<RoutineRepository['Service']>) =>
+  RoutineRepository.of({
+    list: unused,
+    history: unused,
+    getRun: unused,
+    mutate: unused,
+    observe: unused,
+    claim: unused,
+    finish: unused,
+    skip: unused,
+    defer: unused,
+    ...operations,
+  });
+
+function fixture(
+  overrides: Partial<Parameters<typeof createPacketReceiver>[0]> = {},
+  session = sessionState({
+    ...initialSession([{ ...newChat('old', 'one'), agentSession: 'eve', status: 'working' }]),
+    activeTransport: 'one',
+    currentCharacterKey: 'old-character',
+    inlineChat: 'old-inline',
+    panelCommand: { seq: 1, id: 'panel', characterKey: 'old-character', action: 'show' },
+  }),
+) {
+  const capabilities = unsavedCapabilities();
   const end = vi.fn(async (_session: string) => {});
-  const interrupt = vi.fn();
-  const run = vi.fn(async (..._args: unknown[]) => {});
+  // The turns the packets start, run, interrupt and cancel.
+  const start = vi.fn((_turn: TurnRequest) => Effect.void);
+  const run = vi.fn((_turn: TurnRequest) => Effect.void);
+  const interrupt = vi.fn((_chat: Chat) => Effect.void);
+  const cancel = vi.fn((_chat: Chat) => Effect.void);
   const models = vi.fn(async (): Promise<AccountModel[]> => []);
   const receiveEffect = runBridgeEffect(
     createPacketReceiver({
-      state,
       request: () => Effect.void,
-      capabilitySettings,
-      integrationState: new IntegrationState(capabilitySettings),
+      capabilitySettings: capabilities.settings,
+      integrationState: capabilities.integrations,
       engine: { end },
-      cancel,
-      models: { models },
-      routineStore: new RoutineStore(database),
-      panelStore: new PanelStore(database),
+      models: { models: Effect.promise(() => models()) },
+      routineRepository: routinesWith({}),
+      panelRepository: PanelRepository.of({
+        all: unused(),
+        list: unused,
+        mutate: unused,
+        refresh: unused(),
+      }),
       memoryRepository: { read: () => Effect.succeed([]), update: () => Effect.succeed([]) },
-      refreshModelCatalog: async () => {},
+      catalog: { refresh: Effect.void },
       setCapability: () => Effect.void,
       memorySnapshot: () => Effect.succeed({ status: 'available', entries: [] }),
-      run,
-      interrupt,
+      turns: { start, run, interrupt, cancel },
       runtime: 'unused',
-      changed: () => {},
+      snapshot: { invalidate: Effect.void },
       ...overrides,
-    }),
+    }).pipe(Effect.provideService(SessionState, session)),
   );
   const receive = (packet: Parameters<typeof receiveEffect>[0]) =>
     runBridgeEffect(receiveEffect(packet));
-  return { state, receive, receiveEffect, cancel, end, interrupt, run, models };
+  const state = () => current(session);
+  return { state, receive, receiveEffect, cancel, end, interrupt, start, run, models };
 }
 
-test('Stop during first-turn model preparation prevents engine dispatch', async () => {
-  const chat = newChat('chat', 'one');
-  const state = createSessionState([chat]);
-  state.activeTransport = 'one';
-  state.activeChat = chat.id;
-  let releasePreparation!: () => void;
-  const preparation = new Promise<void>((resolve) => {
-    releasePreparation = resolve;
-  });
-  const prepare = vi.fn(() => preparation);
-  const send = vi.fn(() => ({
-    events: (async function* () {})(),
-    result: Promise.resolve({ status: 'completed' as const }),
-  }));
-  const newSessionId = vi.fn(() => 'session');
-  const engine = { newSessionId, send, end: vi.fn(async () => {}) };
-  const capabilitySettings = new CapabilitySettings('unused');
-  const run = runBridgeEffect(
-    createTurnRunner({
-      engine,
-      models: {
-        prepare,
-        models: async () => [{ slug: 'model', displayName: 'Model', efforts: [] }],
-        complete: vi.fn(async () => 'Unused title'),
-      },
-      capabilitySettings,
-      currentTransport: () => state.activeTransport,
-      activeChat: () => state.activeChat,
-      defaultModel: () => 'model',
-      isReady: () => true,
-      isStopping: () => false,
-      accountBusy: () => false,
-      isCurrent: (candidate) => state.chats.includes(candidate),
-      changed: () => {},
-    }),
-  );
-  const { receive } = fixture({
-    state,
-    engine,
-    capabilitySettings,
-    run,
-    interrupt: run.interrupt,
-    cancel: run.cancel,
-  });
-  try {
-    receive(
-      gameEvent({
-        type: 'say',
-        session: 'one',
-        chat: chat.id,
-        text: 'Question',
-        seq: 1,
-        at: 1,
-      }),
+it.effect('Stop during first-turn model preparation prevents engine dispatch', () =>
+  Effect.gen(function* () {
+    const chat = newChat('chat', 'one');
+    const session = sessionState({
+      ...initialSession([chat]),
+      activeTransport: 'one',
+      activeChat: chat.id,
+    });
+    const preparing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const prepare = vi.fn((_model: string) =>
+      Deferred.succeed(preparing, undefined).pipe(Effect.andThen(Deferred.await(release))),
     );
-    await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith('model'));
+    const send = vi.fn((_session: string, _input: TurnInput, _signal: AbortSignal) => ({
+      events: (async function* (): AsyncGenerator<EngineEvent> {})(),
+      result: Promise.resolve<EngineResult>({ status: 'completed' }),
+    }));
+    const newSessionId = vi.fn(() => 'session');
+    const engine = { newSessionId, send, end: vi.fn(async (_session: string) => {}) };
+    const capabilities = unsavedCapabilities();
+    const turns = yield* Turns.make({
+      engine,
+      ready: yield* Latch.make(true),
+      stopping: yield* Latch.make(),
+      defaultModel: Effect.succeed('model'),
+      accountBusy: Effect.succeed(false),
+      modelFailures: new ModelFailures(),
+      isCustomMcpConnection: () => false,
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(SessionState, session),
+          Layer.mock(ModelConnections, {
+            prepare,
+            models: Effect.succeed([{ slug: 'model', displayName: 'Model', efforts: [] }]),
+            complete: () => Effect.succeed('Unused title'),
+            hasProvider: Effect.succeed(true),
+            provider: () => Effect.succeed(undefined),
+          }),
+          // Publishing would write the agent's capability file.
+          Layer.succeed(
+            CapabilitySettings,
+            CapabilitySettings.of({ ...capabilities.settings, publish: Effect.void }),
+          ),
+          Layer.mock(UsageTelemetry, {
+            chat: () => Effect.void,
+            toolObserver: () => Effect.succeed({ observe: () => Effect.void }),
+            usageObserver: Effect.succeed({
+              observe: () => Effect.void,
+              usage: Effect.succeed({
+                modelCalls: 0,
+                inputTokens: 0,
+                outputTokens: 0,
+                cacheReadTokens: 0,
+              }),
+            }),
+          }),
+          Layer.mock(SnapshotPublisher, { flush: Effect.void, invalidate: Effect.void }),
+        ),
+      ),
+    );
+    const { receiveEffect } = fixture(
+      {
+        engine,
+        capabilitySettings: capabilities.settings,
+        integrationState: capabilities.integrations,
+        turns,
+      },
+      session,
+    );
+    yield* receiveEffect(
+      gameEvent({ type: 'say', session: 'one', chat: chat.id, text: 'Question', seq: 1, at: 1 }),
+    );
+    yield* Deferred.await(preparing);
+    expect(prepare).toHaveBeenCalledWith('model');
     expect(chat.status).toBe('working');
     expect(chat.agentSession).toBeUndefined();
     expect(newSessionId).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    receive(gameEvent({ type: 'cancel', session: 'one', chat: chat.id, seq: 2, at: 2 }));
-  } finally {
-    releasePreparation();
-    await run.drain();
-  }
-  expect(send).not.toHaveBeenCalled();
-  expect(newSessionId).not.toHaveBeenCalled();
-  expect(chat.status).toBe('cancelled');
-});
+    yield* receiveEffect(
+      gameEvent({ type: 'cancel', session: 'one', chat: chat.id, seq: 2, at: 2 }),
+    );
+    yield* Deferred.succeed(release, undefined);
+    expect(send).not.toHaveBeenCalled();
+    expect(newSessionId).not.toHaveBeenCalled();
+    expect(chat.status).toBe('cancelled');
+  }).pipe(Effect.provide(bridgeLogging)),
+);
 
 test('Stop cancels the turn in the bridge and keeps its session', () => {
   const f = fixture();
   f.receive(gameEvent({ type: 'cancel', session: 'one', chat: 'old', seq: 1, at: 1 }));
-  expect(f.cancel).toHaveBeenCalledExactlyOnceWith(f.state.chats[0]);
+  expect(f.cancel).toHaveBeenCalledExactlyOnceWith(f.state().chats[0]);
   expect(f.interrupt).not.toHaveBeenCalled();
   expect(f.end).not.toHaveBeenCalled();
 });
@@ -137,19 +189,21 @@ test('a stale-session cancel cannot interrupt or cancel the current chat', () =>
   f.receive(gameEvent({ type: 'cancel', session: 'stale', chat: 'old', seq: 1, at: 1 }));
   expect(f.interrupt).not.toHaveBeenCalled();
   expect(f.cancel).not.toHaveBeenCalled();
-  expect(f.state.chats[0].status).toBe('working');
+  expect(f.state().chats[0].status).toBe('working');
 });
 
 test('leaving a new empty conversation discards it while keeping conversations with activity', () => {
   const f = fixture();
   f.receive(gameEvent({ type: 'new', chat: 'draft', session: 'one', seq: 20, at: 1 }));
-  expect(f.state.chats.some((chat) => chat.id === 'draft')).toBe(true);
+  expect(f.state().chats.some((chat) => chat.id === 'draft')).toBe(true);
   f.receive(gameEvent({ type: 'select', chat: 'old', session: 'one', seq: 21, at: 2 }));
-  expect(f.state.chats.map((chat) => chat.id)).toEqual(['old']);
+  expect(f.state().chats.map((chat) => chat.id)).toEqual(['old']);
   f.receive(gameEvent({ type: 'new', chat: 'used', session: 'one', seq: 22, at: 3 }));
-  f.state.chats.find((chat) => chat.id === 'used')!.messages.push({ role: 'user', text: 'Hi' });
+  f.state()
+    .chats.find((chat) => chat.id === 'used')!
+    .messages.push({ role: 'user', text: 'Hi' });
   f.receive(gameEvent({ type: 'new', chat: 'next', session: 'one', seq: 23, at: 4 }));
-  expect(f.state.chats.map((chat) => chat.id)).toEqual(['old', 'used', 'next']);
+  expect(f.state().chats.map((chat) => chat.id)).toEqual(['old', 'used', 'next']);
 });
 
 test('a player message starts a turn with the original chat message ID', () => {
@@ -164,18 +218,18 @@ test('a player message starts a turn with the original chat message ID', () => {
     messageId: 'message',
   });
   f.receive(packet);
-  expect(f.run).toHaveBeenCalledTimes(1);
-  expect(f.run).toHaveBeenCalledWith(
-    expect.objectContaining({ id: 'old' }),
-    'Hello',
-    'message',
-    undefined,
-  );
+  expect(f.start).toHaveBeenCalledTimes(1);
+  expect(f.start).toHaveBeenCalledWith({
+    chat: expect.objectContaining({ id: 'old' }),
+    text: 'Hello',
+    messageId: 'message',
+    context: undefined,
+  });
 });
 
 test('quest sync primes turn context but a new addon session cannot reuse its revision', () => {
   const f = fixture();
-  f.state.chats[0]!.status = 'done';
+  f.state().chats[0]!.status = 'done';
   const character = { status: 'available', data: { name: 'Mage', realm: 'Realm' } };
   const quests = {
     status: 'available',
@@ -205,7 +259,7 @@ test('quest sync primes turn context but a new addon session cannot reuse its re
       context: { questRevision: 1, sections: { character } },
     }),
   );
-  expect(f.run.mock.calls.at(-1)?.[3]).toMatchObject({ sections: { quests } });
+  expect(f.start.mock.calls.at(-1)?.[0].context).toMatchObject({ sections: { quests } });
   f.receive(gameEvent({ type: 'hello', session: 'two', seq: 1, at: 3 }));
   f.receive(
     gameEvent({
@@ -218,14 +272,14 @@ test('quest sync primes turn context but a new addon session cannot reuse its re
       context: { questRevision: 1, sections: { character } },
     }),
   );
-  expect(f.run.mock.calls.at(-1)?.[3]).toMatchObject({ sections: { character } });
-  const context = f.run.mock.calls.at(-1)?.[3] as { sections: { quests?: unknown } } | undefined;
-  expect(context?.sections.quests).toBeUndefined();
+  const context = f.start.mock.calls.at(-1)?.[0].context;
+  expect(context).toMatchObject({ sections: { character } });
+  expect(context).not.toMatchObject({ sections: { quests: expect.anything() } });
 });
 
 test("changing models keeps the chat's agent session and its visible conversation", async () => {
   const f = fixture();
-  const chat = f.state.chats[0]!;
+  const chat = f.state().chats[0]!;
   chat.status = 'done';
   chat.modelSettings = { model: 'chatgpt-model', effort: 'medium' };
   chat.messages.push({ role: 'user', text: 'Keep this conversation' });
@@ -268,35 +322,40 @@ test("changing models keeps the chat's agent session and its visible conversatio
 test('reload interrupts old turns and clears character-specific commands', async () => {
   const f = fixture();
   f.receive(gameEvent({ type: 'hello', session: 'two', seq: 1, at: 1 }));
-  expect(f.state.chats[0].status).toBe('interrupted');
+  expect(f.state().chats[0].status).toBe('interrupted');
   expect(f.cancel).not.toHaveBeenCalled();
   expect(f.interrupt).toHaveBeenCalledTimes(1);
-  expect(f.state.currentCharacterKey).toBeUndefined();
-  expect(f.state.panelCommand).toBeUndefined();
-  expect(f.state.inlineChat).toBe('');
+  expect(f.state().currentCharacterKey).toBeUndefined();
+  expect(f.state().panelCommand).toBeUndefined();
+  expect(f.state().inlineChat).toBe('');
   f.receive(gameEvent({ type: 'say', session: 'one', chat: 'old', text: 'stale', seq: 2, at: 2 }));
-  expect(f.run).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
 });
 
 test('deleting an active conversation prevents delayed messages from recreating it', async () => {
   const f = fixture();
   f.receive(gameEvent({ type: 'delete', session: 'one', chat: 'old', seq: 2, at: 2 }));
   f.receive(gameEvent({ type: 'say', session: 'one', chat: 'old', text: 'late', seq: 3, at: 3 }));
-  expect(f.state.chats).toEqual([]);
+  expect(f.state().chats).toEqual([]);
   expect(f.end).toHaveBeenCalledTimes(1);
-  expect(f.run).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
 });
 
 test('retry reuses the failed question and ignores retries while working', () => {
   const f = fixture();
-  const chat = f.state.chats[0]!;
+  const chat = f.state().chats[0]!;
   chat.messages.push({ role: 'user', id: 'question', text: 'Which quest?' });
   chat.status = 'error';
   f.receive(gameEvent({ type: 'retry', chat: 'old', session: 'one', seq: 11, at: 1 }));
-  expect(f.run).toHaveBeenCalledWith(chat, 'Which quest?', 'question', undefined);
+  expect(f.start).toHaveBeenCalledWith({
+    chat,
+    text: 'Which quest?',
+    messageId: 'question',
+    context: undefined,
+  });
   chat.status = 'working';
   f.receive(gameEvent({ type: 'retry', chat: 'old', session: 'one', seq: 12, at: 1 }));
-  expect(f.run).toHaveBeenCalledTimes(1);
+  expect(f.start).toHaveBeenCalledTimes(1);
 });
 
 test('a packet waits for character adoption before handling its routine event', async () => {
@@ -310,13 +369,11 @@ test('a packet waits for character adoption before handling its routine event', 
       calls.push('adopt');
     }),
   );
-  const observe = vi.fn(async () => void calls.push('observe'));
-  const capabilitySettings = new CapabilitySettings('unused');
-  vi.spyOn(capabilitySettings, 'enabled').mockReturnValue(true);
+  const observe = vi.fn(() => Effect.sync(() => void calls.push('observe')));
+  // Routines are on in the default catalog.
   const f = fixture({
     adoptCharacter,
-    routineStore: { observe } as unknown as RoutineStore,
-    capabilitySettings,
+    routineRepository: routinesWith({ observe }),
   });
   const character = {
     status: 'available',
@@ -336,7 +393,7 @@ test('a packet waits for character adoption before handling its routine event', 
   );
   await Effect.runPromise(Deferred.await(started));
   expect(observe).not.toHaveBeenCalled();
-  expect(f.state.currentCharacterKey).toBe('old-character');
+  expect(f.state().currentCharacterKey).toBe('old-character');
   await Effect.runPromise(Deferred.succeed(release, undefined));
   await handled;
   const key = JSON.stringify(['WoW Forever', 'Player-1-00A']);
@@ -363,7 +420,7 @@ test('a new game window logs why it took the bridge and how long the old one was
       takeover: true,
     }),
   );
-  expect(f.state.activeTransport).toBe('two');
+  expect(f.state().activeTransport).toBe('two');
   expect(logs('transport.session_changed')).toContainEqual(
     expect.objectContaining({ reason: 'takeover', previousIdleMs: 30_000 }),
   );

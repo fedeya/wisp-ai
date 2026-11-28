@@ -1,17 +1,17 @@
+// @effect-migrated
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
-import { Effect, Result } from 'effect';
-import type { CapabilitySettings } from '../capabilities.ts';
-import type { McpManager } from '@wisp/agent/mcp-manager';
-
-type McpServerView = ReturnType<McpManager['list']>[number];
+import { Context, Effect, Result } from 'effect';
+import type { CapabilitySettings } from '#/capabilities';
+import type * as McpManager from '@wisp/agent/mcp-manager';
+import type { SavedServer } from '@wisp/agent/mcp-storage';
 
 /**
  * The built-in capabilities plus one entry per MCP server and its tools.
  * Server URLs are shown without credentials, query or fragment.
  */
 export function mcpCapabilityCatalog(
-  servers: McpServerView[],
-  bundled: McpManager['bundled'] = [],
+  servers: readonly SavedServer[],
+  bundled: McpManager.Interface['bundled'] = [],
 ): Capability[] {
   const catalog = [
     ...defaultCapabilities(),
@@ -49,20 +49,22 @@ export function mcpCapabilityCatalog(
 
 /** Keeps capability settings and the MCP servers they switch on and off in step. */
 export function createMcpCapabilities(
-  mcpManager: Pick<McpManager, 'list' | 'setEnabled' | 'disconnect' | 'bundled'>,
-  capabilitySettings: CapabilitySettings,
+  mcpManager: Pick<McpManager.Interface, 'list' | 'setEnabled' | 'disconnect' | 'bundled'>,
+  capabilitySettings: Pick<CapabilitySettings['Service'], 'configured' | 'set' | 'setCatalog'>,
 ) {
   return {
     /** Rebuild the capability catalog after the MCP server list changed. */
-    refreshCatalog() {
-      capabilitySettings.catalog = mcpCapabilityCatalog(mcpManager.list(), mcpManager.bundled);
-    },
+    refreshCatalog: Effect.suspend(() => mcpManager.list()).pipe(
+      Effect.flatMap((servers) =>
+        capabilitySettings.setCatalog(mcpCapabilityCatalog(servers, mcpManager.bundled)),
+      ),
+    ),
     /** Start or stop each MCP server as its saved capability setting says. */
     applySavedSettings: Effect.fn('McpCapabilities.applySavedSettings')(function* () {
-      for (const server of mcpManager.list()) {
+      for (const server of yield* mcpManager.list()) {
         yield* mcpManager.setEnabled(
           server.name,
-          capabilitySettings.configured('mcp:' + server.name),
+          yield* capabilitySettings.configured('mcp:' + server.name),
         );
       }
     }),
@@ -72,17 +74,12 @@ export function createMcpCapabilities(
       enabled: boolean,
     ) {
       const server = id.startsWith('mcp:')
-        ? mcpManager.list().find((server) => id === 'mcp:' + server.name)
+        ? (yield* mcpManager.list()).find((server) => id === 'mcp:' + server.name)
         : undefined;
       if (server) {
         yield* mcpManager.setEnabled(server.name, enabled);
       }
-      const result = yield* Effect.result(
-        Effect.tryPromise({
-          try: () => capabilitySettings.set(id, enabled),
-          catch: (error) => error,
-        }),
-      );
+      const result = yield* Effect.result(capabilitySettings.set(id, enabled));
       if (Result.isFailure(result)) {
         if (server) {
           yield* mcpManager.setEnabled(server.name, server.enabled);
@@ -96,3 +93,9 @@ export function createMcpCapabilities(
     }),
   };
 }
+
+/** The MCP servers' capabilities as `createMcpCapabilities` keeps them, for the Desktop API. */
+export class McpCapabilities extends Context.Service<
+  McpCapabilities,
+  ReturnType<typeof createMcpCapabilities>
+>()('@wisp/server/integrations/mcp/McpCapabilities') {}

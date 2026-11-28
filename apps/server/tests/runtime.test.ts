@@ -1,11 +1,13 @@
 import { test, expect, vi } from 'vitest';
-import { ConfigProvider, Effect, Exit, Layer, Redacted, Schema } from 'effect';
+import { ConfigProvider, Effect, Exit, Layer, Redacted, Result, Schema } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import { ServerServices, startServerEffect, type ServerOptions } from '../src/runtime.ts';
+import { withChats } from './storage-fixture.ts';
 import { SecretVault } from '../src/platform/secret-vault.ts';
 import { bridgeLogging } from '../src/logger.ts';
 import { gameEvent } from './game-event-fixture.ts';
@@ -45,9 +47,11 @@ function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = 
     }),
   );
   return Effect.runPromise(
-    startServerEffect(options).pipe(
-      // The migrated services, ChatGPTAuth among them, use the fake vault.
-      Effect.provide(Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging)),
+    // The migrated services, ChatGPTAuth among them, use the fake vault.
+    startServerEffect(
+      Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging),
+      options,
+    ).pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, f.config),
       // The HttpClient reads `fetch` once; this one follows `vi.stubGlobal`.
       Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
@@ -70,8 +74,13 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
       folder,
       async hello(session: string, seq: number) {
         const packet = { type: 'hello', session, seq, at: seq, transportVersion: 2 };
-        const [frame] = encodeMessage(Buffer.from(JSON.stringify(packet)), UPLINK_KIND, 1, seq);
-        await writeFile(file, replaceUplink(await readFile(file, 'utf8'), frame));
+        const [frame] = Result.getOrThrow(
+          encodeMessage(Buffer.from(JSON.stringify(packet)), UPLINK_KIND, 1, seq),
+        );
+        await writeFile(
+          file,
+          Result.getOrThrow(replaceUplink(await readFile(file, 'utf8'), frame)),
+        );
       },
     };
   }
@@ -80,8 +89,9 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
     const second = await game('second');
     const config = path.join(f.dataDirectory, 'config.local.json');
     await writeFile(config, JSON.stringify({ wow: first.folder }));
-    bridge = await start(f);
-    const state = bridge.state;
+    const started = await start(f);
+    bridge = started;
+    const state = () => Effect.runSync(started.session.get);
     const { port, token } = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
@@ -97,17 +107,17 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
       request('/addon/transport', { action, wow });
 
     await first.hello('cached', 1);
-    expect(state.activeTransport).toBe('');
+    expect(state().activeTransport).toBe('');
     expect((await request('/status')).status).toBe(200);
 
     // The upgrade path resumes the configured folder once the addon is ready.
     expect((await transport('resume')).status).toBe(200);
-    expect(state.activeTransport).toBe('');
+    expect(state().activeTransport).toBe('');
     await first.hello('first', 2);
-    await vi.waitFor(() => expect(state.activeTransport).toBe('first'), { timeout: 3000 });
+    await vi.waitFor(() => expect(state().activeTransport).toBe('first'), { timeout: 3000 });
 
     expect((await transport('pause')).status).toBe(200);
-    expect(state.activeTransport).toBe('');
+    expect(state().activeTransport).toBe('');
     const saved = await request('/connections/save', {
       provider: 'compatible',
       name: 'Local model',
@@ -123,7 +133,7 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
     expect((await transport('resume', second.folder)).status).toBe(200);
     await first.hello('old-folder', 3);
     await second.hello('second', 4);
-    await vi.waitFor(() => expect(state.activeTransport).toBe('second'), { timeout: 3000 });
+    await vi.waitFor(() => expect(state().activeTransport).toBe('second'), { timeout: 3000 });
     expect(JSON.parse(await readFile(config, 'utf8')).wow).toBe(second.folder);
     expect((await request('/status')).status).toBe(200);
     expect((await request('/status')).data.ready).toBe(true);
@@ -214,7 +224,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     chat.agentSession = 'eve-search';
     chat.status = 'working';
     chat.modelSettings = { model: `connection:${id}:local`, effort: 'provider-default' };
-    bridge.state.chats.push(chat);
+    Effect.runSync(bridge.session.update((state) => ({ ...state, chats: [...state.chats, chat] })));
     const agent = async (route: string, body?: unknown) => {
       const r = await actualFetch(origin + route, {
         method: body ? 'POST' : 'GET',
@@ -290,18 +300,19 @@ test('the assembled runtime serves validated status, receives packets, persists 
     expect(decodeStatus(await response.json()).auth.status).toBe('signed_out');
     bridge.receive(gameEvent({ type: 'hello', session: 'test', seq: 1, at: 1 }));
     bridge.receive(gameEvent({ type: 'new', session: 'test', chat: 'chat', seq: 2, at: 2 }));
-    bridge.state.chats
-      .find((chat) => chat.id === 'chat')!
+    Effect.runSync(bridge.session.get)
+      .chats.find((chat) => chat.id === 'chat')!
       .messages.push({
         role: 'user',
         text: 'Hello',
       });
     bridge.receive(gameEvent({ type: 'new', session: 'test', chat: 'draft', seq: 3, at: 3 }));
     await bridge.stop();
-    const { ChatStore } = await import('../src/chat/chat-store.ts');
-    const store = new ChatStore(path.join(f.dataDirectory, 'runtime/wisp.sqlite'), () => {});
-    const saved = await store.load();
-    await store.close();
+    const saved = await Effect.runPromise(
+      withChats(path.join(f.dataDirectory, 'runtime/wisp.sqlite'), (store) => store.load).pipe(
+        Effect.provide(NodeServices.layer),
+      ),
+    );
     expect(saved.map((chat: { id: string }) => chat.id)).toContain('chat');
     expect(saved.find((chat: { id: string }) => chat.id === 'chat')!.messages).toEqual([
       { role: 'user', text: 'Hello' },
@@ -395,14 +406,20 @@ test('desktop API saves a provider and model without WoW', async () => {
     ]);
     // Without a saved model the default is the first; the saved one wins as soon as it is saved.
     expect(decodeStatus(await request('/status')).model).toBe(models[0].slug);
+    // A flag override and the model are saved to the same config.local.json.
+    await request('/features/set', { id: 'ask_wisp_moments', enabled: false });
     await request('/auth/model', { model: models[1].slug });
     const status = decodeStatus(await request('/status'));
     expect(status.model).toBe(models[1].slug);
     expect(status).toMatchObject({ ready: true, gameConnected: false, modelConnected: true });
     expect(status.auth.status).toBe('signed_out');
+    expect(status.features.flags).toContainEqual(
+      expect.objectContaining({ id: 'ask_wisp_moments', enabled: false, override: false }),
+    );
     expect(
       JSON.parse(await readFile(path.join(f.dataDirectory, 'config.local.json'), 'utf8')),
     ).toEqual({
+      features: { ask_wisp_moments: false },
       model: models[1].slug,
     });
     expect(status.connections[0]?.models[0]?.contextWindow).toBe(64000);

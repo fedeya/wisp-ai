@@ -7,14 +7,14 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { MemoryView, SessionState } from '../session-state.ts';
-import type { Chat } from '../chat/events.ts';
-import type { IntegrationState } from '../integrations/integration-state.ts';
-import type { CapabilitySettings } from '../integrations/capabilities.ts';
-import type { ModelCatalog } from '../models/model-connections.ts';
-import type { RoutineStore } from '../routines/routine-store.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
-import type { MemoryRepository } from '../memory/repository.ts';
+import { SessionState, type MemoryView, type Session } from '#/session';
+import type { AccountModel } from '../chat/chat-model.ts';
+import type { CapabilitySettings, IntegrationState } from '#/capabilities';
+import type { ModelCatalog } from '../models/catalog.ts';
+import type { ModelConnections } from '../models/connections.ts';
+import type { RoutineRepository } from '../routines/repo.ts';
+import type { PanelRepository } from '../panels/repo.ts';
+import type { MemoryRepository } from '../memory/repo.ts';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
   characterIdentity,
@@ -26,120 +26,144 @@ import { chooseChatModel } from '../chat/chat-model.ts';
 import { resumeChat, isEmptyDraft } from '../chat/sessions.ts';
 import { newChat, openChat, promoteChat, isWorking, settleTurn } from '../chat/chat-lifecycle.ts';
 import { errorMessage } from '../errors.ts';
-import type { UsageTelemetry } from '../telemetry.ts';
+import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
+import type { SnapshotPublisher } from './snapshot-publisher.ts';
+import type { TurnRunner } from '#/turns';
 import { Effect, Option, Schema } from 'effect';
 // The addon's routine packets are strict, like the protocol schemas.
 const decodeRoutineEvent = Schema.decodeUnknownOption(routineEvent, rejectUnknownKeys);
 const decodeRoutineAction = Schema.decodeUnknownOption(routineInput, rejectUnknownKeys);
 interface ReceiverDependencies {
-  telemetry?: Pick<UsageTelemetry, 'game'>;
-  state: SessionState;
+  telemetry?: UsageTelemetry['Service'];
   engine: Pick<AgentEngine, 'end'>;
   request: Connection['request'];
-  integrationState: IntegrationState;
-  capabilitySettings: CapabilitySettings;
-  models: Pick<ModelCatalog, 'models'>;
-  routineStore: RoutineStore;
-  panelStore: PanelStore;
+  integrationState: IntegrationState['Service'];
+  capabilitySettings: CapabilitySettings['Service'];
+  models: Pick<ModelConnections['Service'], 'models'>;
+  routineRepository: RoutineRepository['Service'];
+  panelRepository: PanelRepository['Service'];
   memoryRepository: MemoryRepository['Service'];
-  refreshModelCatalog: () => Promise<void>;
+  catalog: Pick<ModelCatalog['Service'], 'refresh'>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
   memorySnapshot: (identity: string | undefined) => Effect.Effect<MemoryView, Error>;
-  run: (chat: Chat, text: string, messageId?: string, context?: unknown) => Promise<void>;
-  interrupt: (chat: Chat) => void;
-  /** Stops a turn the player cancelled. */
-  cancel?: (chat: Chat) => void;
+  /** Runs the chats' turns; a cancel packet stops a turn as cancelled. */
+  turns: Pick<TurnRunner['Service'], 'start' | 'run' | 'interrupt' | 'cancel'>;
   runtime: string;
-  changed: () => void;
+  /** Told when routines or capabilities the snapshot shows change. */
+  snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
   /** Records a character's name and moves its pre-GUID data before the packet is handled. */
   adoptCharacter?: (character: CharacterProfile) => Effect.Effect<void>;
   now?: () => number;
 }
+/**
+ * Handles the addon's packets on `SessionState`. A packet's bookkeeping is
+ * staged and told to the subscribers with the update that ends it, so one
+ * packet still makes one change.
+ */
 export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverDependencies) {
   const context = yield* Effect.context<never>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const session = yield* SessionState;
   const {
-    state,
     engine,
     request,
     integrationState,
     capabilitySettings,
     models,
-    routineStore,
-    panelStore,
+    routineRepository,
+    panelRepository,
     memoryRepository,
-    refreshModelCatalog,
+    catalog,
     setCapability,
     memorySnapshot,
-    run,
-    interrupt,
+    turns,
     runtime,
-    changed,
+    snapshot,
   } = deps;
-  const chatFor = (id: string | undefined) => state.chats.find((chat) => chat.id === id);
+  const chatFor = (state: Session, id: string | undefined) =>
+    state.chats.find((chat) => chat.id === id);
   let contextCache = new TurnContextCache();
   let lastDelivery = '';
   const now = deps.now ?? Date.now;
   let activeSeenAt = 0;
-  const createChat = (id: string) => {
-    const chat = newChat(id, state.activeTransport);
-    state.chats.push(chat);
+  // Staged: the packet that asks for the chat tells the subscribers.
+  const createChat = Effect.fnUntraced(function* (id: string) {
+    const chat = newChat(id, (yield* session.get).activeTransport);
+    yield* session.stage((state) => ({ ...state, chats: [...state.chats, chat] }));
     return chat;
-  };
+  });
   return Effect.fnUntraced(function* receive(packet: GameEvent) {
     const receivedAt = now();
-    if (state.activeTransport && packet.session === state.activeTransport) {
+    const before = yield* session.get;
+    if (before.activeTransport && packet.session === before.activeTransport) {
       activeSeenAt = receivedAt;
     }
     const establishesSession =
-      packet.type === 'hello' || (!state.activeTransport && packet.type === 'poll');
-    if (!establishesSession && packet.session !== state.activeTransport) {
+      packet.type === 'hello' || (!before.activeTransport && packet.type === 'poll');
+    if (!establishesSession && packet.session !== before.activeTransport) {
       return;
     }
     // The bridge has already selected the window that owns the connection.
-    const beforeIntegrations = JSON.stringify(capabilitySettings.snapshot());
-    const newTransport = establishesSession && state.activeTransport !== packet.session;
+    const beforeIntegrations = JSON.stringify(yield* capabilitySettings.snapshot);
+    const newTransport = establishesSession && before.activeTransport !== packet.session;
     if (newTransport) {
       runFork(
         Effect.logInfo('Game window connected').pipe(
           Effect.annotateLogs({
             event: 'transport.session_changed',
             reason: packet.takeover ? 'takeover' : packet.heartbeat ? 'heartbeat' : packet.type,
-            previousIdleMs: state.activeTransport ? receivedAt - activeSeenAt : undefined,
+            previousIdleMs: before.activeTransport ? receivedAt - activeSeenAt : undefined,
           }),
         ),
       );
       activeSeenAt = receivedAt;
       contextCache = new TurnContextCache();
       lastDelivery = '';
-      for (const chat of state.chats.filter(
-        (chat) => chat.owner === state.activeTransport && isWorking(chat),
+      for (const chat of before.chats.filter(
+        (chat) => chat.owner === before.activeTransport && isWorking(chat),
       )) {
-        interrupt(chat);
+        yield* turns.interrupt(chat);
         settleTurn(chat, 'interrupted');
       }
-      state.activeTransport = packet.session;
-      state.currentCharacterKey = undefined;
-      state.inlineChat = '';
-      state.panelCommand = undefined;
-      state.routineCommand = undefined;
-      state.routinePresence = undefined;
-      integrationState.reset();
-      state.activeChat = resumeChat(state.chats, packet.chat)?.id || '';
-      state.memoryView = undefined;
-      void refreshModelCatalog();
+      const transportSession = packet.session;
+      yield* session.stage((state) => ({
+        ...state,
+        activeTransport: transportSession,
+        currentCharacterKey: undefined,
+        inlineChat: '',
+        panelCommand: undefined,
+        routineCommand: undefined,
+        routinePresence: undefined,
+      }));
+      yield* integrationState.reset;
+      const requestedChat = packet.chat;
+      yield* session.stage((state) => ({
+        ...state,
+        activeChat: resumeChat(state.chats, requestedChat)?.id || '',
+        memoryView: undefined,
+      }));
+      yield* Effect.forkDetach(catalog.refresh);
     }
     packet = { ...packet, context: contextCache.resolve(packet.context) };
-    state.questRevision = contextCache.revision;
-    state.characterRevision = contextCache.characterRevision;
-    if (integrationState.receive(packet.integrations) && integrationState.report) {
-      deps.telemetry?.game(integrationState.report.version);
+    const questRevision = contextCache.revision;
+    const characterRevision = contextCache.characterRevision;
+    const revisions = yield* session.get;
+    // The addon reads the revisions back with the next snapshot; they need none of their own.
+    if (
+      revisions.questRevision !== questRevision ||
+      revisions.characterRevision !== characterRevision
+    ) {
+      yield* session.stage((state) => ({ ...state, questRevision, characterRevision }));
     }
-    if (JSON.stringify(capabilitySettings.snapshot()) !== beforeIntegrations) {
-      void capabilitySettings.publish().catch((error) =>
-        runFork(
+    if ((yield* integrationState.receive(packet.integrations)) && deps.telemetry) {
+      const report = yield* integrationState.report;
+      if (Option.isSome(report)) yield* deps.telemetry.game(report.value.version);
+    }
+    if (JSON.stringify(yield* capabilitySettings.snapshot) !== beforeIntegrations) {
+      yield* capabilitySettings.publish.pipe(
+        Effect.catch((error) =>
           Effect.logWarning('Integration update failed').pipe(
             Effect.annotateLogs({
               event: 'integration.update_failed',
@@ -147,8 +171,9 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             }),
           ),
         ),
+        Effect.forkDetach,
       );
-      changed();
+      yield* snapshot.invalidate;
     }
     if (packet.heartbeat && !newTransport) {
       return;
@@ -163,14 +188,16 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       );
     }
     if (packet.type === 'model_catalog') {
-      void refreshModelCatalog();
+      yield* Effect.forkDetach(catalog.refresh);
       return;
     }
     if (packet.type === 'chat_model_set') {
+      const current = yield* session.get;
+      const existing = chatFor(current, packet.chat);
       const chat =
-        chatFor(packet.chat) ||
-        (packet.data.inline && !state.deletedChatIds.has(packet.chat)
-          ? createChat(packet.chat)
+        existing ??
+        (packet.data.inline && !current.deletedChatIds.has(packet.chat)
+          ? yield* createChat(packet.chat)
           : undefined);
       if (!chat) {
         return;
@@ -179,30 +206,32 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         chat.inline = true;
         chat.title = 'Quick question';
         chat.titleGenerated = true;
-        state.inlineChat = chat.id;
+        yield* session.stage((state) => ({ ...state, inlineChat: chat.id }));
       }
       const requestId = packet.requestId;
+      const input = packet.data;
       void (async () => {
+        let available: readonly AccountModel[] | undefined;
         try {
           if (isWorking(chat)) {
             throw Error('Wait for this reply before changing model settings.');
           }
-          const input = packet.data;
-          const available = await models.models();
+          const loaded = await runPromise(models.models);
           if (isWorking(chat)) {
             throw Error('Wait for this reply before changing model settings.');
           }
-          const selected = chooseChatModel(available, input.model, input.effort);
+          const selected = chooseChatModel(loaded, input.model, input.effort);
           // The chat keeps its agent session: the agent replays each message's
           // provider-native data only to the model that wrote it.
           chat.modelSettings = selected;
           chat.modelError = undefined;
-          state.modelCatalog = available;
+          available = loaded;
         } catch (error) {
           chat.modelError = errorMessage(error);
         } finally {
           chat.modelRequestId = requestId;
-          changed();
+          const modelCatalog = available;
+          runFork(session.update((state) => (modelCatalog ? { ...state, modelCatalog } : state)));
         }
       })();
       return;
@@ -229,7 +258,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             ),
           );
         }
-        changed();
+        yield* session.commit;
         return;
       }
       const status = {
@@ -254,16 +283,18 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           ),
         ),
       );
-      changed();
+      yield* session.commit;
       return;
     }
     if (packet.context) {
       const character = characterProfile(packet.context);
       if (character) {
         if (deps.adoptCharacter) yield* deps.adoptCharacter(character);
-        const previous = state.currentCharacterKey;
-        state.currentCharacterKey = character.key;
-        if (packet.type === 'poll' && previous !== character.key) changed();
+        if ((yield* session.get).currentCharacterKey !== character.key) {
+          // A poll has no update at its end, so it tells the subscribers here.
+          const store = packet.type === 'poll' ? session.update : session.stage;
+          yield* store((state) => ({ ...state, currentCharacterKey: character.key }));
+        }
       }
     }
     if (packet.type === 'routine_tick' || packet.type === 'routine_event') {
@@ -272,28 +303,33 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (!identity || Math.abs(Date.now() - packet.at * 1000) > 90000) {
         return;
       }
-      state.routinePresence = {
+      const routinePresence = {
         identity,
         context: packet.context,
         ready: data?.ready === true,
         at: Date.now(),
         session: packet.session,
       };
-      if (packet.type === 'routine_event' && capabilitySettings.enabled('tool:manage_routine')) {
+      // For the routine scheduler; the snapshot does not show it.
+      yield* session.stage((state) => ({ ...state, routinePresence }));
+      if (
+        packet.type === 'routine_event' &&
+        (yield* capabilitySettings.enabled('tool:manage_routine'))
+      ) {
         const event = decodeRoutineEvent({ event: data?.event, values: data?.values });
         if (Option.isSome(event)) {
-          void routineStore
+          const logFailure = (error: unknown) =>
+            Effect.logWarning('Routine event failed').pipe(
+              Effect.annotateLogs({ event: 'routine.event_failed', error: errorMessage(error) }),
+            );
+          // Not awaited: the packet does not wait for the write.
+          yield* routineRepository
             .observe(identity, event.value)
-            .then(changed)
-            .catch((error) =>
-              runFork(
-                Effect.logWarning('Routine event failed').pipe(
-                  Effect.annotateLogs({
-                    event: 'routine.event_failed',
-                    error: errorMessage(error),
-                  }),
-                ),
-              ),
+            .pipe(
+              Effect.andThen(snapshot.invalidate),
+              Effect.catch(logFailure),
+              Effect.catchDefect(logFailure),
+              Effect.forkDetach({ startImmediately: true }),
             );
         }
       }
@@ -307,30 +343,35 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         Option.isSome(input) &&
         ['pause', 'resume', 'remove'].includes(input.value.operation)
       ) {
-        void routineStore
+        const logFailure = (error: unknown) =>
+          Effect.logWarning('Routine action failed').pipe(
+            Effect.annotateLogs({ event: 'routine.action_failed', error: errorMessage(error) }),
+          );
+        // Not awaited: the packet does not wait for the write.
+        yield* routineRepository
           .mutate(identity, input.value)
-          .then(changed)
-          .catch((error) =>
-            runFork(
-              Effect.logWarning('Routine action failed').pipe(
-                Effect.annotateLogs({ event: 'routine.action_failed', error: errorMessage(error) }),
-              ),
-            ),
+          .pipe(
+            Effect.andThen(snapshot.invalidate),
+            Effect.catch(logFailure),
+            Effect.catchDefect(logFailure),
+            Effect.forkDetach({ startImmediately: true }),
           );
       }
       return;
     }
     if (packet.type === 'dismiss_tip' && packet.chat) {
-      const chat = chatFor(packet.chat);
+      const chat = chatFor(yield* session.get, packet.chat);
       if (chat?.proactive) {
         chat.dismissed = true;
-        changed();
+        yield* session.commit;
       }
       return;
     }
     if (packet.type === 'panel_ask' && packet.key && packet.nodeId) {
-      const identity = characterIdentity(packet.context),
-        panel = identity ? panelStore.list(identity).find((p) => p.id === packet.key) : undefined;
+      const identity = characterIdentity(packet.context);
+      const panel = identity
+        ? (yield* panelRepository.list(identity)).find((p) => p.id === packet.key)
+        : undefined;
       const node = panel?.ui.find((n) => n.id === packet.nodeId);
       if (!panel || node?.kind !== 'button' || node.action.kind !== 'ask') {
         return;
@@ -340,34 +381,36 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         return;
       }
       const id = packet.chat || 'panel-' + randomUUID();
-      let chat = chatFor(id);
+      let chat = chatFor(yield* session.get, id);
       if (!chat) {
-        chat = createChat(id);
+        chat = yield* createChat(id);
         chat.inline = true;
         chat.title = panel.title;
         chat.titleGenerated = true;
       }
-      state.inlineChat = id;
-      void run(
+      // Told before the turn starts, which tells them again in the same go.
+      yield* session.update((state) => ({ ...state, inlineChat: id }));
+      yield* turns.start({
         chat,
-        node.action.prompt +
+        text:
+          node.action.prompt +
           '\n\nPersistent panel: ' +
           panel.id +
           '\nSelected values: ' +
           JSON.stringify(values),
-        packet.messageId,
-        packet.context,
-      );
-      changed();
+        messageId: packet.messageId,
+        context: packet.context,
+      });
       return;
     }
     if (packet.type === 'ui_action') {
-      const chat = chatFor(packet.chat),
+      const current = yield* session.get;
+      const chat = chatFor(current, packet.chat),
         message = chat?.messages.find((m) => m.id === packet.messageId);
       const node = message?.ui?.find((n) => n.id === packet.nodeId);
       if (
         !chat ||
-        chat.owner !== state.activeTransport ||
+        chat.owner !== current.activeTransport ||
         chat.status === 'working' ||
         node?.kind !== 'button'
       ) {
@@ -379,19 +422,20 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           if (!values) {
             // Reported as the catch below reports a failure.
             chat.messages.push({ role: 'system', text: 'Invalid panel input' });
-            changed();
+            runFork(session.commit);
             return;
           }
-          await run(
-            chat,
-            node.action.prompt + '\n\nSelected panel values: ' + JSON.stringify(values),
-            undefined,
-            packet.context,
+          await runPromise(
+            turns.run({
+              chat,
+              text: node.action.prompt + '\n\nSelected panel values: ' + JSON.stringify(values),
+              context: packet.context,
+            }),
           );
         } else {
           const undo = node.action.kind === 'undo_settings',
             tool = undo ? 'undo_settings' : 'update_settings';
-          if (!capabilitySettings.enabled('tool:' + tool)) {
+          if (!(await runPromise(capabilitySettings.enabled('tool:' + tool)))) {
             throw new Error('This tool is disabled in Settings');
           }
           const identity = characterIdentity(packet.context);
@@ -407,14 +451,18 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             expectedCharacter: expectedCharacter(identity ?? chat.characterKey),
           };
           chat.status = 'working';
-          changed();
+          runFork(session.commit);
           try {
             const result = await runPromise(
-              request({
-                chat: chat.id,
-                session: state.activeTransport,
-                operation: { kind: 'act', action },
-              }),
+              session.get.pipe(
+                Effect.flatMap((state) =>
+                  request({
+                    chat: chat.id,
+                    session: state.activeTransport,
+                    operation: { kind: 'act', action },
+                  }),
+                ),
+              ),
             );
             chat.lastUIResult = result;
             const value = result as {
@@ -449,12 +497,12 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             }
           } finally {
             chat.status = 'done';
-            changed();
+            runFork(session.commit);
           }
         }
       })().catch((error) => {
         chat.messages.push({ role: 'system', text: error.message });
-        changed();
+        runFork(session.commit);
       });
       return;
     }
@@ -463,11 +511,11 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       packet.chat &&
       typeof packet.text === 'string' &&
       packet.text.length <= 16000 &&
-      !state.deletedChatIds.has(packet.chat)
+      !(yield* session.get).deletedChatIds.has(packet.chat)
     ) {
-      let chat = chatFor(packet.chat);
+      let chat = chatFor(yield* session.get, packet.chat);
       if (!chat) {
-        chat = createChat(packet.chat);
+        chat = yield* createChat(packet.chat);
         chat.inline = true;
         chat.title = 'Quick question';
         chat.titleGenerated = true;
@@ -475,46 +523,68 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (!chat.inline) {
         return;
       }
-      state.inlineChat = chat.id;
-      void run(chat, packet.text, packet.messageId, packet.context);
-      changed();
+      const id = chat.id;
+      // Told before the turn starts, which tells them again in the same go.
+      yield* session.update((state) => ({ ...state, inlineChat: id }));
+      yield* turns.start({
+        chat,
+        text: packet.text,
+        messageId: packet.messageId,
+        context: packet.context,
+      });
       return;
     }
     if (packet.type === 'promote_inline' && packet.chat) {
-      const chat = chatFor(packet.chat);
+      const chat = chatFor(yield* session.get, packet.chat);
       if (chat?.inline) {
         promoteChat(chat);
-        state.activeChat = chat.id;
-        state.inlineChat = '';
-        changed();
+        yield* session.update((state) => ({ ...state, activeChat: chat.id, inlineChat: '' }));
       }
       return;
     }
     if (packet.type === 'capability_set') {
-      const transportSession = state.activeTransport;
+      const transportSession = (yield* session.get).activeTransport;
+      const requestId = packet.requestId;
+      const sameTransport = (state: Session) => state.activeTransport === transportSession;
+      const { key, enabled } = packet;
       void (async () => {
-        if (typeof packet.key !== 'string' || typeof packet.enabled !== 'boolean') {
+        if (typeof key !== 'string' || typeof enabled !== 'boolean') {
           throw new Error('Invalid capability setting');
         }
-        await runPromise(setCapability(packet.key, packet.enabled));
-        if (state.activeTransport === transportSession) {
-          state.capabilityAcks[packet.key] = packet.requestId || '';
-          state.capabilityError = undefined;
-        }
-      })()
-        .catch((error) => {
-          if (state.activeTransport === transportSession) {
-            state.capabilityError = { requestId: packet.requestId, message: error.message };
-          }
-        })
-        .finally(changed);
-      changed();
+        await runPromise(setCapability(key, enabled));
+        runFork(
+          session.update((state) =>
+            sameTransport(state)
+              ? {
+                  ...state,
+                  capabilityAcks: { ...state.capabilityAcks, [key]: requestId || '' },
+                  capabilityError: undefined,
+                }
+              : state,
+          ),
+        );
+      })().catch((error) => {
+        runFork(
+          session.update((state) =>
+            sameTransport(state)
+              ? { ...state, capabilityError: { requestId, message: error.message } }
+              : state,
+          ),
+        );
+      });
+      // What this packet staged shows now; the setting shows once it is saved.
+      yield* session.commit;
       return;
     }
     if (['memory_list', 'memory_save', 'memory_remove'].includes(packet.type)) {
       const identity = characterIdentity(packet.context),
-        transportSession = state.activeTransport;
-      state.memoryViewRequest = packet.requestId;
+        transportSession = (yield* session.get).activeTransport;
+      const requestId = packet.requestId;
+      // A view is stored for the request it answers, on the transport that asked.
+      const awaited = (state: Session) =>
+        state.activeTransport === transportSession && state.memoryViewRequest === requestId;
+      // Told before the request runs; its view is told when it arrives.
+      yield* session.update((state) => ({ ...state, memoryViewRequest: requestId }));
       void (async () => {
         let readSnapshot = memorySnapshot(identity);
         if (packet.type !== 'memory_list') {
@@ -536,77 +606,103 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           }
           readSnapshot = Effect.andThen(memoryRepository.update(scope, edit), readSnapshot);
         }
-        const snapshot = await runPromise(readSnapshot);
-        if (
-          state.activeTransport === transportSession &&
-          state.memoryViewRequest === packet.requestId
-        ) {
-          state.memoryView = { ...snapshot, requestId: packet.requestId };
-        }
-      })()
-        .catch((error: unknown) => {
-          if (
-            state.activeTransport === transportSession &&
-            state.memoryViewRequest === packet.requestId
-          ) {
-            state.memoryView = {
-              status: 'unavailable',
-              error: errorMessage(error),
-              requestId: packet.requestId,
-            };
-          }
-        })
-        .finally(changed);
-      changed();
+        const view = await runPromise(readSnapshot);
+        runFork(
+          session.update((state) =>
+            awaited(state) ? { ...state, memoryView: { ...view, requestId } } : state,
+          ),
+        );
+      })().catch((error: unknown) => {
+        runFork(
+          session.update((state) =>
+            awaited(state)
+              ? {
+                  ...state,
+                  memoryView: { status: 'unavailable', error: errorMessage(error), requestId },
+                }
+              : state,
+          ),
+        );
+      });
       return;
     }
     if (packet.type === 'delete' && packet.chat) {
-      const removed = chatFor(packet.chat);
+      const deleted = packet.chat;
+      const removed = chatFor(yield* session.get, deleted);
       if (removed) {
-        interrupt(removed);
+        yield* turns.interrupt(removed);
       }
-      state.deletedChatIds.add(packet.chat);
-      state.chats = state.chats.filter((c) => c.id !== packet.chat);
+      const nextChat = packet.nextChat;
+      yield* session.update((state) => {
+        const chats = state.chats.filter((c) => c.id !== deleted);
+        return {
+          ...state,
+          deletedChatIds: new Set([...state.deletedChatIds, deleted]),
+          chats,
+          activeChat: resumeChat(chats, nextChat)?.id || '',
+        };
+      });
       endSession(engine, removed?.agentSession);
-      state.activeChat = resumeChat(state.chats, packet.nextChat)?.id || '';
-      changed();
       return;
     }
-    if (packet.chat && state.deletedChatIds.has(packet.chat) && packet.type !== 'hello') {
-      changed();
+    if (
+      packet.chat &&
+      (yield* session.get).deletedChatIds.has(packet.chat) &&
+      packet.type !== 'hello'
+    ) {
+      yield* session.commit;
       return;
     }
+    const chatId = packet.chat;
     if (packet.type === 'hello') {
-      state.activeChat = resumeChat(state.chats, packet.chat)?.id || '';
-    } else if (packet.chat && ['new', 'say', 'select'].includes(packet.type)) {
-      state.chats = state.chats.filter((chat) => chat.id === packet.chat || !isEmptyDraft(chat));
-      state.activeChat = packet.chat;
+      yield* session.stage((state) => ({
+        ...state,
+        activeChat: resumeChat(state.chats, chatId)?.id || '',
+      }));
+    } else if (chatId && ['new', 'say', 'select'].includes(packet.type)) {
+      yield* session.stage((state) => ({
+        ...state,
+        chats: state.chats.filter((chat) => chat.id === chatId || !isEmptyDraft(chat)),
+        activeChat: chatId,
+      }));
     }
-    if (['new', 'say'].includes(packet.type) && packet.chat && !chatFor(packet.chat)) {
-      createChat(packet.chat);
+    if (['new', 'say'].includes(packet.type) && chatId && !chatFor(yield* session.get, chatId)) {
+      yield* createChat(chatId);
     }
     if (
       packet.type === 'say' &&
-      packet.chat &&
+      chatId &&
       typeof packet.text === 'string' &&
       packet.text.length <= 16000
     ) {
-      const chat = chatFor(packet.chat)!;
-      if (chat.routineId && chat.status !== 'working') {
-        chat.proactive = false;
-        chat.dismissed = true;
+      const chat = chatFor(yield* session.get, chatId);
+      if (chat) {
+        if (chat.routineId && chat.status !== 'working') {
+          chat.proactive = false;
+          chat.dismissed = true;
+        }
+        yield* turns.start({
+          chat,
+          text: packet.text,
+          messageId: packet.messageId,
+          context: packet.context,
+        });
       }
-      void run(chat, packet.text, packet.messageId, packet.context);
     }
     if (packet.type === 'retry') {
-      const chat = chatFor(packet.chat);
+      const chat = chatFor(yield* session.get, chatId);
       const message = chat?.messages.findLast((entry) => entry.role === 'user');
       if (chat?.status === 'error' && message?.id) {
-        void run(chat, message.text, message.id, packet.context);
+        yield* turns.start({
+          chat,
+          text: message.text,
+          messageId: message.id,
+          context: packet.context,
+        });
       }
     }
     if (packet.type === 'select') {
-      const chat = chatFor(packet.chat);
+      const chat = chatFor(yield* session.get, chatId);
       if (chat) {
         if (chat.status !== 'working') {
           openChat(chat);
@@ -614,13 +710,14 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       }
     }
     if (packet.type === 'cancel') {
-      const chat = chatFor(packet.chat);
+      const chat = chatFor(yield* session.get, chatId);
       if (chat) {
-        (deps.cancel ?? interrupt)(chat);
+        yield* turns.cancel(chat);
       }
     }
+    // Tells the subscribers what this packet staged and edited in its chats.
     if (packet.type !== 'poll') {
-      changed();
+      yield* session.commit;
     }
   });
 });

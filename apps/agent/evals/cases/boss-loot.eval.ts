@@ -3,7 +3,8 @@ import { fedrathStubs } from '../fixtures/fedrath.ts';
 import { dungeonStubs, noLookupStubs } from '../fixtures/world.ts';
 import { keepsFormatting } from '../judges/checks.ts';
 import { qualityJudges } from '../judges/quality-scorer.ts';
-import { presentedText } from '../judges/tool-calls.ts';
+import { stringMatching } from '../judges/matchers.ts';
+import { presentedText, toolCallWith } from '../judges/tool-calls.ts';
 import { wispHarness } from '../runtime/harness.ts';
 import type { WispInput } from '../runtime/harness.ts';
 
@@ -32,12 +33,11 @@ describeEval(
           stubs: [...dungeonStubs(), ...noLookupStubs(), ...fedrathStubs()],
         });
         expect.soft(result.output.reply.trim()).not.toBe('');
-        expect.soft(toolCalls(result), 'filters the loot by the boss').toContainEqual(
-          expect.objectContaining({
-            name: 'wow__dungeon_loot',
-            arguments: expect.objectContaining({ boss: expect.stringMatching(/silverlaine/i) }),
-          }),
-        );
+        expect
+          .soft(toolCalls(result), 'filters the loot by the boss')
+          .toContainEqual(
+            toolCallWith('wow__dungeon_loot', { boss: stringMatching(/silverlaine/i) }),
+          );
         expect
           .soft(presentedText(result), 'names the caster drops')
           .toMatch(/Spellblade|Family Seal/i);

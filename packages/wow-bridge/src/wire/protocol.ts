@@ -1,4 +1,5 @@
-import { Option, Schema, SchemaGetter } from 'effect';
+// @effect-migrated
+import { Option, Result, Schema, SchemaGetter } from 'effect';
 import { SLOT_COUNT } from '@wisp/protocol/addon-helpers';
 import { inflateMessage, type MailboxMessage } from './mailbox.ts';
 
@@ -151,15 +152,18 @@ export function parseDownlinkAck(value: unknown): DownlinkAck | null {
 }
 
 const decodePacket = Schema.decodeUnknownOption(packetSchema);
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
+/**
+ * An addon message as a downlink acknowledgement or a packet, or undefined
+ * when it is neither. Partial and corrupt messages are retried by the addon.
+ */
 export function decodeUplink(message: MailboxMessage) {
-  let value: unknown;
-  try {
-    value = JSON.parse(inflateMessage(message).toString('utf8'));
-  } catch {
-    // Partial and corrupt messages are retried by the addon.
-    return undefined;
-  }
+  const inflated = inflateMessage(message);
+  if (Result.isFailure(inflated)) return undefined;
+  const parsed = parseJson(inflated.success.toString('utf8'));
+  if (Option.isNone(parsed)) return undefined;
+  const value = parsed.value;
   const ack = message.flags === 0 ? parseDownlinkAck(value) : null;
   if (ack) return { kind: 'ack' as const, ack };
   const packet = Option.getOrUndefined(decodePacket(value));

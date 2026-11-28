@@ -5,30 +5,46 @@ import {
   Effect,
   Exit,
   Fiber,
+  FiberHandle,
   FileSystem,
+  Latch,
   Layer,
   Option,
   Redacted,
-  Schema,
   Scope,
   Stream,
 } from 'effect';
-import { HttpClientRequest, HttpClientResponse } from 'effect/http';
+import { Headers as HttpHeaders, HttpClientRequest, HttpClientResponse } from 'effect/http';
 import * as NodeChildProcessSpawner from '@effect/platform-node/NodeChildProcessSpawner';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import { releaseRuntimeResource, RuntimeResources } from './runtime-resources.ts';
-import { UsageTelemetry } from './telemetry.ts';
+import * as UsageTelemetry from './telemetry/index.ts';
 import { ModelFailures } from './models/model-failures.ts';
-import { startRoutineScheduler } from './routines/routine-scheduler.ts';
+import * as RoutineScheduler from './routines/scheduler.ts';
 import { createPacketReceiver } from './game/packet-receiver.ts';
 import { createCharacterAdoption } from './chat/character-adoption.ts';
-import { readCharacterNames } from './chat/character-keys.ts';
-import { createSessionState } from './session-state.ts';
-import { createDesktopApp } from './api/desktop-handler.ts';
+import * as CharacterKeys from './chat/character-keys.ts';
+import * as SessionState from './session/index.ts';
 import type { Status } from '@wisp/protocol/desktop';
-import { readJson, writeJson } from './json-file.ts';
+import {
+  DesktopHost,
+  desktopMiddlewareLayer,
+  desktopServerLayer,
+  desktopTokenLayer,
+} from './http/desktop.ts';
+import { authHandlers } from './auth/api.ts';
+import { AccountOperations } from './auth/accounts.ts';
+import { connectionHandlers } from './models/api.ts';
+import { searchHandlers } from './integrations/search/api.ts';
+import { capabilityHandlers } from './capabilities/api.ts';
+import { mcpHandlers } from './integrations/mcp/api.ts';
+import { panelHandlers } from './panels/api.ts';
+import { routineHandlers } from './routines/api.ts';
+import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
+import { addonHandlers, appUpdateHandlers, GameControl } from './game/api.ts';
+import { featureHandlers } from './features/api.ts';
 import { createAgentHandler } from './agent/agent-server.ts';
 import * as WowBridge from '@wisp/wow-bridge';
 import { createServer } from 'node:http';
@@ -37,31 +53,27 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTransportConnection } from './game/transport-connection.ts';
 import type { TransportConnection } from './game/transport-connection.ts';
-import { ChatStore } from './chat/chat-store.ts';
+import * as Chats from './chat/repo.ts';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
-import { ApplicationDatabase } from './application-database.ts';
-import { createTurnRunner } from './agent/turn-runner.ts';
-import { errorMessage } from './errors.ts';
+import * as Turns from './turns/index.ts';
+import { errorMessage, HostOperationError } from './errors.ts';
 import { bridgeLogging } from './logger.ts';
-import * as MemoryRepository from './memory/repository.ts';
+import * as MemoryRepository from './memory/repo.ts';
 import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
-import { importProductData } from './migrations/product-json.ts';
-import { IntegrationState } from './integrations/integration-state.ts';
-import { CapabilitySettings } from './integrations/capabilities.ts';
-import { createMcpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
+import * as ProductImport from './migrations/product-json.ts';
+import * as Capabilities from './capabilities/index.ts';
+import { createMcpCapabilities, McpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
-import { createSnapshotPublisher } from './game/snapshot-publisher.ts';
-import type { SnapshotPublisher } from './game/snapshot-publisher.ts';
-import { PanelStore } from './panels/panel-store.ts';
-import { McpManager } from '@wisp/agent/mcp-manager';
-import * as Everloot from '@wisp/agent/everloot';
+import * as SnapshotPublisher from './game/snapshot-publisher.ts';
+import * as Panels from './panels/repo.ts';
+import * as McpManager from '@wisp/agent/mcp-manager';
+import * as ServerMcp from './integrations/mcp/manager.ts';
 import * as SecretVault from './platform/secret-vault.ts';
-import { startDesktopServer } from './api/desktop-server.ts';
 import { listenOnLoopback } from './loopback-server.ts';
-import { RoutineStore } from './routines/routine-store.ts';
-import { ModelConnections } from './models/model-connections.ts';
-import { createModelCatalogRefresh } from './models/model-catalog.ts';
+import * as Routines from './routines/repo.ts';
+import * as ModelConnections from './models/connections.ts';
+import * as ModelCatalog from './models/catalog.ts';
 import { resolveDefaultModel } from './chat/chat-model.ts';
 import { createAccountOperations } from './account-operations.ts';
 import * as WebSearch from './integrations/search/index.ts';
@@ -71,20 +83,31 @@ import * as TheWoWDB from './integrations/thewowdb/index.ts';
 import * as HttpClient from './platform/http-client.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
 import * as AppConfig from './platform/config.ts';
+import * as AppVersion from './platform/app-version.ts';
 import { addonVersionFromToc } from './game/addon-version.ts';
-import { Features } from './features.ts';
-import { featureChannel } from '@wisp/protocol/features';
+import * as Features from './features/index.ts';
 import { setAgentHost } from '@wisp/agent/agent-host';
 import * as Agent from '@wisp/agent/engine';
-import * as Capabilities from '@wisp/agent/capabilities';
+import * as AgentConfig from '@wisp/agent/agent-config';
+import * as AgentCapabilities from '@wisp/agent/capabilities';
 import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
 import * as AgentGameAccess from './game/agent-game-access.ts';
-import { AgentHistory } from './agent/agent-history.ts';
 
-const packageMetadata = Schema.Struct({ version: Schema.String.check(Schema.isMinLength(1)) });
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
+// One Settings for the server and the services that save to it.
+const settingsLayer = Settings.layer.pipe(
+  Layer.provide([AppConfig.layer, wowPlatform, NodeCrypto.layerSecureRandom]),
+);
+const featuresLayer = Features.layer.pipe(
+  Layer.provide([AppConfig.layer, appVersion, settingsLayer, NodeCrypto.layerSecureRandom]),
+);
+// One CapabilitySettings for the server and the integration state it records.
+const capabilitySettingsLayer = Capabilities.settingsLayer.pipe(
+  Layer.provide([AppConfig.layer, wowPlatform, featuresLayer, NodeCrypto.layerSecureRandom]),
+);
 // One ChatGPTAuth for the server and the services that sign requests with it.
 const chatGPTAuth = ChatGPTAuth.layer.pipe(
   Layer.provide([
@@ -96,6 +119,29 @@ const chatGPTAuth = ChatGPTAuth.layer.pipe(
     NodeCrypto.layerSignature,
   ]),
 );
+// One ModelConnections for the server and the catalog loaded from it.
+// The application database: one connection that every repository on it shares.
+const sqlLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { paths } = yield* AppConfig.AppConfig;
+    // The runtime folder keeps the mode it gets as before; only the database in it is private.
+    yield* (yield* FileSystem.FileSystem).makeDirectory(paths.runtime, { recursive: true });
+    return Sql.layer(applicationDatabaseFile(paths.runtime));
+  }),
+).pipe(Layer.provide([AppConfig.layer, wowPlatform]));
+// The repositories run the legacy JSON import before they use their tables.
+const productImportLayer = ProductImport.layer.pipe(
+  Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
+);
+const modelConnectionsLayer = ModelConnections.layer.pipe(
+  Layer.provide([
+    AppConfig.layer,
+    wowPlatform,
+    HttpClient.layer,
+    NodeCrypto.layerSecureRandom,
+    chatGPTAuth,
+  ]),
+);
 
 /**
  * The migrated services `makeServer` receives from its caller, on the
@@ -104,6 +150,16 @@ const chatGPTAuth = ChatGPTAuth.layer.pipe(
  */
 export const ServerServices = Layer.mergeAll(
   AppConfig.layer,
+  AgentConfig.layer,
+  ServerMcp.layer.pipe(
+    Layer.provide([
+      AppConfig.layer,
+      AgentConfig.layer,
+      settingsLayer,
+      wowPlatform,
+      NodeCrypto.layerSecureRandom,
+    ]),
+  ),
   wowPlatform,
   Simulation.layer.pipe(
     Layer.provide(NodeChildProcessSpawner.layer.pipe(Layer.provide(wowPlatform))),
@@ -120,7 +176,25 @@ export const ServerServices = Layer.mergeAll(
       chatGPTAuth,
     ]),
   ),
-  Settings.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform, NodeCrypto.layerSecureRandom])),
+  modelConnectionsLayer,
+  ModelCatalog.layer.pipe(Layer.provide(modelConnectionsLayer)),
+  settingsLayer,
+  appVersion,
+  featuresLayer,
+  UsageTelemetry.layer.pipe(
+    Layer.provide([AppConfig.layer, appVersion, wowPlatform, featuresLayer]),
+  ),
+  capabilitySettingsLayer,
+  Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
+  SessionState.layer,
+  MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
+  CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
+  Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
+  Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
+  Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
+  Chats.layer().pipe(
+    Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
+  ),
 );
 
 /** The migrated services; `main.ts` and `startServer` provide it. */
@@ -145,7 +219,7 @@ export interface ServerOptions {
 /**
  * Composition root of the Wisp server: loads stores and settings, wires the
  * in-process agent, the WoW bridge and the HTTP listeners, and returns
- * `{ state, receive }` in the caller's scope.
+ * `{ session, receive }` in the caller's scope.
  *
  * Cleanup is registered on the scope and runs in reverse (LIFO), so
  * the registration order below is the shutdown order read bottom-up. Orderings
@@ -163,31 +237,26 @@ export const makeServer = Effect.fn('Server.make')(
     const context = yield* Effect.context<never>();
     const runFork = Effect.runForkWith(context);
     const runPromise = Effect.runPromiseWith(context);
-    // Checked by everything that starts work, so nothing new begins while resources close.
-    let shutdownRequested = false;
+    // Opens when the scope starts closing (its first finalizer, registered last
+    // below) or when the desktop asks Wisp to stop. Everything that starts work
+    // checks it, so nothing new begins while resources close.
+    const stopping = yield* Latch.make();
+    // Opens once, when the agent engine has loaded.
+    const engineReady = yield* Latch.make();
     // Migrated: the unmigrated consumers below receive plain values read from it.
     const appConfig = yield* AppConfig.AppConfig;
     const { paths } = appConfig;
     const ROOT = paths.root;
-    const [bridgeVersion, expectedAddonVersion] = yield* startup(() =>
-      Promise.all([
-        readJson(path.join(ROOT, 'package.json'), packageMetadata, () => ({
-          version: 'unknown',
-        }))
-          .then((metadata) => metadata.version)
-          .catch(() => 'unknown'),
-        readFile(path.join(ROOT, 'addon/WispAI/WispAI.toc'), 'utf8').then(
-          addonVersionFromToc,
-          () => undefined,
-        ),
-      ]),
+    const { version: bridgeVersion } = yield* AppVersion.AppVersion;
+    const expectedAddonVersion = yield* startup(() =>
+      readFile(path.join(ROOT, 'addon/WispAI/WispAI.toc'), 'utf8').then(
+        addonVersionFromToc,
+        () => undefined,
+      ),
     );
     const runtime = paths.runtime;
     const simulator = yield* Simulation.Simulator;
     yield* startup(() => mkdir(runtime, { recursive: true }));
-    const databaseFile = applicationDatabaseFile(runtime);
-    const applicationDatabase = new ApplicationDatabase(databaseFile);
-    yield* releaseRuntimeResource(() => applicationDatabase.close());
     // Adapters for unmigrated consumers, which take Promise interfaces built
     // here from migrated services. Remove each one when its consumers migrate.
     // For the synchronous readers of the settings below.
@@ -201,63 +270,48 @@ export const makeServer = Effect.fn('Server.make')(
           Effect.catchTag('PlatformError', (error) => Effect.fail(error.cause ?? error)),
         ),
       );
-    const secretVault = yield* SecretVault.SecretVault;
-    const vault: SecretVault.PromiseSecretVault = {
-      read: (key) => runPromise(secretVault.read(key).pipe(Effect.map(Redacted.value))),
-      write: (key, value) => runPromise(secretVault.write(key, Redacted.make(value))),
-    };
     const chatgpt = yield* ChatGPTAuth.ChatGPTAuth;
     const auth = promiseChatGPTAuth(chatgpt, context);
-    // End of adapters.
-    const { features: featureOverrides, mcpConfig } = yield* settings.get;
-    const features = yield* startup(() =>
-      Features.start({
-        channel: featureChannel(bridgeVersion, appConfig.releaseBuild),
-        overrides: featureOverrides ?? {},
-        saveOverrides: (overrides) => saveSettings({ features: overrides }),
-        onChange: () => featuresChanged(),
-      }),
-    );
-    const mcpFile = mcpConfig
-      ? path.resolve(paths.dataRoot, mcpConfig)
-      : path.join(runtime, 'mcp.json');
-    const mcpManager = McpManager.make(
-      ROOT,
-      {
-        async readConfig() {
-          try {
-            return await readFile(mcpFile, 'utf8');
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-            return undefined;
-          }
-        },
-        writeConfig: (servers) => writeJson(mcpFile, { servers }),
-        readSecret: (key) => vault.read(key),
-        writeSecret: (key, value) => vault.write(key, value),
+    const modelConnections = yield* ModelConnections.ModelConnections;
+    const modelCatalog = yield* ModelCatalog.ModelCatalog;
+    // For the agent server.
+    const connections = promiseModelConnections(modelConnections, context);
+    // For the synchronous readers: the desktop status.
+    const connectionReads = {
+      list: () => runSync(modelConnections.list),
+      connected: (model: string) => runSync(modelConnections.connected(model)),
+    };
+    const telemetry = yield* UsageTelemetry.UsageTelemetry;
+    const searchTelemetry = {
+      webSearch: (search: UsageTelemetry.WebSearchTelemetry) => {
+        runFork(telemetry.webSearch(search));
       },
-      [Everloot.profile],
-    );
-    yield* Effect.addFinalizer(() => mcpManager.close());
+    };
+    const features = yield* Features.Features;
+    const capabilitySettings = yield* Capabilities.CapabilitySettings;
+    const integrationState = yield* Capabilities.IntegrationState;
+    // For the synchronous readers of the capabilities: the agent server, the
+    // agent's game access and the status and snapshot.
+    const capabilityReads = {
+      enabled: (id: string) => runSync(capabilitySettings.enabled(id)),
+      snapshot: () => runSync(capabilitySettings.snapshot),
+    };
+    const sessionState = yield* SessionState.SessionState;
+    // For the synchronous readers of the session: the agent server, the
+    // agent's game access and memory reads, chat persistence and the status.
+    const session = () => runSync(sessionState.get);
+    // For the unmigrated consumers that check whether Wisp is stopping.
+    const isStopping = () => stopping.isOpen();
+    // End of adapters.
+    const agentHistory = yield* Turns.AgentHistory;
+    // Migrated: its connections close with `ServerLayer`, after everything here.
+    const mcpManager = yield* McpManager.Service;
     yield* mcpManager.load();
-    const telemetry = new UsageTelemetry(paths.dataRoot, bridgeVersion, {
-      release: appConfig.telemetryRelease,
-      isCustomMcpConnection: (name) => Object.hasOwn(mcpManager.servers, name.replace(/-/g, '_')),
-      enabledFeatures: () => features.enabledNames(),
-    });
-    yield* releaseRuntimeResource(() => telemetry.close());
-    const connections = new ModelConnections(path.join(runtime, 'connections.json'), vault, auth);
-    yield* startup(() => connections.load());
     const modelFailures = new ModelFailures();
     const webSearch = yield* WebSearch.WebSearch;
     yield* Effect.addFinalizer(() => chatgpt.cancel);
     const database = yield* TheWoWDB.TheWoWDB;
-    const storage = yield* Layer.build(
-      MemoryRepository.layer.pipe(Layer.provideMerge(Sql.layer(databaseFile))),
-    );
-    const { db: sql } = Context.get(storage, Sql.SqlDatabase);
-    yield* importProductData(databaseFile, sql);
-    const memoryRepository = Context.get(storage, MemoryRepository.MemoryRepository);
+    const memoryRepository = yield* MemoryRepository.MemoryRepository;
     const memorySnapshot = Effect.fn('Memory.snapshot')(function* (identity: string | undefined) {
       const preferences = yield* memoryRepository.read({
         slot: 'preferences',
@@ -274,256 +328,258 @@ export const makeServer = Effect.fn('Server.make')(
         ],
       };
     });
-    const panelStore = new PanelStore(applicationDatabase);
-    yield* startup(() => panelStore.load());
-    const routineStore = new RoutineStore(applicationDatabase);
-    yield* startup(() => routineStore.load());
-    const capabilitySettings = new CapabilitySettings(path.join(runtime, 'capabilities.json'));
-    yield* startup(() => capabilitySettings.load());
-    capabilitySettings.agentFile = path.join(runtime, 'agent-capabilities.json');
-    capabilitySettings.features = features.values();
-    const integrationState = new IntegrationState(capabilitySettings);
+    const panelRepository = yield* Panels.PanelRepository;
+    const routineRepository = yield* Routines.RoutineRepository;
     const simulatorAvailable = yield* simulator.available;
-    capabilitySettings.availability.set('integration:wowsims', {
-      available: simulatorAvailable,
-      status: simulatorAvailable ? 'ready' : 'missing',
-      reason: 'Experimental local mage engine, levels 1–60.',
+    yield* capabilitySettings.setAvailability({
+      'integration:wowsims': {
+        available: simulatorAvailable,
+        status: simulatorAvailable ? 'ready' : 'missing',
+        reason: 'Experimental local mage engine, levels 1–60.',
+      },
     });
     const mcpCapabilities = createMcpCapabilities(mcpManager, capabilitySettings);
-    mcpCapabilities.refreshCatalog();
+    yield* mcpCapabilities.refreshCatalog;
     yield* mcpCapabilities.applySavedSettings();
-    yield* startup(() => capabilitySettings.publish());
-    const chatStore = new ChatStore(applicationDatabase, (error) =>
-      runFork(
-        Effect.logError('Conversation save failed').pipe(
-          Effect.annotateLogs({ event: 'chat.save_failed', error: errorMessage(error) }),
-        ),
+    yield* capabilitySettings.publish;
+    const chatRepository = yield* Chats.ChatRepository;
+    const loadedChats = yield* chatRepository.load;
+    yield* sessionState.update((state) => ({ ...state, chats: loadedChats }));
+    // The last save, once the turns have drained; a failure is a cleanup failure.
+    yield* Effect.addFinalizer(() =>
+      sessionState.get.pipe(
+        Effect.flatMap(({ chats }) => chatRepository.save(chats)),
+        Effect.orDie,
       ),
     );
-    const state = createSessionState(yield* startup(() => chatStore.load()));
-    yield* releaseRuntimeResource(async () => {
-      try {
-        await chatStore.flush(state.chats);
-      } finally {
-        await chatStore.close();
-      }
-    });
-    const refreshModelCatalog = createModelCatalogRefresh({ state, connections, changed });
+    // Each burst of session changes schedules the debounced save of the chats
+    // as they are when it runs.
+    yield* sessionState.changes.pipe(
+      Stream.runForEachArray(() =>
+        isStopping()
+          ? Effect.void
+          : chatRepository.schedule(Effect.map(sessionState.get, ({ chats }) => chats)),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const refreshModelCatalog = () => {
+      runFork(modelCatalog.refresh);
+    };
     // The default follows the providers the player connected, not one vendor's model.
-    const defaultModel = () => resolveDefaultModel(runSync(settings.get).model, state.modelCatalog);
-    if (connections.hasProvider()) void refreshModelCatalog();
+    const defaultModel = () =>
+      resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
     const accounts = createAccountOperations({
-      isStopping: () => shutdownRequested,
-      hasActiveTurn: () => state.chats.some((c) => c.status === 'working'),
-      afterOperation: () => void refreshModelCatalog(),
+      isStopping,
+      hasActiveTurn: () => session().chats.some((c) => c.status === 'working'),
+      afterOperation: refreshModelCatalog,
     });
     // The app update the desktop last reported; the desktop resends it after a restart.
     let appUpdateVersion: string | null = null;
-    const publisher: SnapshotPublisher = yield* createSnapshotPublisher({
-      state,
-      transport: () => transport.current(),
-      inputs: () => {
-        const character = state.currentCharacterKey;
+    const publisher = yield* SnapshotPublisher.make({
+      transport: Effect.sync(() => Option.fromNullishOr(transport.current())),
+      // A routine read that fails is a defect here, as its throw was before.
+      inputs: Effect.gen(function* () {
+        const { currentCharacterKey: character, modelCatalog: catalog } = session();
         return {
-          connected: engineReady,
+          connected: engineReady.isOpen(),
           bridgeVersion,
           expectedAddonVersion,
           appUpdateVersion,
-          contextWindowTokens: state.modelCatalog.find((m) => m.slug === defaultModel())
-            ?.contextWindow,
+          contextWindowTokens: catalog.find((m) => m.slug === defaultModel())?.contextWindow,
           defaultModel: defaultModel(),
-          panels: character ? panelStore.list(character) : [],
-          routines: character ? routineStore.list(character) : [],
+          panels: character ? yield* panelRepository.list(character) : [],
+          routines: character ? yield* Effect.orDie(routineRepository.list(character)) : [],
           routineRuns: character
-            ? routineStore.history({ characterKey: character, includeSilent: false, limit: 50 })
+            ? yield* Effect.orDie(
+                routineRepository.history({
+                  characterKey: character,
+                  includeSilent: false,
+                  limit: 50,
+                }),
+              )
             : [],
-          routinesAllowed: !!character && capabilitySettings.enabled('tool:manage_routine'),
-          capabilities: capabilitySettings.snapshot(),
-          features: features.values(),
+          routinesAllowed: !!character && capabilityReads.enabled('tool:manage_routine'),
+          capabilities: capabilityReads.snapshot(),
+          features: runSync(features.values),
         };
-      },
+      }),
     });
-    yield* releaseRuntimeResource(() => publisher.stop());
+    // Each catalog a refresh loads is copied into the session. Subscribed
+    // before the first refresh starts, so its catalog is not missed.
+    yield* modelCatalog.changes.pipe(
+      Stream.runForEach(({ models, error }) =>
+        sessionState.update((state) => ({
+          ...state,
+          modelCatalog: [...models],
+          modelCatalogError: Option.getOrUndefined(error),
+        })),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    if (yield* modelConnections.hasProvider) refreshModelCatalog();
     const bridge = Context.get(
       yield* Layer.build(WowBridge.layer.pipe(Layer.provide(wowPlatform))),
       WowBridge.WowBridge,
     );
     const token = randomBytes(32).toString('hex');
-    // The agent runs in process; its model history lives next to the chats.
-    const agentHistory = new AgentHistory(applicationDatabase, { wispVersion: bridgeVersion });
-    const memoryAccess = AgentMemoryAccess.make({
+    const memoryAccess = yield* AgentMemoryAccess.make({
       repository: memoryRepository,
-      chats: () => state.chats,
-      currentTransport: () => state.activeTransport,
       capabilities: capabilitySettings,
       snapshot: memorySnapshot,
-      setView: (view) => {
-        state.memoryView = view;
-      },
-      changed,
     });
-    let engineReady = false;
     const gameAccess = AgentGameAccess.make({
-      getChats: () => state.chats,
-      currentTransport: () => state.activeTransport,
+      getChats: () => session().chats,
+      currentTransport: () => session().activeTransport,
       requestGame: (call) => transport.request(call),
-      capabilitySettings,
+      capabilitySettings: capabilityReads,
       mcpManager,
     });
     const agentConfig = Agent.EngineConfig.of({
       origin: () => agentOrigin,
       token,
     });
-    const agentMcp = AgentMcp.layerFromManager(mcpManager, {
+    const agentMcp = AgentMcp.layerWithPolicy({
       allowed: (server, tool) =>
-        capabilitySettings.enabled('mcp:' + server) &&
-        (!tool || capabilitySettings.enabled('mcp_tool:' + server + ':' + tool)),
-      readOnly: (session) =>
-        state.chats.some(
-          (chat) => chat.agentSession === session && chat.proactive && chat.status === 'working',
+        capabilityReads.enabled('mcp:' + server) &&
+        (!tool || capabilityReads.enabled('mcp_tool:' + server + ':' + tool)),
+      readOnly: (agentSession) =>
+        session().chats.some(
+          (chat) =>
+            chat.agentSession === agentSession && chat.proactive && chat.status === 'working',
         ),
     });
     const agentLayer = Agent.layer.pipe(
       Layer.provide(agentMcp),
-      Layer.provide(Capabilities.layerFromFile(() => capabilitySettings.agentFile)),
+      Layer.provide(Layer.succeed(McpManager.Service, mcpManager)),
+      Layer.provide(AgentCapabilities.layerFromFile(() => capabilitySettings.agentFile)),
       Layer.provide(NodeFileSystem.layer),
-      Layer.provide(Agent.SessionHistory.layer(agentHistory)),
+      // The agent runs in process; its model history lives next to the chats.
+      Layer.provide(
+        Agent.SessionHistory.layer.pipe(
+          Layer.provide(Turns.historyStoreLayer),
+          Layer.provide(Layer.succeed(Turns.AgentHistory, agentHistory)),
+        ),
+      ),
       Layer.provide(Layer.succeed(Agent.EngineConfig, agentConfig)),
+      Layer.provide(Layer.succeed(AgentConfig.AgentConfig, yield* AgentConfig.AgentConfig)),
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),
       Layer.provideMerge(bridgeLogging),
+      // Turns run in the engine's own runtime: give it the server's configuration so
+      // its environment reads match what the MCP manager saw when it was tested.
+      Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
     );
     const engine = Agent.make(agentLayer);
-    async function readSimulationCharacter(chat = 'desktop-simulation'): Promise<unknown> {
-      if (!state.activeTransport || !capabilitySettings.enabled('tool:query_character')) {
-        throw Error('Connect WoW and enable Character readings first.');
+    const readCharacter = Effect.fn('Server.readSimulationCharacter')(function* (chat: string) {
+      const { activeTransport } = session();
+      if (!activeTransport || !capabilityReads.enabled('tool:query_character')) {
+        return yield* hostFailure(Error('Connect WoW and enable Character readings first.'));
       }
-      return runPromise(
-        transport.request({
+      return yield* transport
+        .request({
           chat,
-          session: state.activeTransport,
+          session: activeTransport,
           operation: { kind: 'read', sections: ['character', 'talents', 'spells', 'gear'] },
-        }),
-      );
-    }
-    function changed() {
-      publisher.changed();
-      if (!shutdownRequested) {
-        chatStore.schedule(() => state.chats);
-      }
-    }
+        })
+        .pipe(Effect.mapError(hostFailure));
+    });
+    // For the agent server: rejects with what the read failed with, as before.
+    const readSimulationCharacter = (chat = 'desktop-simulation'): Promise<unknown> =>
+      runPromise(readCharacter(chat).pipe(Effect.mapError((error) => error.cause)));
     // A saved override changed a flag: the agent reads it on its next turn, the
-    // addon on its next snapshot and the desktop on its next status poll.
-    function featuresChanged() {
-      capabilitySettings.features = features.values();
-      void capabilitySettings
-        .publish()
-        .catch((error) =>
-          runFork(
-            Effect.logWarning('Feature flags could not reach the agent').pipe(
-              Effect.annotateLogs({ event: 'features.publish_failed', error: errorMessage(error) }),
-            ),
-          ),
-        );
-      changed();
-    }
-    const run = yield* createTurnRunner({
-      telemetry,
-      modelFailures,
-      modelProvider: (model) => connections.provider(model),
+    // addon on its next snapshot and the desktop on its next status poll. The
+    // capabilities read the flags from `Features`, so they only need publishing.
+    const featuresChanged = capabilitySettings.publish.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning('Feature flags could not reach the agent').pipe(
+          Effect.annotateLogs({ event: 'features.publish_failed', error: errorMessage(error) }),
+        ),
+      ),
+      Effect.andThen(publisher.invalidate),
+    );
+    // Subscribed before this returns, so no saved override is missed.
+    yield* features.changes.pipe(
+      Stream.runForEach(() => featuresChanged),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    // Closing interrupts the turns still running and waits for them and for the
+    // titles being generated, before the publisher stops and the chats flush.
+    const turns = yield* Turns.make({
       engine,
-      models: connections,
-      capabilitySettings,
-      changed,
-      currentTransport: () => state.activeTransport,
-      activeChat: () => state.activeChat,
-      defaultModel,
-      isReady: () => engineReady,
-      isStopping: () => shutdownRequested,
-      accountBusy: accounts.busy,
-      hasProvider: () => connections.hasProvider(),
-      isCurrent: (chat) => state.chats.includes(chat),
-      flushSnapshot: publisher.flush,
-    });
-    yield* releaseRuntimeResource(async () => {
-      state.chats.forEach(run.interrupt);
-      await run.drain();
-    });
-    const stopRoutineScheduler = yield* startRoutineScheduler({
-      state,
-      routineStore,
-      capabilitySettings,
-      run,
-      changed,
-      isStopping: () => shutdownRequested,
-      isReady: () => engineReady,
-    });
-    yield* releaseRuntimeResource(stopRoutineScheduler);
-    const adoptCharacter = createCharacterAdoption({
-      db: sql,
-      panelStore,
-      chats: () => state.chats,
-      changed,
-    });
+      ready: engineReady,
+      stopping,
+      defaultModel: Effect.sync(defaultModel),
+      accountBusy: Effect.sync(accounts.busy),
+      modelFailures,
+      // Tools of the MCP connections the player added stay generic.
+      isCustomMcpConnection: (name) =>
+        runSync(mcpManager.list()).some((server) => server.name === name.replace(/-/g, '_')),
+    }).pipe(Effect.provideService(SnapshotPublisher.SnapshotPublisher, publisher));
+    // Closing stops the ticks once a routine that is running has finished.
+    yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
+    const adoptCharacter = yield* createCharacterAdoption({ panels: panelRepository });
     const receivePacket = yield* createPacketReceiver({
       telemetry,
-      state,
       engine,
       request: (call) => transport.request(call),
       integrationState,
       capabilitySettings,
-      models: connections,
-      routineStore,
-      panelStore,
+      models: modelConnections,
+      routineRepository,
+      panelRepository,
       memoryRepository,
-      refreshModelCatalog,
+      catalog: modelCatalog,
       setCapability: mcpCapabilities.setCapability,
       memorySnapshot,
-      run,
+      turns,
       adoptCharacter,
-      interrupt: run.interrupt,
-      cancel: run.cancel,
       runtime,
-      changed,
+      snapshot: publisher,
     });
+    const observeGameConnection = Effect.suspend(() =>
+      Effect.flatMap(transport.gameConnected, (connected) =>
+        telemetry.gameConnectionProgress({
+          connected,
+          hasReadySnapshot: transport.current()?.status().readyPublished ?? false,
+        }),
+      ),
+    );
     const receive = Effect.fnUntraced(function* (packet: Parameters<typeof receivePacket>[0]) {
-      const previousSession = state.activeTransport;
-      observeGameConnection();
+      const previousSession = (yield* sessionState.get).activeTransport;
+      yield* observeGameConnection;
       yield* receivePacket(packet);
-      if (state.activeTransport !== previousSession) {
-        telemetry.gameConnectionStarted();
+      if ((yield* sessionState.get).activeTransport !== previousSession) {
+        yield* telemetry.gameConnectionStarted;
       }
     });
     const transport: TransportConnection = yield* createTransportConnection({
-      state,
       bridge,
       integrationState,
       capabilitySettings,
       receive,
       saveWow: (wow) => saveSettings({ wow }),
-      changed,
-      isStopping: () => shutdownRequested,
+      isStopping,
     }).pipe(Effect.provide(wowPlatform));
     yield* Effect.addFinalizer(() => transport.serialize(transport.disconnect));
     const server = createServer(
       yield* createAgentHandler({
-        telemetry,
+        telemetry: searchTelemetry,
         modelFailures,
         token,
         auth,
         connections,
         webSearch,
-        capabilitySettings,
-        routineStore,
-        panelStore,
+        capabilitySettings: capabilityReads,
+        routineRepository,
+        panelRepository,
         database,
         simulator,
-        getChats: () => state.chats,
-        currentTransport: () => state.activeTransport,
+        getChats: () => session().chats,
+        currentTransport: () => session().activeTransport,
         defaultModel,
         readSimulationCharacter,
-        presentReply: run.present,
-        changed,
+        presentReply: turns.present,
+        snapshot: publisher,
       }),
     );
     yield* releaseRuntimeResource(() => closeServer(server));
@@ -552,7 +608,7 @@ export const makeServer = Effect.fn('Server.make')(
       Effect.forkDetach,
     );
     // Histories no conversation refers to belong to deleted chats or reset sessions.
-    yield* startup(() => agentHistory.prune()).pipe(
+    yield* agentHistory.prune.pipe(
       Effect.catch((error) =>
         Effect.logWarning('Could not prune agent history').pipe(
           Effect.annotateLogs({
@@ -564,8 +620,7 @@ export const makeServer = Effect.fn('Server.make')(
     );
     const engineStartup = engine.preload().then(
       () => {
-        engineReady = true;
-        changed();
+        runFork(engineReady.open.pipe(Effect.andThen(publisher.invalidate)));
       },
       (error: unknown) =>
         runFork(
@@ -574,102 +629,140 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         ),
     );
-    function observeGameConnection() {
-      telemetry.gameConnectionProgress(
-        transport.gameConnected(),
-        transport.current()?.status().readyPublished ?? false,
-      );
-    }
-    const desktopStatus = Effect.map(webSearch.state, (search): Status => {
-      const characters = readCharacterNames(applicationDatabase.orm);
-      return {
-        ready: engineReady,
-        gameConnected: transport.gameConnected(),
+    const characterKeys = yield* CharacterKeys.CharacterKeys;
+    const desktopStatus = Effect.gen(function* () {
+      const characters = yield* characterKeys.names;
+      const search = yield* webSearch.state;
+      const status: Status = {
+        ready: engineReady.isOpen(),
+        gameConnected: yield* transport.gameConnected,
         auth: auth.state(),
-        connections: connections.list(),
-        modelConnected: connections.connected(defaultModel()),
+        connections: connectionReads.list(),
+        modelConnected: connectionReads.connected(defaultModel()),
         search,
         model: defaultModel(),
-        activeTurns: state.chats.filter((c) => c.status === 'working').length,
-        integrations: capabilitySettings.snapshot(),
-        mcps: mcpManager.list().map((s) => ({
+        activeTurns: session().chats.filter((c) => c.status === 'working').length,
+        integrations: capabilityReads.snapshot(),
+        mcps: (yield* mcpManager.list()).map((s) => ({
           ...s,
-          enabled: s.enabled && capabilitySettings.enabled('mcp:' + s.name),
+          enabled: s.enabled && capabilityReads.enabled('mcp:' + s.name),
         })),
-        panels: panelStore.panels.map((p) => ({
+        panels: (yield* panelRepository.all).map((p) => ({
           ...p,
           character: characterLabel(p.characterKey, characters, ' - '),
         })),
-        routines: routineStore.list(),
-        routineRuns: routineStore.history({ includeSilent: false, limit: 200 }),
+        routines: yield* routineRepository.list(),
+        routineRuns: yield* routineRepository.history({ includeSilent: false, limit: 200 }),
         characters,
         appUpdate: appUpdateVersion,
-        features: features.state(),
+        features: yield* features.state,
       };
+      return status;
     });
-    let desktopStopTimer: ReturnType<typeof setTimeout> | undefined;
-    const desktopApp = yield* createDesktopApp({
-      auth,
-      connections,
-      webSearch,
-      capabilitySettings,
-      mcpManager,
-      panelStore,
-      routineStore,
-      accountOperation: accounts.run,
-      readSimulationCharacter,
-      setCapability: mcpCapabilities.setCapability,
-      refreshMcpCatalog: mcpCapabilities.refreshCatalog,
-      changed,
-      setWowTransport: (input) =>
-        transport.serialize(
-          Effect.gen(function* () {
-            if (shutdownRequested) return yield* Effect.fail(Error('Wisp is stopping.'));
-            if (input.action === 'pause') {
-              if (state.chats.some((chat) => chat.status === 'working')) {
-                return yield* Effect.fail(
-                  Error('Wait for the active turn before installing the addon.'),
-                );
-              }
-              yield* transport.disconnect;
-            } else {
-              yield* transport.connect(
-                input.wow ?? (yield* settings.get).wow,
-                input.wow !== undefined,
-              );
-            }
-          }),
-        ),
-      setFeature: (id, enabled) => features.set(id, enabled),
-      setAppUpdate: (version) => {
-        appUpdateVersion = version;
-      },
-      getStatus: desktopStatus,
-      getChats: () => state.chats,
-      currentCharacterKey: () => state.currentCharacterKey,
-      sendPanelCommand: (command) => {
-        state.panelCommand = command;
-      },
-      openRoutine: (id) => {
-        state.activeChat = id;
-        state.routineCommand = { seq: Date.now(), id };
-      },
-      updateModel: async (model) => {
-        if (shutdownRequested) {
-          throw Error('Wisp is stopping.');
-        }
-        await saveSettings({ model });
-      },
-      requestStop: () => {
-        shutdownRequested = true;
-        // Let the desktop response reach the caller before we close its listener.
-        desktopStopTimer ??= setTimeout(requestStop, 200);
-      },
-    });
-    const desktopServer = yield* startup(() =>
-      startDesktopServer(runtime, desktopApp, options.desktopPort),
+    // The stop the desktop asked for, once its response has had time to leave.
+    const stopRequest = yield* FiberHandle.make();
+    // Adapters for the Desktop API's ports, built here from what is not a
+    // service yet. Remove each one when what it adapts migrates.
+    const desktopPorts = Layer.mergeAll(
+      Layer.succeed(
+        AccountOperations,
+        AccountOperations.of({
+          run: <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+            Effect.contextWith((context: Context.Context<R>) =>
+              Effect.tryPromise({
+                try: () => accounts.run(() => Effect.runPromiseExitWith(context)(operation)),
+                catch: hostFailure,
+              }),
+            ).pipe(Effect.flatten),
+          saveModel: (model) =>
+            Effect.gen(function* () {
+              if (isStopping()) return yield* Effect.fail(Error('Wisp is stopping.'));
+              yield* settings.update({ model });
+            }).pipe(
+              // Fails with what Node's file system failed with, as `saveSettings` does.
+              Effect.catchTag('PlatformError', (error) => Effect.fail(error.cause ?? error)),
+              Effect.mapError(hostFailure),
+            ),
+        }),
+      ),
+      Layer.succeed(
+        GameControl,
+        GameControl.of({
+          setAppUpdate: (version) =>
+            Effect.sync(() => {
+              appUpdateVersion = version;
+            }),
+          setWowTransport: (input) =>
+            transport
+              .serialize(
+                Effect.gen(function* () {
+                  if (isStopping()) return yield* Effect.fail(Error('Wisp is stopping.'));
+                  if (input.action === 'pause') {
+                    if ((yield* sessionState.get).chats.some((chat) => chat.status === 'working')) {
+                      return yield* Effect.fail(
+                        Error('Wait for the active turn before installing the addon.'),
+                      );
+                    }
+                    yield* transport.disconnect;
+                  } else {
+                    yield* transport.connect(
+                      input.wow ?? (yield* settings.get).wow,
+                      input.wow !== undefined,
+                    );
+                  }
+                }),
+              )
+              .pipe(Effect.mapError(hostFailure)),
+        }),
+      ),
+      Layer.succeed(
+        SimulationCharacter,
+        SimulationCharacter.of({
+          read: readCharacter('desktop-simulation'),
+        }),
+      ),
+      Layer.succeed(
+        DesktopHost,
+        DesktopHost.of({
+          status: desktopStatus.pipe(Effect.mapError(hostFailure)),
+          requestStop: stopping.open.pipe(
+            // Let the desktop response reach the caller before we close its listener.
+            Effect.andThen(
+              FiberHandle.run(
+                stopRequest,
+                Effect.sleep('200 millis').pipe(Effect.andThen(Effect.sync(requestStop))),
+                { onlyIfMissing: true },
+              ),
+            ),
+            Effect.asVoid,
+          ),
+        }),
+      ),
+      Layer.succeed(McpCapabilities, mcpCapabilities),
+      Layer.succeed(SnapshotPublisher.SnapshotPublisher, publisher),
     );
-    yield* releaseRuntimeResource(() => closeServer(desktopServer));
+    // End of adapters.
+    // Stops with the scope, before the work it serves.
+    yield* Layer.build(
+      desktopServerLayer({ runtime, port: options.desktopPort ?? 43190 }).pipe(
+        Layer.provide([
+          authHandlers,
+          connectionHandlers,
+          searchHandlers,
+          capabilityHandlers,
+          mcpHandlers,
+          panelHandlers,
+          routineHandlers,
+          simulatorHandlers,
+          appUpdateHandlers,
+          addonHandlers,
+          featureHandlers,
+        ]),
+        Layer.provide(desktopMiddlewareLayer),
+        Layer.provide(desktopTokenLayer),
+        Layer.provide([desktopPorts, NodeCrypto.layerSecureRandom]),
+      ),
+    );
     const transportStartup = yield* (
       appConfig.deferWowTransport
         ? Effect.void
@@ -678,30 +771,15 @@ export const makeServer = Effect.fn('Server.make')(
             Effect.catch((error) => Effect.sync(() => transport.logError(error))),
           )
     ).pipe(Effect.forkChild());
-    const integrationHealth = setInterval(() => {
-      const before = JSON.stringify(capabilitySettings.snapshot());
-      integrationState.refresh();
-      if (JSON.stringify(capabilitySettings.snapshot()) !== before) {
-        void capabilitySettings.publish().catch((error) =>
-          runFork(
-            Effect.logWarning('Integration update failed').pipe(
-              Effect.annotateLogs({
-                event: 'integration.update_failed',
-                error: errorMessage(error),
-              }),
-            ),
-          ),
-        );
-        changed();
-      }
-    }, 30000);
-    yield* releaseRuntimeResource(() => clearInterval(integrationHealth));
-    // Snapshots publish from changed(); this tick only polls what has no event:
-    // the addon's acknowledged revision, and a publish that is still dirty
-    // because the transport was missing or its last write failed.
+    // A report that stopped counting changes what the addon and the desktop see.
+    yield* integrationState.healthChecks.pipe(
+      Stream.runForEach(() => publisher.invalidate),
+      Effect.forkScoped,
+    );
+    // Snapshots publish from the session's changes; this tick only polls what
+    // has no event: whether the addon acknowledged a snapshot.
     const publish = setInterval(() => {
-      observeGameConnection();
-      publisher.retry();
+      runFork(observeGameConnection);
     }, PUBLISH_MIN_INTERVAL_MS);
     yield* Effect.logInfo('Wisp started').pipe(
       Effect.annotateLogs({
@@ -711,18 +789,20 @@ export const makeServer = Effect.fn('Server.make')(
       }),
     );
     yield* releaseRuntimeResource(() => clearInterval(publish));
-    // Prevent new work before draining resources on shutdown.
+    // The scope starts closing: prevent new work before draining resources.
     yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        shutdownRequested = true;
-        clearTimeout(desktopStopTimer);
-        state.chats.forEach(run.interrupt);
+      Effect.gen(function* () {
+        yield* stopping.open;
+        yield* FiberHandle.clear(stopRequest);
+        yield* Effect.forEach((yield* sessionState.get).chats, turns.interrupt, {
+          discard: true,
+        });
       }),
     );
     yield* startup(() => engineStartup);
     yield* Fiber.join(transportStartup);
     return {
-      state,
+      session: sessionState,
       receive: (packet: Parameters<typeof receive>[0]) => runPromise(receive(packet)),
     };
   },
@@ -730,6 +810,9 @@ export const makeServer = Effect.fn('Server.make')(
   Effect.uninterruptible,
   Effect.catchDefect((error) => Effect.fail(error)),
 );
+
+/** For the Desktop API's ports: work that failed outside Effect, as it failed. */
+const hostFailure = (cause: unknown) => new HostOperationError({ cause });
 
 function startup<A>(operation: () => Promise<A>) {
   return Effect.tryPromise({ try: operation, catch: (error) => error });
@@ -749,20 +832,16 @@ export function promiseChatGPTAuth(
 ): ChatGPTAuth.PromiseChatGPTAuth {
   const runPromise = Effect.runPromiseWith(context);
   const runSync = Effect.runSyncWith(context);
-  const runFork = Effect.runForkWith(context);
   const run = <A>(
     effect: Effect.Effect<
       A,
       ChatGPTAuth.ChatGPTAuthError | ChatGPTAuth.ChatGPTRequestError | SecretVault.SecretVaultError
     >,
-    options?: Effect.RunOptions,
   ) =>
     runPromise(
       effect.pipe(Effect.catchTag('ChatGPTRequestError', (error) => Effect.fail(error.cause))),
-      options,
     );
   const authorized = (url: string, init: ChatGPTAuth.ChatGPTRequestInit) => {
-    const { signal } = init;
     const base = HttpClientRequest.make(init.method)(url, { headers: init.headers });
     const request =
       init.body === undefined
@@ -772,41 +851,13 @@ export function promiseChatGPTAuth(
             init.body,
             new Headers(init.headers).get('content-type') ?? undefined,
           );
-    return run(
-      Effect.gen(function* () {
-        // The response body stays open until the caller's signal aborts or the body ends.
-        const scope = yield* Scope.make();
-        const release = () => {
-          runFork(Scope.close(scope, Exit.void));
-        };
-        signal?.addEventListener('abort', release, { once: true });
-        const response = yield* auth.authorized(request).pipe(
-          Scope.provide(scope),
-          Effect.onError(() => Scope.close(scope, Exit.void)),
-        );
-        const web = Option.getOrElse(
-          HttpClientResponse.toWeb(response),
-          () =>
-            new Response(Stream.toReadableStream(response.stream), {
-              status: response.status,
-              headers: response.headers,
-            }),
-        );
-        if (!web.body) {
-          release();
-          return web;
-        }
-        // Like a fetch body, it fails with the signal's reason when the signal aborts.
-        const body = web.body.pipeThrough(
-          new TransformStream<Uint8Array, Uint8Array>({ flush: release }),
-          signal ? { signal } : {},
-        );
-        return new Response(body, web);
-      }),
-      { signal },
-    ).catch((error: unknown) => {
-      throw signal?.aborted ? signal.reason : error;
-    });
+    return promiseResponse(
+      auth
+        .authorized(request)
+        .pipe(Effect.catchTag('ChatGPTRequestError', (error) => Effect.fail(error.cause))),
+      init.signal,
+      context,
+    );
   };
   return {
     state: () => runSync(auth.state),
@@ -822,12 +873,102 @@ export function promiseChatGPTAuth(
     authorized,
   };
 }
+
+/** Rejects like `fetch`: with the signal's reason once it aborted, else with `error`. */
+const rejectLikeFetch = (signal: AbortSignal | undefined) => (error: unknown) => {
+  throw signal?.aborted ? signal.reason : error;
+};
+
+/**
+ * Runs `effect` with `context` as a fetch-like call: the response body stays
+ * open in the effect's scope until it ends or `signal` aborts, and like a
+ * fetch body it fails with the signal's reason when the signal aborts.
+ */
+function promiseResponse<E>(
+  effect: Effect.Effect<HttpClientResponse.HttpClientResponse, E, Scope.Scope>,
+  signal: AbortSignal | undefined,
+  context: Context.Context<never>,
+): Promise<Response> {
+  const runFork = Effect.runForkWith(context);
+  return Effect.runPromiseWith(context)(
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const release = () => {
+        runFork(Scope.close(scope, Exit.void));
+      };
+      signal?.addEventListener('abort', release, { once: true });
+      const response = yield* effect.pipe(
+        Scope.provide(scope),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+      );
+      const web = Option.getOrElse(
+        HttpClientResponse.toWeb(response),
+        () =>
+          new Response(Stream.toReadableStream(response.stream), {
+            status: response.status,
+            headers: response.headers,
+          }),
+      );
+      if (!web.body) {
+        release();
+        return web;
+      }
+      const body = web.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({ flush: release }),
+        signal ? { signal } : {},
+      );
+      return new Response(body, web);
+    }),
+    { signal },
+  ).catch(rejectLikeFetch(signal));
+}
+
+/**
+ * Runs `ModelConnections` with `context` behind the Promise interface its
+ * unmigrated consumers take. They see the rejections they saw before: Wisp's
+ * and the provider's refusals, ChatGPT and vault errors as they are, a failed
+ * request as what `fetch` or the AI SDK failed with, and an aborted call as
+ * its signal's reason.
+ */
+export function promiseModelConnections(
+  connections: ModelConnections.ModelConnections['Service'],
+  context: Context.Context<never>,
+): ModelConnections.PromiseModelConnections {
+  const runPromise = Effect.runPromiseWith(context);
+  return {
+    models: () =>
+      runPromise(
+        connections.models.pipe(
+          Effect.catchTag('ChatGPTRequestError', (error) => Effect.fail(error.cause)),
+        ),
+      ),
+    prepare: (model) => runPromise(connections.prepare(model)),
+    complete: (model, instructions, text, signal) =>
+      runPromise(
+        connections.complete(model, instructions, text).pipe(
+          Effect.catchTags({
+            ChatGPTRequestError: (error) => Effect.fail(error.cause),
+            ModelRequestError: (error) => Effect.fail(error.cause),
+          }),
+        ),
+        { signal },
+      ).catch(rejectLikeFetch(signal)),
+    selection: (model) =>
+      runPromise(connections.selection(model).pipe(Effect.map(Option.getOrElse(() => ({}))))),
+    forward: (id, suffix, body, headers, signal) =>
+      promiseResponse(
+        connections
+          .forward({ connection: id, path: suffix, body, headers: HttpHeaders.fromInput(headers) })
+          .pipe(Effect.catchTag('ModelRequestError', (error) => Effect.fail(error.cause))),
+        signal,
+        context,
+      ),
+  };
+}
 // End of adapter.
 
 export function startServer(options: ServerOptions = {}) {
-  const server = startServerEffect(options).pipe(
-    Effect.provide(Layer.merge(ServerLayer, bridgeLogging)),
-  );
+  const server = startServerEffect(Layer.merge(ServerLayer, bridgeLogging), options);
   return Effect.runPromise(
     options.configProvider
       ? server.pipe(Effect.provideService(ConfigProvider.ConfigProvider, options.configProvider))
@@ -835,19 +976,29 @@ export function startServer(options: ServerOptions = {}) {
   );
 }
 
-export const startServerEffect = Effect.fnUntraced(function* (options: ServerOptions = {}) {
+/**
+ * Starts the server on `services` until `stop` is called. The services are
+ * built in the server's scope, so they close after it, the database last.
+ */
+export const startServerEffect = Effect.fnUntraced(function* <ROut, E>(
+  services: Layer.Layer<ROut, E>,
+  options: ServerOptions = {},
+) {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const resources = new RuntimeResources();
   const stop = () => resources.close();
-  const server = yield* makeServer(options, () => {
-    void stop().catch((error: unknown) =>
-      runFork(
-        Effect.logError('Bridge shutdown failed').pipe(
-          Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
+  const start = (context: Context.Context<ROut>) =>
+    makeServer(options, () => {
+      void stop().catch((error: unknown) =>
+        runFork(
+          Effect.logError('Bridge shutdown failed').pipe(
+            Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
+          ),
         ),
-      ),
-    );
-  }).pipe(
+      );
+    }).pipe(Effect.provide(context));
+  const server = yield* Layer.build(services).pipe(
+    Effect.flatMap(start),
     Scope.provide(resources.scope),
     Effect.onExit((exit) =>
       Exit.isFailure(exit)

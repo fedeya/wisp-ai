@@ -1,6 +1,6 @@
 import { characterLabel } from '@wisp/protocol/character-key';
 import { describeRoutineTrigger } from '@wisp/protocol/routines';
-import { bridge, call } from '../api';
+import { bridge } from '../api';
 import { ActionProgress } from '../components/ui/ActionProgress';
 import DataState from '../components/ui/DataState';
 import { Button, Card } from '../components/ui/Controls';
@@ -52,9 +52,9 @@ export default function Routines() {
                     app.work(
                       'Updating routine',
                       () =>
-                        call(
-                          bridge.routines.action.$post({
-                            json: {
+                        bridge((client) =>
+                          client.routines.action({
+                            payload: {
                               characterKey,
                               id,
                               operation: routine.enabled ? 'pause' : 'resume',
@@ -79,9 +79,9 @@ export default function Routines() {
                         app.work(
                           'Deleting routine',
                           () =>
-                            call(
-                              bridge.routines.action.$post({
-                                json: { characterKey, id, operation: 'remove' },
+                            bridge((client) =>
+                              client.routines.action({
+                                payload: { characterKey, id, operation: 'remove' },
                               }),
                             ),
                           'Routine deleted.',
@@ -120,7 +120,8 @@ export default function Routines() {
                       onClick={() =>
                         app.work(
                           'Opening run',
-                          () => call(bridge.routines.open.$post({ json: { id: run.id } })),
+                          () =>
+                            bridge((client) => client.routines.open({ payload: { id: run.id } })),
                           'Conversation selected in WoW. Open /wisp to continue.',
                           target,
                         )
