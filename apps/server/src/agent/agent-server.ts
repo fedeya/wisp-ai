@@ -16,7 +16,7 @@ import type { Chat } from '../chat/events.ts';
 import type { TurnRunner } from '#/turns';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { RoutineRepository } from '../routines/repo.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
+import type { PanelRepository } from '../panels/repo.ts';
 import type { TheWoWDB } from '../integrations/thewowdb/index.ts';
 import type { Simulator } from '../integrations/simulation/simulator.ts';
 import type { PromiseModelConnections } from '../models/connections.ts';
@@ -40,7 +40,7 @@ interface AgentDependencies {
   webSearch: WowheadSearch;
   capabilitySettings: { enabled: (id: string) => boolean };
   routineRepository: RoutineRepository['Service'];
-  panelStore: PanelStore;
+  panelRepository: PanelRepository['Service'];
   database: TheWoWDB['Service'];
   simulator: Simulator['Service'];
   getChats: () => readonly Chat[];
@@ -79,7 +79,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     webSearch,
     capabilitySettings,
     routineRepository,
-    panelStore,
+    panelRepository,
     database,
     simulator,
     getChats,
@@ -341,8 +341,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     const input = panelInput.parse(data.input);
     const panels =
       input.operation === 'save' || input.operation === 'remove'
-        ? await panelStore.mutate(chat.characterKey, input)
-        : panelStore.list(chat.characterKey);
+        ? await runPromise(panelRepository.mutate(chat.characterKey, input))
+        : await runPromise(panelRepository.list(chat.characterKey));
     await runPromise(snapshot.invalidate);
     return input.operation === 'get'
       ? { panel: panels.find((p) => p.id === input.id) || null }

@@ -35,9 +35,9 @@ function setup() {
       models: Effect.succeed([{ slug: 'luna', displayName: 'Luna', efforts: [] }]),
       remove: vi.fn(() => Effect.void),
     },
-    panelStore: {
-      list: vi.fn(() => [{ id: 'materials' }]),
-      mutate: vi.fn(async () => []),
+    panelRepository: {
+      list: vi.fn(() => Effect.succeed([{ id: 'materials' }])),
+      mutate: vi.fn(() => Effect.succeed([])),
     },
     accountOperation: vi.fn(async <T>(operation: () => Promise<T>) => {
       queue.push('account');

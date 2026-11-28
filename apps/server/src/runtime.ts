@@ -52,7 +52,7 @@ import * as Capabilities from './capabilities/index.ts';
 import { createMcpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
 import * as SnapshotPublisher from './game/snapshot-publisher.ts';
-import { PanelStore } from './panels/panel-store.ts';
+import * as Panels from './panels/repo.ts';
 import { McpManager } from '@wisp/agent/mcp-manager';
 import * as Everloot from '@wisp/agent/everloot';
 import * as SecretVault from './platform/secret-vault.ts';
@@ -153,10 +153,10 @@ export const ServerServices = Layer.mergeAll(
   capabilitySettingsLayer,
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
-  productImportLayer,
   MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
   CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
+  Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
 );
 
 /** The migrated services; `main.ts` and `startServer` provide it. */
@@ -308,7 +308,6 @@ export const makeServer = Effect.fn('Server.make')(
     yield* startup(() => webSearch.load());
     yield* Effect.addFinalizer(() => chatgpt.cancel);
     const database = yield* TheWoWDB.TheWoWDB;
-    yield* (yield* ProductImport.ProductImport).run;
     const memoryRepository = yield* MemoryRepository.MemoryRepository;
     const memorySnapshot = Effect.fn('Memory.snapshot')(function* (identity: string | undefined) {
       const preferences = yield* memoryRepository.read({
@@ -326,8 +325,7 @@ export const makeServer = Effect.fn('Server.make')(
         ],
       };
     });
-    const panelStore = new PanelStore(applicationDatabase);
-    yield* startup(() => panelStore.load());
+    const panelRepository = yield* Panels.PanelRepository;
     const routineRepository = yield* Routines.RoutineRepository;
     const simulatorAvailable = yield* simulator.available;
     yield* capabilitySettings.setAvailability({
@@ -395,7 +393,7 @@ export const makeServer = Effect.fn('Server.make')(
           appUpdateVersion,
           contextWindowTokens: catalog.find((m) => m.slug === defaultModel())?.contextWindow,
           defaultModel: defaultModel(),
-          panels: character ? panelStore.list(character) : [],
+          panels: character ? yield* panelRepository.list(character) : [],
           routines: character ? yield* Effect.orDie(routineRepository.list(character)) : [],
           routineRuns: character
             ? yield* Effect.orDie(
@@ -512,7 +510,7 @@ export const makeServer = Effect.fn('Server.make')(
     }).pipe(Effect.provideService(SnapshotPublisher.SnapshotPublisher, publisher));
     // Closing stops the ticks once a routine that is running has finished.
     yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
-    const adoptCharacter = yield* createCharacterAdoption({ panelStore });
+    const adoptCharacter = yield* createCharacterAdoption({ panels: panelRepository });
     const receivePacket = yield* createPacketReceiver({
       telemetry,
       engine,
@@ -521,7 +519,7 @@ export const makeServer = Effect.fn('Server.make')(
       capabilitySettings,
       models: modelConnections,
       routineRepository,
-      panelStore,
+      panelRepository,
       memoryRepository,
       catalog: modelCatalog,
       setCapability: mcpCapabilities.setCapability,
@@ -566,7 +564,7 @@ export const makeServer = Effect.fn('Server.make')(
         webSearch,
         capabilitySettings: capabilityReads,
         routineRepository,
-        panelStore,
+        panelRepository,
         database,
         simulator,
         getChats: () => session().chats,
@@ -641,7 +639,7 @@ export const makeServer = Effect.fn('Server.make')(
           ...s,
           enabled: s.enabled && capabilityReads.enabled('mcp:' + s.name),
         })),
-        panels: panelStore.panels.map((p) => ({
+        panels: (yield* panelRepository.all).map((p) => ({
           ...p,
           character: characterLabel(p.characterKey, characters, ' - '),
         })),
@@ -661,7 +659,7 @@ export const makeServer = Effect.fn('Server.make')(
       webSearch,
       capabilitySettings,
       mcpManager,
-      panelStore,
+      panelRepository,
       routineRepository,
       accountOperation: accounts.run,
       readSimulationCharacter,

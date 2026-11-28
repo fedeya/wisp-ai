@@ -13,7 +13,7 @@ import type { ModelConnections } from '../models/connections.ts';
 import type { WebSearch } from '../integrations/search/web-search.ts';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { CapabilitySettings } from '#/capabilities';
-import type { PanelStore } from '../panels/panel-store.ts';
+import type { PanelRepository } from '../panels/repo.ts';
 import type { RoutineRepository } from '../routines/repo.ts';
 import { openChat, isWorking } from '../chat/chat-lifecycle.ts';
 import { errorMessage } from '../errors.ts';
@@ -33,7 +33,7 @@ interface DesktopDependencies {
   webSearch: WebSearch;
   capabilitySettings: Pick<CapabilitySettings['Service'], 'set' | 'publish'>;
   mcpManager: McpManager;
-  panelStore: PanelStore;
+  panelRepository: PanelRepository['Service'];
   routineRepository: RoutineRepository['Service'];
   accountOperation: <T>(operation: () => Promise<T>) => Promise<T>;
   updateModel: (model: string) => Promise<void>;
@@ -65,7 +65,7 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     webSearch,
     capabilitySettings,
     mcpManager,
-    panelStore,
+    panelRepository,
     routineRepository,
     accountOperation,
     snapshot,
@@ -164,11 +164,11 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     })
     .post('/panels/action', json(routes['/panels/action'].input), async (c) => {
       const { characterKey, id, action } = c.req.valid('json');
-      if (!panelStore.list(characterKey).some((p) => p.id === id)) {
+      if (!(await runPromise(panelRepository.list(characterKey))).some((p) => p.id === id)) {
         throw Error('Panel not found');
       }
       if (action === 'remove') {
-        await panelStore.mutate(characterKey, { operation: 'remove', id });
+        await runPromise(panelRepository.mutate(characterKey, { operation: 'remove', id }));
         await runPromise(snapshot.invalidate);
       } else {
         if (characterKey !== (await runPromise(session.get)).currentCharacterKey) {

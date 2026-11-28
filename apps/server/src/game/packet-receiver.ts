@@ -13,7 +13,7 @@ import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { ModelCatalog } from '../models/catalog.ts';
 import type { ModelConnections } from '../models/connections.ts';
 import type { RoutineRepository } from '../routines/repo.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
+import type { PanelRepository } from '../panels/repo.ts';
 import type { MemoryRepository } from '../memory/repo.ts';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
@@ -42,7 +42,7 @@ interface ReceiverDependencies {
   capabilitySettings: CapabilitySettings['Service'];
   models: Pick<ModelConnections['Service'], 'models'>;
   routineRepository: RoutineRepository['Service'];
-  panelStore: PanelStore;
+  panelRepository: PanelRepository['Service'];
   memoryRepository: MemoryRepository['Service'];
   catalog: Pick<ModelCatalog['Service'], 'refresh'>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
@@ -73,7 +73,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     capabilitySettings,
     models,
     routineRepository,
-    panelStore,
+    panelRepository,
     memoryRepository,
     catalog,
     setCapability,
@@ -368,8 +368,10 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       return;
     }
     if (packet.type === 'panel_ask' && packet.key && packet.nodeId) {
-      const identity = characterIdentity(packet.context),
-        panel = identity ? panelStore.list(identity).find((p) => p.id === packet.key) : undefined;
+      const identity = characterIdentity(packet.context);
+      const panel = identity
+        ? (yield* panelRepository.list(identity)).find((p) => p.id === packet.key)
+        : undefined;
       const node = panel?.ui.find((n) => n.id === packet.nodeId);
       if (!panel || node?.kind !== 'button' || node.action.kind !== 'ask') {
         return;

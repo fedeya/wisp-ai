@@ -29,7 +29,6 @@
     "./memory-repository": "./src/memory/repo.ts",
     "./migrate-replies": "./src/migrations/replies.ts",
     "./model-proxy": "./src/models/model-proxy.ts",
-    "./panels": "./src/panels/panel-store.ts",
     "./rename-migration": "./src/migrations/addon-rename.ts",
     "./reply-stream": "./src/reply/reply-stream.ts",
     "./response-stream": "./src/models/response-stream.ts",

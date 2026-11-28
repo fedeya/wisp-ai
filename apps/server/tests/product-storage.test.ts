@@ -11,7 +11,7 @@ import type { ApplicationDatabase } from '../src/application-database.ts';
 import { databaseScope } from './database-fixture.ts';
 import { RoutineRepository } from '../src/routines/repo.ts';
 import { storage } from './storage-fixture.ts';
-import { PanelStore } from '../src/panels/panel-store.ts';
+import { PanelRepository } from '../src/panels/repo.ts';
 import { ChatStore } from '../src/chat/chat-store.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { Effect, Option, Schema } from 'effect';
@@ -19,6 +19,12 @@ import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine } from '@wisp/protocol/routines';
 
 const decodeSavedRoutine = Schema.decodeUnknownSync(savedRoutine, rejectUnknownKeys);
+
+/** Runs `work` on the panel repository with its own connection to `file`, then closes it. */
+const withPanels = <A, E>(
+  file: string,
+  work: (panels: PanelRepository['Service']) => Effect.Effect<A, E>,
+) => Effect.runPromise(Effect.flatMap(PanelRepository, work).pipe(Effect.provide(storage(file))));
 
 /** Runs `work` on a routine repository with its own connection to `file`, then closes it. */
 const withRoutines = <A, E>(
@@ -129,11 +135,9 @@ test('imports all product data into the same database as chats, retaining exact 
     const [listed, history] = await withRoutines(file, (routines) =>
       Effect.all([routines.list(), routines.history()]),
     );
-    const panels = new PanelStore(openDb(file));
-    await panels.load();
     expect(listed).toEqual([routine]);
     expect(history).toEqual([run]);
-    expect(panels.panels).toEqual([panel]);
+    expect(await withPanels(file, (panels) => panels.all)).toEqual([panel]);
     expect(await openMemory(openDb(file)).read('character', 'mage')).toEqual(memory.entries);
     for (const [name, original] of sources) {
       const originalFile = path.join(root, name);
@@ -265,9 +269,9 @@ test('deletions remain authoritative after restart even when legacy files are st
     await withRoutines(file, (routines) =>
       routines.mutate('mage', { operation: 'remove', id: routine.id }),
     );
-    const panels = new PanelStore(openDb(file));
-    await panels.load();
-    await panels.mutate('mage', { operation: 'remove', id: panel.id });
+    await withPanels(file, (panels) =>
+      panels.mutate('mage', { operation: 'remove', id: panel.id }),
+    );
     await openMemory(openDb(file)).update('character', 'mage', 'guide');
     await writeFile(path.join(root, 'routines.json'), 'invalid stale JSON');
     await writeFile(path.join(root, 'memory', memoryName), 'invalid stale JSON');
@@ -276,9 +280,7 @@ test('deletions remain authoritative after restart even when legacy files are st
     );
     expect(listed).toEqual([]);
     expect(history).toEqual([run]);
-    const reopenedPanels = new PanelStore(openDb(file));
-    await reopenedPanels.load();
-    expect(reopenedPanels.panels).toEqual([]);
+    expect(await withPanels(file, (panels) => panels.all)).toEqual([]);
     expect(await openMemory(openDb(file)).read('character', 'mage')).toEqual([]);
   }));
 
@@ -299,14 +301,11 @@ test('independent stores preserve concurrent edits and a routine can only be cla
     ]);
     expect([first, second].filter(Option.isSome)).toHaveLength(1);
     expect(await withRoutines(file, (routines) => routines.list())).toHaveLength(2);
-    const p1 = new PanelStore(openDb(file)),
-      p2 = new PanelStore(openDb(file));
     await Promise.all([
-      p1.mutate('mage', { operation: 'save', panel }),
-      p2.mutate('warrior', { operation: 'save', panel }),
+      withPanels(file, (panels) => panels.mutate('mage', { operation: 'save', panel })),
+      withPanels(file, (panels) => panels.mutate('warrior', { operation: 'save', panel })),
     ]);
-    await p1.load();
-    expect(p1.panels).toHaveLength(2);
+    expect(await withPanels(file, (panels) => panels.all)).toHaveLength(2);
     const m1 = openMemory(openDb(file)),
       m2 = openMemory(openDb(file));
     await Promise.all([

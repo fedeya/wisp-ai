@@ -17,8 +17,7 @@ import type { TurnRequest } from '#/turns';
 import { current, sessionState } from './session-fixture.ts';
 import { unsavedCapabilities } from './capabilities/fixture.ts';
 import { RoutineRepository } from '../src/routines/repo.ts';
-import { ApplicationDatabase } from '../src/application-database.ts';
-import { PanelStore } from '../src/panels/panel-store.ts';
+import { PanelRepository } from '../src/panels/repo.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { gameEvent } from './game-event-fixture.ts';
 import type { AccountModel } from '../src/chat/chat-model.ts';
@@ -50,7 +49,6 @@ function fixture(
     panelCommand: { seq: 1, id: 'panel', characterKey: 'old-character', action: 'show' },
   }),
 ) {
-  const database = new ApplicationDatabase('unused');
   const capabilities = unsavedCapabilities();
   const end = vi.fn(async (_session: string) => {});
   // The turns the packets start, run, interrupt and cancel.
@@ -67,7 +65,12 @@ function fixture(
       engine: { end },
       models: { models: Effect.promise(() => models()) },
       routineRepository: routinesWith({}),
-      panelStore: new PanelStore(database),
+      panelRepository: PanelRepository.of({
+        all: unused(),
+        list: unused,
+        mutate: unused,
+        refresh: unused(),
+      }),
       memoryRepository: { read: () => Effect.succeed([]), update: () => Effect.succeed([]) },
       catalog: { refresh: Effect.void },
       setCapability: () => Effect.void,

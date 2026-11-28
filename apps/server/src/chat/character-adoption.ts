@@ -3,11 +3,11 @@ import { Effect } from 'effect';
 import { SessionState } from '#/session';
 import { CharacterKeys } from './character-keys.ts';
 import { errorMessage } from '../errors.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
+import type { PanelRepository } from '../panels/repo.ts';
 import type { CharacterProfile } from './context.ts';
 
 interface CharacterAdoptionDependencies {
-  panelStore: Pick<PanelStore, 'refresh'>;
+  panels: Pick<PanelRepository['Service'], 'refresh'>;
 }
 
 /**
@@ -39,7 +39,7 @@ export const createCharacterAdoption = Effect.fnUntraced(function* (
       }
     }
     if (merged.length) {
-      deps.panelStore.refresh();
+      yield* deps.panels.refresh;
       yield* Effect.logInfo('Saved character data moved to its GUID key').pipe(
         Effect.annotateLogs({ event: 'character.keys_merged', count: merged.length }),
       );

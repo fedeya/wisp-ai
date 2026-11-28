@@ -9,7 +9,6 @@ import {
   copyDatabaseSnapshot,
   findApplicationDatabase,
 } from '@wisp/db/application-file';
-import { PanelStore } from '../src/panels/panel-store.ts';
 import { databaseScope } from './database-fixture.ts';
 
 const chat = () => ({
@@ -103,10 +102,8 @@ test('legacy stores reuse the runtime connection and only its owner closes it', 
       database.initializeProducts(),
     ]);
     const connection = database.connection;
-    const panels = new PanelStore(database);
     await chats.load();
     await chats.flush([chat()]);
-    await panels.load();
     await chats.close();
     expect(database.connection).toBe(connection);
     expect(connection.prepare('SELECT 1 AS open').get()?.open).toBe(1);
