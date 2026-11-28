@@ -75,6 +75,7 @@ import { addonVersionFromToc } from './game/addon-version.ts';
 import * as Features from './features/index.ts';
 import { setAgentHost } from '@wisp/agent/agent-host';
 import * as Agent from '@wisp/agent/engine';
+import * as AgentConfig from '@wisp/agent/agent-config';
 import * as AgentCapabilities from '@wisp/agent/capabilities';
 import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
@@ -124,6 +125,7 @@ const modelConnectionsLayer = ModelConnections.layer.pipe(
  */
 export const ServerServices = Layer.mergeAll(
   AppConfig.layer,
+  AgentConfig.layer,
   wowPlatform,
   Simulation.layer.pipe(
     Layer.provide(NodeChildProcessSpawner.layer.pipe(Layer.provide(wowPlatform))),
@@ -278,7 +280,7 @@ export const makeServer = Effect.fn('Server.make')(
     const mcpFile = mcpConfig
       ? path.resolve(paths.dataRoot, mcpConfig)
       : path.join(runtime, 'mcp.json');
-    const mcpManager = McpManager.make(
+    const mcpManager = yield* McpManager.make(
       ROOT,
       {
         async readConfig() {
@@ -457,9 +459,13 @@ export const makeServer = Effect.fn('Server.make')(
         Agent.SessionHistory.layer.pipe(Layer.provide(historyStoreLayer(agentHistory))),
       ),
       Layer.provide(Layer.succeed(Agent.EngineConfig, agentConfig)),
+      Layer.provide(Layer.succeed(AgentConfig.AgentConfig, yield* AgentConfig.AgentConfig)),
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),
       Layer.provideMerge(bridgeLogging),
+      // Turns run in the engine's own runtime: give it the server's configuration so
+      // its environment reads match what the MCP manager saw when it was tested.
+      Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
     );
     const engine = Agent.make(agentLayer);
     async function readSimulationCharacter(chat = 'desktop-simulation'): Promise<unknown> {
