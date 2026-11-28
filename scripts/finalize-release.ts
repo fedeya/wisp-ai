@@ -2,8 +2,8 @@
 // Publishes the updater manifest last, after the draft contains every referenced
 // artifact; for a Nightly, publishes the release and moves the Nightly feed to it.
 //   RELEASE_TAG=<tag> RELEASE_NIGHTLY=true|false node scripts/finalize-release.ts
-import { newerNightly } from '@wisp/releases';
-import { Config, Console, Effect, FileSystem, Option, Path, Predicate, Schema } from 'effect';
+import { isNightlyVersion, newerNightly } from '@wisp/releases';
+import { Config, Console, Effect, FileSystem, Option, Path, Schema } from 'effect';
 import { Command } from 'effect/cli';
 import { inherit, output } from './child-process.ts';
 import type { CommandFailed } from './child-process.ts';
@@ -32,14 +32,10 @@ const isReleaseNotFound = (error: CommandFailed) => error.message.includes('rele
 const ghShown = (args: readonly string[]) => inherit('gh', args);
 
 /** Whether `candidate` is a later Nightly than `previous`; fails unless both are Nightly versions. */
-const isNewerNightly = (candidate: string, previous: string) =>
-  Effect.try({
-    try: () => newerNightly(candidate, previous),
-    catch: (cause) =>
-      new FinalizeReleaseError({
-        message: Predicate.isError(cause) ? cause.message : String(cause),
-      }),
-  });
+export const isNewerNightly = (candidate: string, previous: string) =>
+  isNightlyVersion(candidate) && isNightlyVersion(previous)
+    ? Effect.succeed(newerNightly(candidate, previous))
+    : Effect.fail(new FinalizeReleaseError({ message: 'Expected nightly versions.' }));
 
 /**
  * Points the moving Nightly feed at this build unless it already has a newer
