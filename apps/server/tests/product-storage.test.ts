@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import type { ApplicationDatabase } from '../src/application-database.ts';
 import { databaseScope } from './database-fixture.ts';
 import { RoutineRepository } from '../src/routines/repo.ts';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import { storage } from './storage-fixture.ts';
 import { PanelRepository } from '../src/panels/repo.ts';
-import { ChatStore } from '../src/chat/chat-store.ts';
+import { ChatRepository } from '../src/chat/repo.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { Effect, Option, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
@@ -24,13 +25,25 @@ const decodeSavedRoutine = Schema.decodeUnknownSync(savedRoutine, rejectUnknownK
 const withPanels = <A, E>(
   file: string,
   work: (panels: PanelRepository['Service']) => Effect.Effect<A, E>,
-) => Effect.runPromise(Effect.flatMap(PanelRepository, work).pipe(Effect.provide(storage(file))));
+) =>
+  Effect.runPromise(
+    Effect.flatMap(PanelRepository, work).pipe(
+      Effect.provide(storage(file)),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
 
 /** Runs `work` on a routine repository with its own connection to `file`, then closes it. */
 const withRoutines = <A, E>(
   file: string,
   work: (routines: RoutineRepository['Service']) => Effect.Effect<A, E>,
-) => Effect.runPromise(Effect.flatMap(RoutineRepository, work).pipe(Effect.provide(storage(file))));
+) =>
+  Effect.runPromise(
+    Effect.flatMap(RoutineRepository, work).pipe(
+      Effect.provide(storage(file)),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
 
 const routine = decodeSavedRoutine({
   id: 'review',
@@ -125,12 +138,13 @@ test('imports all product data into the same database as chats, retaining exact 
       messages: [{ role: 'user', text: 'Keep conversation' }],
     };
     await writeFile(path.join(root, 'chats.json'), JSON.stringify([chat]));
-    const chats = new ChatStore(file, () => {});
-    try {
-      expect((await chats.load())[0].messages).toEqual(chat.messages);
-    } finally {
-      await chats.close();
-    }
+    const loaded = await Effect.runPromise(
+      Effect.flatMap(ChatRepository, (chats) => chats.load).pipe(
+        Effect.provide(storage(file)),
+        Effect.provide(NodeServices.layer),
+      ),
+    );
+    expect(loaded[0]?.messages).toEqual(chat.messages);
     await openDb(file).initializeProducts();
     const [listed, history] = await withRoutines(file, (routines) =>
       Effect.all([routines.list(), routines.history()]),

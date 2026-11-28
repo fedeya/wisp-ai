@@ -38,9 +38,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTransportConnection } from './game/transport-connection.ts';
 import type { TransportConnection } from './game/transport-connection.ts';
-import { ChatStore } from './chat/chat-store.ts';
+import * as Chats from './chat/repo.ts';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
-import { ApplicationDatabase } from './application-database.ts';
 import * as Turns from './turns/index.ts';
 import { errorMessage } from './errors.ts';
 import { bridgeLogging } from './logger.ts';
@@ -158,6 +157,9 @@ export const ServerServices = Layer.mergeAll(
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
   Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
+  Chats.layer().pipe(
+    Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
+  ),
 );
 
 /** The migrated services; `main.ts` and `startServer` provide it. */
@@ -220,9 +222,6 @@ export const makeServer = Effect.fn('Server.make')(
     const runtime = paths.runtime;
     const simulator = yield* Simulation.Simulator;
     yield* startup(() => mkdir(runtime, { recursive: true }));
-    const databaseFile = applicationDatabaseFile(runtime);
-    const applicationDatabase = new ApplicationDatabase(databaseFile);
-    yield* releaseRuntimeResource(() => applicationDatabase.close());
     // Adapters for unmigrated consumers, which take Promise interfaces built
     // here from migrated services. Remove each one when its consumers migrate.
     // For the synchronous readers of the settings below.
@@ -349,35 +348,26 @@ export const makeServer = Effect.fn('Server.make')(
     yield* mcpCapabilities.refreshCatalog;
     yield* mcpCapabilities.applySavedSettings();
     yield* capabilitySettings.publish;
-    const chatStore = new ChatStore(applicationDatabase, (error) =>
-      runFork(
-        Effect.logError('Conversation save failed').pipe(
-          Effect.annotateLogs({ event: 'chat.save_failed', error: errorMessage(error) }),
-        ),
+    const chatRepository = yield* Chats.ChatRepository;
+    const loadedChats = yield* chatRepository.load;
+    yield* sessionState.update((state) => ({ ...state, chats: loadedChats }));
+    // The last save, once the turns have drained; a failure is a cleanup failure.
+    yield* Effect.addFinalizer(() =>
+      sessionState.get.pipe(
+        Effect.flatMap(({ chats }) => chatRepository.save(chats)),
+        Effect.orDie,
       ),
     );
-    const loadedChats = yield* startup(() => chatStore.load());
-    yield* sessionState.update((state) => ({ ...state, chats: loadedChats }));
-    yield* releaseRuntimeResource(async () => {
-      try {
-        await chatStore.flush(session().chats);
-      } finally {
-        await chatStore.close();
-      }
-    });
-    // Adapter for the unmigrated ChatStore: each burst of session changes
-    // schedules its debounced save of the chats as they are when it runs.
+    // Each burst of session changes schedules the debounced save of the chats
+    // as they are when it runs.
     yield* sessionState.changes.pipe(
       Stream.runForEachArray(() =>
-        Effect.sync(() => {
-          if (!isStopping()) {
-            chatStore.schedule(() => session().chats);
-          }
-        }),
+        isStopping()
+          ? Effect.void
+          : chatRepository.schedule(Effect.map(sessionState.get, ({ chats }) => chats)),
       ),
       Effect.forkScoped({ startImmediately: true }),
     );
-    // End of adapter.
     const refreshModelCatalog = () => {
       runFork(modelCatalog.refresh);
     };

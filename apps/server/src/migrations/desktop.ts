@@ -2,13 +2,45 @@ import { access, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/pro
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ChatStore, conversationInstanceId } from '../chat/chat-store.ts';
-import { ApplicationDatabase } from '../application-database.ts';
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
+import { Effect, Layer } from 'effect';
+import * as Sql from '@wisp/db/sql-database';
+import * as Chats from '../chat/repo.ts';
+import * as ProductImport from './product-json.ts';
 import {
   copyDatabaseSnapshot,
   findApplicationDatabase,
   DATABASE_NAME,
 } from '@wisp/db/application-file';
+
+/**
+ * Prepares the imported database on one connection: the conversations copied
+ * from `inheritInstanceId`'s installation drop their model sessions, then the
+ * legacy JSON routines, panels and memory are imported.
+ */
+function prepareDatabase(file: string, inheritInstanceId: string | undefined) {
+  const program = Effect.gen(function* () {
+    if (inheritInstanceId !== undefined) {
+      const store = yield* Chats.ChatRepository;
+      const chats = yield* store.load;
+      // Model histories start over; the visible conversations carry over.
+      for (const chat of chats) {
+        delete chat.agentSession;
+      }
+      yield* store.save(chats);
+    }
+    yield* (yield* ProductImport.ProductImport).run;
+  });
+  const storage = Layer.mergeAll(
+    Chats.layer(inheritInstanceId === undefined ? {} : { inheritInstanceId }),
+    ProductImport.layer,
+  ).pipe(
+    Layer.provide(Sql.layer(file)),
+    Layer.provide([NodeFileSystem.layer, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
+  );
+  return Effect.runPromise(program.pipe(Effect.provide(storage)));
+}
 
 async function stopPreviousBridge(source: string) {
   let identity: { port?: number; token?: string };
@@ -175,27 +207,10 @@ export async function migrateDesktop(
     }
   }
   // The copied database is authoritative when both formats are present.
-  const database = new ApplicationDatabase(databaseFile);
-  try {
-    if (sourceDatabase) {
-      const store = new ChatStore(database, () => {}, undefined, {
-        inheritInstanceId: conversationInstanceId(path.join(source, 'runtime')),
-      });
-      try {
-        const chats = await store.load();
-        // Model histories start over; the visible conversations carry over.
-        for (const chat of chats) {
-          delete chat.agentSession;
-        }
-        await store.flush(chats);
-      } finally {
-        await store.close();
-      }
-    }
-    await database.initializeProducts();
-  } finally {
-    await database.close();
-  }
+  await prepareDatabase(
+    databaseFile,
+    sourceDatabase ? Chats.conversationInstanceId(path.join(source, 'runtime')) : undefined,
+  );
   if (localAppData) {
     const hash = createHash('sha256').update(source).digest('hex');
     const secrets = path.join(localAppData, 'WispAI', 'Secrets', hash);

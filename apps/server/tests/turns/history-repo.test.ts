@@ -9,7 +9,7 @@ import type { Entry } from '@wisp/agent/session-message';
 import { agentEntries, agentSessions } from '@wisp/db/schema';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import { AGENT_MESSAGE_FORMAT, AgentHistory } from '#/turns';
-import { ChatStore } from '../../src/chat/chat-store.ts';
+import { ChatRepository } from '../../src/chat/repo.ts';
 import { newChat } from '../../src/chat/chat-lifecycle.ts';
 import { temporaryDatabase, withStorage } from '../storage-fixture.ts';
 
@@ -196,7 +196,7 @@ layer(NodeServices.layer)('AgentHistory', (it) => {
   it.effect(
     'ending a session or deleting its chat removes its history; prune drops the unreferenced',
     () =>
-      withHistory((history, file) =>
+      withHistory((history) =>
         Effect.gen(function* () {
           for (const [session, chatId] of [
             ['kept', 'chat'],
@@ -212,15 +212,12 @@ layer(NodeServices.layer)('AgentHistory', (it) => {
           expect(yield* count('messages')).toBe(3);
           expect(yield* count('compactions')).toBe(3);
 
-          yield* Effect.promise(async () => {
-            const chats = new ChatStore(file, () => {});
-            await chats.load();
-            const gone = { ...newChat('gone', 'game'), agentSession: 'deleted', title: 'Gone' };
-            const kept = { ...newChat('chat', 'game'), agentSession: 'kept', title: 'Kept' };
-            await chats.flush([kept, gone]);
-            await chats.flush([{ ...kept }]);
-            await chats.close();
-          });
+          const chats = yield* ChatRepository;
+          yield* chats.load;
+          const gone = { ...newChat('gone', 'game'), agentSession: 'deleted', title: 'Gone' };
+          const kept = { ...newChat('chat', 'game'), agentSession: 'kept', title: 'Kept' };
+          yield* chats.save([kept, gone]);
+          yield* chats.save([{ ...kept }]);
           expect(yield* sessionRow('deleted')).toBeUndefined();
 
           yield* history.prune;

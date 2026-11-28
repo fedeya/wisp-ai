@@ -12,7 +12,9 @@ import { migrate } from 'drizzle-orm/node-sqlite/migrator';
 import { ApplicationDatabase } from '../src/application-database.ts';
 import { migrateDatabase, migrationsFolder } from '@wisp/db/migrate';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { ChatStore } from '../src/chat/chat-store.ts';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { Effect } from 'effect';
+import { withChats } from './storage-fixture.ts';
 
 const migrations = (await readdir(migrationsFolder)).length;
 
@@ -51,13 +53,11 @@ test('the official Drizzle migrator creates the complete schema and shares its j
       ...newChat('existing', 'game'),
       messages: [{ role: 'user' as const, text: 'Keep this 🧙' }],
     };
-    const store = new ChatStore(file, () => {});
-    try {
-      await store.load();
-      await store.flush([chat]);
-    } finally {
-      await store.close();
-    }
+    await Effect.runPromise(
+      withChats(file, (store) => Effect.andThen(store.load, store.save([chat]))).pipe(
+        Effect.provide(NodeServices.layer),
+      ),
+    );
     const before = database.prepare('SELECT * FROM chats').all();
     migrate(drizzle({ client: database }), { migrationsFolder });
     expect(database.prepare('SELECT * FROM chats').all()).toEqual(before);
@@ -206,10 +206,17 @@ test('three processes can migrate and import the same database simultaneously', 
     ];
     await writeFile(path.join(root, 'chats.json'), JSON.stringify(legacy));
     const source = `
-      import { ChatStore } from '@wisp/server/chat-store';
-      const store = new ChatStore(process.argv[1], (error) => { throw error; });
-      try { console.log(JSON.stringify((await store.load()).map(c => c.id))); }
-      finally { await store.close(); }
+      import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+      import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
+      import { Effect, Layer } from 'effect';
+      import * as Sql from '@wisp/db/sql-database';
+      import { ChatRepository, layer } from '@wisp/server/chat-repo';
+      const load = Effect.flatMap(ChatRepository, (store) => store.load);
+      const chats = await Effect.runPromise(load.pipe(Effect.provide(layer().pipe(
+        Layer.provide(Sql.layer(process.argv[1])),
+        Layer.provide([NodeFileSystem.layer, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
+      ))));
+      console.log(JSON.stringify(chats.map((c) => c.id)));
     `;
     const settled = await Promise.allSettled(
       [1, 2, 3].map(() =>
