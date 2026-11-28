@@ -130,6 +130,7 @@ export default defineConfig({
       files: [
         'apps/server/src/auth/**',
         'apps/server/src/capabilities/**',
+        'apps/server/src/chat/replies/**',
         'apps/server/src/features/**',
         'apps/server/src/integrations/search/**',
         'apps/server/src/memory/**',

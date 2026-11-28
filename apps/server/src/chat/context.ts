@@ -3,7 +3,7 @@ import type { Chat, Message } from './events.ts';
 import { linkedReferences } from './references.ts';
 import { z } from 'zod';
 import type { TurnInput } from '@wisp/agent/engine';
-import { replyContent } from '../reply/reply-content.ts';
+import { replyContent } from './replies/content.ts';
 export { conversationTitle } from './conversation-title.ts';
 
 const questSummary = z.object({

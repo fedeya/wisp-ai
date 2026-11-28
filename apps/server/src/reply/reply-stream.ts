@@ -6,7 +6,11 @@ import {
 import type { ReferenceCatalog } from '@wisp/agent/contract/rich-reference';
 import { Schema } from 'effect';
 import type { Chat, Message, ReplyPart } from '../chat/chat.ts';
-import { setReplyPreview, type PresentationProgress } from './reply-content.ts';
+import {
+  hideReplyPreview,
+  showReplyPreview,
+  type PresentationProgress,
+} from '../chat/replies/content.ts';
 
 const MAX_PRESENTATION_PREFIX = 32_768;
 const decodePresentation = Schema.decodeUnknownSync(replyPresentation);
@@ -77,7 +81,7 @@ export class ReplyProjection {
     }
     this.started = true;
     for (const group of this.groups) {
-      setReplyPreview(group.message, { ...group.message });
+      showReplyPreview(group.message, { ...group.message });
     }
     this.groups = [];
     this.streams.clear();
@@ -123,7 +127,7 @@ export class ReplyProjection {
     };
     this.groups.push(group);
     chat.messages.push(message);
-    setReplyPreview(message, null);
+    hideReplyPreview(message);
     return group;
   }
 
@@ -453,7 +457,7 @@ export class ReplyProjection {
       group.signature = signature;
       group.lastAt = now;
       group.force = false;
-      setReplyPreview(group.message, { ...group.message }, progress);
+      showReplyPreview(group.message, { ...group.message }, progress);
       changed = true;
     }
     return changed;
