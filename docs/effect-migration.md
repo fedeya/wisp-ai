@@ -237,7 +237,11 @@ merges.
       keeps its own.
 - [ ] The type-aware lint rules (`no-unsafe-*`, `no-unsafe-type-assertion`,
       `consistent-type-assertions`, `no-non-null-assertion`, `no-explicit-any`) go
-      from `warn` to `error` repo-wide once their counts reach zero.
+      from `warn` to `error` repo-wide once their counts reach zero. Every rule
+      at `warn` is ratcheted: `tests/lint-baseline.test.ts` fails when its count
+      in a workspace rises above `tests/lint-baseline.json`, which is lowered
+      with `pnpm --filter @wisp/tests lint:baseline` after merging, and the rule
+      goes to `error` at zero.
 
 ### 1. Schema
 
