@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+// @effect-migrated allow=typescript/no-explicit-any: ToolDefinition is invariant in Input and Output (execute and label read them, inputSchema and execute produce them), so a record of differently typed tools erases them with any
+import type { JSONValue, ToolResultPart } from 'ai';
 import { Effect, JsonSchema, Predicate, Schema, SchemaIssue } from 'effect';
 import type { Duration, SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
@@ -47,11 +48,7 @@ export const interruptAfter =
     Effect.timeoutOrElse(effect, { duration: budget, orElse: () => Effect.interrupt });
 
 /** A tool result shaped for the model, in the AI SDK tool-result form. */
-export type ToolModelOutput =
-  | { type: 'text'; value: string }
-  | { type: 'error-text'; value: string }
-  | { type: 'json'; value: unknown }
-  | { type: 'content'; value: unknown[] };
+export type ToolModelOutput = ToolResultPart['output'];
 
 /**
  * A tool the model may call. `execute` fails with a `ToolError`, which the
@@ -60,10 +57,8 @@ export type ToolModelOutput =
  */
 export interface ToolDefinition<Input = any, Output = any, R = ToolServices> {
   description: string;
-  inputSchema: z.ZodType<Input> | ToolInput<unknown, Input>;
-  outputSchema?:
-    | z.ZodType<Output>
-    | (StandardSchemaV1<unknown, Output> & StandardJSONSchemaV1<unknown, Output>);
+  inputSchema: ToolInput<unknown, Input>;
+  outputSchema?: StandardSchemaV1<unknown, Output> & StandardJSONSchemaV1<unknown, Output>;
   /**
    * Deferred tools stay out of every request until the model finds them with
    * `tool_search` and runs them with `tool_call`, which keeps the request's
@@ -310,5 +305,5 @@ export function defineTool<Input, Output, R = never>(
 export const toolOutput = {
   text: (value: string): ToolModelOutput => ({ type: 'text', value }),
   errorText: (value: string): ToolModelOutput => ({ type: 'error-text', value }),
-  json: (value: unknown): ToolModelOutput => ({ type: 'json', value }),
+  json: (value: JSONValue): ToolModelOutput => ({ type: 'json', value }),
 };

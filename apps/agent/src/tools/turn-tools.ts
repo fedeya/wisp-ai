@@ -1,7 +1,6 @@
+// @effect-migrated allow=effectRuns,throwStatements: the AI SDK calls each tool from its own callback, where the tool's Effect runs with the turn's context; `throw` is the eval fixtures' name for a failed call
 import { hasToolCall, isStepCount, tool, type StopCondition, type ToolSet } from 'ai';
-import { Effect, Schema } from 'effect';
-// For an authored tool whose schema is still zod, `ToolDefinition`'s zod branch; it goes with that branch.
-import { z } from 'zod';
+import { Effect, Predicate, Schema } from 'effect';
 import { KeyedRecord, withDefault } from '../contract/tool-inputs.ts';
 import type { AuthoredSkill } from '../wisp/content.ts';
 import { effectToolInput, ToolError } from './tool.ts';
@@ -80,28 +79,20 @@ export function searchTools(tools: DeferredTool[], query: string, limit = 8) {
     }));
 }
 
-// What tool_search shows for a deferred tool, in the draft zod's schemas use.
-function jsonSchema(schema: ToolDefinition['inputSchema']) {
-  return 'safeParse' in schema
-    ? z.toJSONSchema(schema, { unrepresentable: 'any', io: 'input' })
-    : schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
-}
+// What tool_search shows for a deferred tool: its input's JSON Schema, in draft 2020-12.
+const jsonSchema = (schema: ToolDefinition['inputSchema']) =>
+  schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
 
-const parseInput = Effect.fnUntraced(function* (
-  name: string,
-  schema: ToolDefinition['inputSchema'],
-  input: unknown,
-) {
-  const prefix = 'Invalid input for ' + name + ': ';
-  if ('safeParse' in schema) {
-    const parsed = schema.safeParse(input);
-    if (parsed.success) return parsed.data;
-    return yield* new ToolError({ message: prefix + z.prettifyError(parsed.error) });
-  }
-  return yield* schema
+/** `input` as `name` takes it, or why it does not match, as the model reads it. */
+const parseInput = (name: string, schema: ToolDefinition['inputSchema'], input: unknown) =>
+  schema
     .decode(input)
-    .pipe(Effect.mapError((invalid) => new ToolError({ message: prefix + invalid.message })));
-});
+    .pipe(
+      Effect.mapError(
+        (invalid) =>
+          new ToolError({ message: 'Invalid input for ' + name + ': ' + invalid.message }),
+      ),
+    );
 
 /** An authored tool as tool_call runs it: input validated against its schema, then executed. */
 export function authored(name: string, tool: TurnTool, stub?: ToolStub): DeferredTool {
@@ -165,7 +156,7 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
             ? stubbed(fixture)
             : definition.execute(input, { session: { id: session }, callId: context.toolCallId });
         }, context.abortSignal),
-      ...(toModelOutput ? { toModelOutput: ({ output }) => toModelOutput(output) as never } : {}),
+      ...(toModelOutput ? { toModelOutput: ({ output }) => toModelOutput(output) } : {}),
     });
   }
   if (skills.length) {
@@ -225,7 +216,7 @@ export function ranThroughCall(names: ReadonlySet<string>): StopCondition<ToolSe
   return ({ steps }) =>
     steps.at(-1)?.toolResults.some((result) => {
       if (result.toolName !== TOOL_CALL) return false;
-      const target = (result.input as { name?: unknown } | undefined)?.name;
+      const target = Predicate.hasProperty(result.input, 'name') ? result.input.name : undefined;
       return typeof target === 'string' && names.has(target);
     }) ?? false;
 }
