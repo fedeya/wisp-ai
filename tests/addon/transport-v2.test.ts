@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest';
+import { Result } from 'effect';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { crc32 } from 'node:zlib';
@@ -84,13 +85,15 @@ ns.Core.Log=function(text)logs[#logs+1]=tostring(text)end
     activate,
     control: (revision: number, generation = 0xfedcba98, mutate?: (frame: Buffer) => void) => {
       const payload = JSON.stringify({ r: revision });
-      const frame = encodeFrame({
-        kind: DOWNLINK_KIND,
-        flags: FIRST | LAST,
-        generation,
-        sequence: revision & 65535,
-        payload: Buffer.from(payload),
-      });
+      const frame = Result.getOrThrow(
+        encodeFrame({
+          kind: DOWNLINK_KIND,
+          flags: FIRST | LAST,
+          generation,
+          sequence: revision & 65535,
+          payload: Buffer.from(payload),
+        }),
+      );
       mutate?.(frame);
       run(
         `decodeMap[${JSON.stringify(payload)}]=${revision};` +

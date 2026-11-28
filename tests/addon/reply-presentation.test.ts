@@ -1,10 +1,11 @@
 import { test, expect } from 'vitest';
+import { Effect } from 'effect';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';
-import { ReplyProjection } from '@wisp/server/reply-stream';
-import { replyContent } from '../../apps/server/src/reply/reply-content.ts';
+import { ReplyProjection } from '@wisp/server/reply-projection';
+import { replyContent } from '../../apps/server/src/chat/replies/content.ts';
 
 const require = createRequire(import.meta.url);
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
@@ -22,9 +23,8 @@ test('Eve presentation parts reach the shared Lua view with source, order and re
     callId: 'panel',
     capability: { kind: 'tool', name: 'wisp__present_ui' },
   });
-  const accepted = await projection.acceptPresentation(
-    'panel',
-    {
+  const accepted = await Effect.runPromise(
+    projection.acceptPresentation('panel', {
       nodes: [
         {
           id: 'markdown_table_1',
@@ -37,8 +37,7 @@ test('Eve presentation parts reach the shared Lua view with source, order and re
         },
       ],
       references: { nova: { kind: 'spell', id: 122, label: 'Nova' } },
-    },
-    new AbortController().signal,
+    }),
   );
   emit('call.settled', { callId: 'panel', outcome: 'completed', output: accepted });
   emit('content.completed', { partId: 'after', kind: 'text', value: after });

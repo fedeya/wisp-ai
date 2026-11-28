@@ -1,4 +1,4 @@
-// @effect-migrated allow=effectPromises: the agent engine settles a turn's result and ReplyProjection accepts a presentation with Promises, and apps/agent and reply/ stay as they are in this change
+// @effect-migrated allow=effectPromises: the agent engine settles a turn's result with a Promise, and apps/agent stays as it is in this change
 import {
   Cause,
   Clock,
@@ -11,6 +11,7 @@ import {
   FiberHandle,
   FiberMap,
   FiberSet,
+  Latch,
   Option,
   Predicate,
   Schedule,
@@ -18,7 +19,6 @@ import {
   Scope,
   Stream,
 } from 'effect';
-import type { Latch } from 'effect';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
@@ -42,7 +42,7 @@ import { errorMessage } from '../errors.ts';
 import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { ModelConnections } from '../models/connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
-import { ReplyProjection } from '../reply/reply-stream.ts';
+import { PresentationRejected, ReplyProjection } from '../chat/replies/projection.ts';
 
 /**
  * How long an admitted turn may receive nothing from the engine before it
@@ -64,6 +64,9 @@ const TITLE_TIMEOUT = Duration.seconds(20);
  * when interrupting it aborted the signal.
  */
 const INTERRUPTED_MESSAGE = 'This operation was aborted';
+
+/** A presentation of a turn whose signal aborted, with the reason that signal carried. */
+const signalAborted = new PresentationRejected({ message: INTERRUPTED_MESSAGE });
 
 /** Why a title that ran out of time failed, as `fetch` words a passed deadline. */
 const TITLE_TIMED_OUT_MESSAGE = 'The operation was aborted due to timeout';
@@ -231,11 +234,11 @@ export interface TurnRunnerOptions {
 /** The running turn of a chat, as presentations and interruptions reach it. */
 interface ActiveTurn {
   readonly parts: ReplyProjection;
-  /** Aborts when the turn is interrupted or stalls, and once it ended. */
-  readonly signal: AbortSignal;
+  /** Opens when the turn's signal aborts: it was interrupted or stalled, or it ended. */
+  readonly signalClosed: Latch.Latch;
   /** Why the turn was interrupted or stalled, if it was. */
   readonly abortedBecause: () => Option.Option<string>;
-  /** Aborts `signal` for `reason`; the turn then settles as interrupted, unless it stalled. */
+  /** Aborts the turn's signal for `reason`; the turn then settles as interrupted, unless it stalled. */
   readonly abort: (reason: string) => Effect.Effect<void>;
   /** Fails while the turn no longer owns the chat on its game session. */
   readonly assertCurrent: Effect.Effect<void, TurnNotCurrent>;
@@ -341,6 +344,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         const signalScope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(signalScope, Exit.void));
         const signal = yield* Effect.abortSignal.pipe(Scope.provide(signalScope));
+        const signalClosed = yield* Latch.make();
+        yield* Scope.addFinalizer(signalScope, signalClosed.open);
         // Why the signal aborted, as presentations report it.
         let abortedBecause: string | undefined;
         const abort = (reason: string) =>
@@ -398,7 +403,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         const parts = new ReplyProjection();
         active.set(chat, {
           parts,
-          signal,
+          signalClosed,
           abortedBecause: () => Option.fromNullishOr(abortedBecause),
           abort,
           assertCurrent,
@@ -732,16 +737,18 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
       yield* turn.touch;
     });
     yield* check;
-    const value = yield* Effect.tryPromise({
-      // Interrupting the call, as a hang-up does, aborts its signal.
-      try: (signal) =>
-        turn.parts.acceptPresentation(callId, input, AbortSignal.any([signal, turn.signal])),
+    // Once the turn's signal aborted, a presentation fails as it did, before anything else.
+    const aborted = turn.signalClosed.await.pipe(Effect.andThen(Effect.fail(signalAborted)));
+    const value = yield* (turn.signalClosed.isOpen() ? aborted : Effect.void).pipe(
+      Effect.andThen(Effect.raceFirst(turn.parts.acceptPresentation(callId, input), aborted)),
       // A turn that was interrupted or stalled reports why, as its signal's reason did.
-      catch: (error) =>
-        new PresentationFailed({
-          message: Option.getOrElse(turn.abortedBecause(), () => failureText(error)),
-        }),
-    });
+      Effect.mapError(
+        ({ message }) =>
+          new PresentationFailed({
+            message: Option.getOrElse(turn.abortedBecause(), () => message),
+          }),
+      ),
+    );
     yield* check;
     return value;
   });

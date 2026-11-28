@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest';
+import { Result } from 'effect';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { deflateSync, inflateSync } from 'node:zlib';
@@ -237,12 +238,14 @@ end
   }
   function message(envelope: unknown, sequence = 0, generation = 77, ack = true) {
     const body = deflateSync(JSON.stringify(envelope));
-    const frames = encodeMessage(
-      body,
-      compact ? COMPACT_DOWNLINK_KIND : DOWNLINK_KIND,
-      generation,
-      sequence,
-      true,
+    const frames = Result.getOrThrow(
+      encodeMessage(
+        body,
+        compact ? COMPACT_DOWNLINK_KIND : DOWNLINK_KIND,
+        generation,
+        sequence,
+        true,
+      ),
     );
     for (const frame of frames) {
       receive(frame, ack);
@@ -291,12 +294,14 @@ test('negotiated compact acknowledgements touch 128 uplink bits and unchanged re
 
 test('compact responses can progress at 50ms while application packets retain their full frame format', () => {
   const h = harness(true);
-  const frames = encodeMessage(
-    prepareDownlink(snapshot(1)).body,
-    COMPACT_DOWNLINK_KIND,
-    77,
-    0,
-    true,
+  const frames = Result.getOrThrow(
+    encodeMessage(
+      Result.getOrThrow(prepareDownlink(snapshot(1))).body,
+      COMPACT_DOWNLINK_KIND,
+      77,
+      0,
+      true,
+    ),
   );
   h.receive(at(frames, 0));
   for (const frame of frames.slice(1)) {
@@ -312,7 +317,15 @@ test('compact responses can progress at 50ms while application packets retain th
 test('compact delivery progresses on slightly early 50ms callbacks without skipping a fragment', () => {
   const h = harness(true);
   const expected = snapshot(1);
-  const frames = encodeMessage(prepareDownlink(expected).body, COMPACT_DOWNLINK_KIND, 77, 0, true);
+  const frames = Result.getOrThrow(
+    encodeMessage(
+      Result.getOrThrow(prepareDownlink(expected)).body,
+      COMPACT_DOWNLINK_KIND,
+      77,
+      0,
+      true,
+    ),
+  );
   expect(frames.length).toBeGreaterThan(1);
   h.write(at(frames, 0));
   h.run('now=1;timers[.1]();now=1.001;timers[.04]();assert(resets==1)');
@@ -347,15 +360,17 @@ test('the exhausted bank receives full snapshots and compressed sparse patches w
   const h = harness();
   h.run('ns.slot=1025');
   const first = snapshot(1, 'Hola ☀️'.repeat(100));
-  const prepared = prepareDownlink(first);
-  const initial = encodeMessage(prepared.body, DOWNLINK_KIND, 77, 0, true);
+  const prepared = Result.getOrThrow(prepareDownlink(first));
+  const initial = Result.getOrThrow(encodeMessage(prepared.body, DOWNLINK_KIND, 77, 0, true));
   for (const frame of initial) {
     h.receive(frame);
   }
   const second = snapshot(2, at(at(first.chats, 0).messages, 0).text + ' ¡Listo!');
-  const next = prepareDownlink(second, first);
+  const next = Result.getOrThrow(prepareDownlink(second, first));
   expect(next.full).toBe(false);
-  for (const frame of encodeMessage(next.body, DOWNLINK_KIND, 77, initial.length, true)) {
+  for (const frame of Result.getOrThrow(
+    encodeMessage(next.body, DOWNLINK_KIND, 77, initial.length, true),
+  )) {
     h.receive(frame);
   }
   expect(h.snapshots).toEqual([first, second]);
@@ -378,13 +393,15 @@ C_AddOns.LoadAddOn=function()
 end
 `);
   h.receive(
-    encodeFrame({
-      kind: DOWNLINK_KIND,
-      flags: 3,
-      generation: 77,
-      sequence: 0,
-      payload: Buffer.from('{"r":1}'),
-    }),
+    Result.getOrThrow(
+      encodeFrame({
+        kind: DOWNLINK_KIND,
+        flags: 3,
+        generation: 77,
+        sequence: 0,
+        payload: Buffer.from('{"r":1}'),
+      }),
+    ),
     false,
   );
   h.run('assert(loads==1 and ns.slot==1025 and not ns.exhausted and not states.WispAI_S1024)');
@@ -410,13 +427,15 @@ test('a failed optional bulk load asks for a reusable full state and never block
   const h = harness();
   h.run("C_AddOns.LoadAddOn=function()loads=loads+1;return nil,'MISSING' end");
   h.receive(
-    encodeFrame({
-      kind: DOWNLINK_KIND,
-      flags: 3,
-      generation: 77,
-      sequence: 0,
-      payload: Buffer.from('{"r":1}'),
-    }),
+    Result.getOrThrow(
+      encodeFrame({
+        kind: DOWNLINK_KIND,
+        flags: 3,
+        generation: 77,
+        sequence: 0,
+        payload: Buffer.from('{"r":1}'),
+      }),
+    ),
   );
   expect(h.lastAck()).toMatchObject({ a: [77, 0, 0], b: false, n: true });
   h.message({ r: 1, s: snapshot(1) }, 100);
@@ -592,7 +611,9 @@ assert(displayed.chats[1].messages[1].text=='Hola ☀️!')
 test('a damaged fragment waits for retransmission and a sequence gap requests a complete resync', () => {
   const h = harness();
   h.run('ns.slot=1025');
-  const frames = encodeMessage(prepareDownlink(snapshot(1)).body, DOWNLINK_KIND, 77, 0, true);
+  const frames = Result.getOrThrow(
+    encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
+  );
   expect(frames.length).toBeGreaterThan(2);
   for (const frame of frames.slice(0, -1)) {
     h.receive(frame);
@@ -605,7 +626,15 @@ test('a damaged fragment waits for retransmission and a sequence gap requests a 
   expect(h.snapshots).toHaveLength(0);
   h.receive(frames.at(-1)!);
   expect(h.snapshots).toHaveLength(1);
-  const gap = encodeMessage(prepareDownlink(snapshot(2)).body, DOWNLINK_KIND, 77, 50, true);
+  const gap = Result.getOrThrow(
+    encodeMessage(
+      Result.getOrThrow(prepareDownlink(snapshot(2))).body,
+      DOWNLINK_KIND,
+      77,
+      50,
+      true,
+    ),
+  );
   h.receive(at(gap, 0));
   h.receive(gap.at(-1)!);
   expect(h.lastAck()).toMatchObject({ a: [77, 50 + gap.length - 1, 1], n: true });
@@ -645,7 +674,9 @@ test('a host restart invalidates the patch base and retired generations cannot o
 
 test('addon settings pause both reusable reads and ACK saves without discarding pending user edits', () => {
   const h = harness();
-  const frames = encodeMessage(prepareDownlink(snapshot(1)).body, DOWNLINK_KIND, 77, 0, true);
+  const frames = Result.getOrThrow(
+    encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
+  );
   h.run('AddonList={IsShown=function()return true end};states.WispAI_S0257=false');
   h.receive(at(frames, 0));
   h.run('assert(saves==0 and resets==0 and states.WispAI_S0257==false)');
@@ -665,7 +696,9 @@ test('incoming data and its ACK wait for the current multipart uplink to finish'
   );
   const firstUplink = decodeFrame(at(h.saved, 0))!;
   expect(firstUplink.flags & 2).toBe(0);
-  const data = encodeMessage(prepareDownlink(snapshot(1)).body, DOWNLINK_KIND, 77, 0, true);
+  const data = Result.getOrThrow(
+    encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
+  );
   h.receive(at(data, 0), false);
   h.run('assert(resets==0)');
   for (let i = 0; i < 20; i++) {
@@ -679,7 +712,7 @@ test('incoming data and its ACK wait for the current multipart uplink to finish'
   for (const frame of h.saved) {
     complete = decoder.add(frame) || complete;
   }
-  expect(JSON.parse(inflateMessage(complete!).toString()).text).toBe(text);
+  expect(JSON.parse(Result.getOrThrow(inflateMessage(complete!)).toString()).text).toBe(text);
   for (const frame of data) {
     h.receive(frame);
   }

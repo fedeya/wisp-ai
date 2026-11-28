@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { Result } from 'effect';
 import { randomBytes } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import {
@@ -7,10 +8,15 @@ import {
   parseDownlinkAck,
   prepareDownlink,
 } from '../src/wire/downlink.ts';
+import type { DownlinkError } from '../src/wire/downlink.ts';
 import { MAX_DECODED_BYTES, MAX_ENCODED_BYTES } from '../src/wire/mailbox.ts';
 
-const unpack = (prepared: ReturnType<typeof prepareDownlink>) =>
+const unpack = (prepared: { body: Buffer }) =>
   JSON.parse(inflateSync(prepared.body, { maxOutputLength: MAX_DECODED_BYTES }).toString('utf8'));
+
+/** The message a downlink operation failed with, or undefined when it succeeded. */
+const failure = (result: Result.Result<unknown, DownlinkError>) =>
+  Result.isFailure(result) ? result.failure.message : undefined;
 
 test('full state is compressed, bounded and reconstructs Unicode application data', () => {
   const snapshot = {
@@ -18,13 +24,13 @@ test('full state is compressed, bounded and reconstructs Unicode application dat
     chats: [{ id: 'a', messages: [{ text: '¡Está vivo! 🧙‍♂️ 日本語' }] }],
     requests: [],
   };
-  const prepared = prepareDownlink(snapshot);
+  const prepared = Result.getOrThrow(prepareDownlink(snapshot));
   expect(prepared.full).toBe(true);
   expect(prepared.revision).toBe(7);
   expect(prepared.body.length).toBeLessThan(MAX_ENCODED_BYTES);
   expect(unpack(prepared)).toEqual({ r: 7, s: snapshot });
-  expect(applyDownlink(unpack(prepared))).toEqual(snapshot);
-  expect(applyDownlink(unpack(prepared))).not.toBe(snapshot);
+  expect(Result.getOrThrow(applyDownlink(unpack(prepared)))).toEqual(snapshot);
+  expect(Result.getOrThrow(applyDownlink(unpack(prepared)))).not.toBe(snapshot);
 });
 
 test('incremental chat updates avoid retransmitting acknowledged history and reproduce latest state', () => {
@@ -47,7 +53,7 @@ test('incremental chat updates avoid retransmitting acknowledged history and rep
   }
   message.text += ' Respuesta nueva ❄';
   chat.status = 'working';
-  const prepared = prepareDownlink(next, base);
+  const prepared = Result.getOrThrow(prepareDownlink(next, base));
   expect(prepared.full).toBe(false);
   const envelope = unpack(prepared);
   expect(envelope.b).toBe(20);
@@ -57,11 +63,13 @@ test('incremental chat updates avoid retransmitting acknowledged history and rep
     ['chats', 29, 'messages', 0, 'text'],
     ' Respuesta nueva ❄',
   ]);
-  expect(applyDownlink(envelope, base)).toEqual(next);
+  expect(Result.getOrThrow(applyDownlink(envelope, base))).toEqual(next);
   expect(base.rev).toBe(20);
   expect(base.chats[29]?.status).toBe('idle');
-  expect(() => applyDownlink(envelope, { ...base, rev: 19 })).toThrow(/base revision/);
-  expect(() => applyDownlink(envelope)).toThrow();
+  expect(failure(applyDownlink(envelope, { ...base, rev: 19 }))).toBe(
+    'Downlink patch requires a different base revision',
+  );
+  expect(failure(applyDownlink(envelope))).toBe('Downlink state exceeds decoded limit');
 });
 
 test('patch application handles append, replace, object deletion and array truncation atomically', () => {
@@ -78,7 +86,7 @@ test('patch application handles append, replace, object deletion and array trunc
       ['l', ['list'], 1],
     ],
   };
-  expect(applyDownlink(envelope, base)).toEqual({
+  expect(Result.getOrThrow(applyDownlink(envelope, base))).toEqual({
     rev: 2,
     list: [{ id: 'changed' }],
     metadata: {},
@@ -90,54 +98,67 @@ test('patch application handles append, replace, object deletion and array trunc
     unused: 5,
   });
   const broken = { ...envelope, p: [...envelope.p, ['s', ['missing', 'child'], 1]] };
-  expect(() => applyDownlink(broken, base)).toThrow();
+  expect(failure(applyDownlink(broken, base))).toBe('Downlink path does not exist');
   expect(base.rev).toBe(1);
   expect(base.metadata.stale).toBe(true);
 });
 
 test('malformed, sparse, dangerous and misbased patches cannot change state', () => {
   const base = { rev: 1, items: [1, 2], object: { a: 1 } };
-  const malformed = [
-    ['s', ['__proto__', 'polluted'], true],
-    ['s', ['constructor'], true],
-    ['s', ['object', 'prototype'], true],
-    ['s', ['items', 4], true],
-    ['s', ['items', -1], true],
-    ['s', ['items', '0'], true],
-    ['d', ['items', 0]],
-    ['d', []],
-    ['d', ['unknown']],
-    ['l', ['items'], 3],
-    ['l', ['items'], -1],
-    ['l', ['object'], 0],
-    ['s', ['object', 'a']],
-    ['d', ['object', 'a'], null],
-    ['x', ['object', 'a'], 2],
-    ['s', Array(33).fill('a'), 1],
-    ['a', [], 'x'],
-    ['a', ['items', 0], 'x'],
-    ['a', ['object', 'missing'], 'x'],
-    ['a', ['object', 'a'], 1],
+  const malformed: [unknown, string][] = [
+    [['s', ['__proto__', 'polluted'], true], 'Invalid downlink path'],
+    [['s', ['constructor'], true], 'Invalid downlink path'],
+    [['s', ['object', 'prototype'], true], 'Invalid downlink path'],
+    [['s', ['items', 4], true], 'Invalid downlink array assignment'],
+    [['s', ['items', -1], true], 'Invalid downlink path'],
+    [['s', ['items', '0'], true], 'Invalid downlink array assignment'],
+    [['d', ['items', 0]], 'Invalid downlink array assignment'],
+    [['d', []], 'Cannot delete downlink root'],
+    [['d', ['unknown']], 'Cannot delete missing downlink field'],
+    [['l', ['items'], 3], 'Invalid downlink array truncation'],
+    [['l', ['items'], -1], 'Invalid downlink array truncation'],
+    [['l', ['object'], 0], 'Invalid downlink array truncation'],
+    [['s', ['object', 'a']], 'Invalid downlink operation arguments'],
+    [['d', ['object', 'a'], null], 'Invalid downlink operation arguments'],
+    [['x', ['object', 'a'], 2], 'Invalid downlink operation'],
+    [['s', Array(33).fill('a'), 1], 'Invalid downlink path'],
+    [['s', ['object', 'b'], Array(2)], 'Sparse downlink arrays are invalid'],
+    [['s', ['missing', 'b'], Number.NaN], 'Downlink state must be JSON data'],
+    [['a', [], 'x'], 'Cannot delete downlink root'],
+    [['a', ['items', 0], 'x'], 'Invalid downlink string append'],
+    [['a', ['object', 'missing'], 'x'], 'Downlink path does not exist'],
+    [['a', ['object', 'a'], 1], 'Invalid downlink string append'],
   ];
-  for (const operation of malformed) {
-    expect(() => applyDownlink({ r: 2, b: 1, p: [['s', ['rev'], 2], operation] }, base)).toThrow();
+  for (const [operation, message] of malformed) {
+    expect(failure(applyDownlink({ r: 2, b: 1, p: [['s', ['rev'], 2], operation] }, base))).toBe(
+      message,
+    );
   }
   expect(base).toEqual({ rev: 1, items: [1, 2], object: { a: 1 } });
   expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
-  expect(() => applyDownlink({ r: 2, b: 1, p: [] }, base)).toThrow(/revision/);
-  expect(() => applyDownlink({ r: 1, b: 1, p: [] }, base)).toThrow();
-  expect(() => applyDownlink({ r: 1, s: { rev: 2 } })).toThrow(/revision/);
-  expect(() => applyDownlink({ r: 1, s: base, b: 1, p: [] })).toThrow();
-  expect(() =>
-    applyDownlink({ r: 2, b: 1, p: Array(MAX_PATCH_OPERATIONS + 1).fill([]) }, base),
-  ).toThrow();
+  expect(failure(applyDownlink({ r: 2, b: 1, p: [] }, base))).toBe(
+    'Downlink revision does not match completed state',
+  );
+  expect(failure(applyDownlink({ r: 1, b: 1, p: [] }, base))).toBe(
+    'Invalid downlink patch envelope',
+  );
+  expect(failure(applyDownlink({ r: 1, s: { rev: 2 } }))).toBe(
+    'Downlink revision does not match completed state',
+  );
+  expect(failure(applyDownlink({ r: 1, s: base, b: 1, p: [] }))).toBe(
+    'Invalid complete downlink envelope',
+  );
+  expect(
+    failure(applyDownlink({ r: 2, b: 1, p: Array(MAX_PATCH_OPERATIONS + 1).fill([]) }, base)),
+  ).toBe('Invalid downlink patch envelope');
+  expect(failure(applyDownlink({ r: 0, s: base }))).toBe('Invalid downlink envelope');
 });
 
 test('string append sends only new streaming text and handles Unicode without character slicing', () => {
   const history = randomBytes(5000).toString('base64');
   const base = { rev: 100, text: history, array: ['¿Cómo va?'] };
   const next = { rev: 101, text: history + ' 🧙 ¡Bien!', array: ['¿Cómo va? 日本語'] };
-  const prepared = prepareDownlink(next, base);
+  const prepared = Result.getOrThrow(prepareDownlink(next, base));
   expect(prepared.full).toBe(false);
   const envelope = unpack(prepared);
   expect(envelope.p).toEqual([
@@ -146,7 +167,7 @@ test('string append sends only new streaming text and handles Unicode without ch
     ['a', ['array', 0], ' 日本語'],
   ]);
   expect(prepared.body.length).toBeLessThan(150);
-  expect(applyDownlink(envelope, base)).toEqual(next);
+  expect(Result.getOrThrow(applyDownlink(envelope, base))).toEqual(next);
 });
 
 test('overly complex patches fall back to bounded complete state', () => {
@@ -154,9 +175,9 @@ test('overly complex patches fall back to bounded complete state', () => {
   const newFields = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => ['new' + i, i]));
   const base = { rev: 1, data: oldFields };
   const next = { rev: 2, data: newFields };
-  const prepared = prepareDownlink(next, base);
+  const prepared = Result.getOrThrow(prepareDownlink(next, base));
   expect(prepared.full).toBe(true);
-  expect(applyDownlink(unpack(prepared), base)).toEqual(next);
+  expect(Result.getOrThrow(applyDownlink(unpack(prepared), base))).toEqual(next);
 });
 
 test('generated deletion and append deltas round trip realistic snapshot edits', () => {
@@ -184,24 +205,34 @@ test('generated deletion and append deltas round trip realistic snapshot edits',
     [base, shorter],
     [shorter, appended],
   ]) {
-    const prepared = prepareDownlink(after, before);
-    expect(applyDownlink(unpack(prepared), before)).toEqual(after);
+    const prepared = Result.getOrThrow(prepareDownlink(after, before));
+    expect(Result.getOrThrow(applyDownlink(unpack(prepared), before))).toEqual(after);
   }
 });
 
 test('producer selects complete state when smaller and enforces both transport size limits', () => {
-  const prepared = prepareDownlink({ rev: 2, value: true }, { rev: 1, value: false });
+  const prepared = Result.getOrThrow(
+    prepareDownlink({ rev: 2, value: true }, { rev: 1, value: false }),
+  );
   expect(prepared.full).toBe(true);
-  expect(() => prepareDownlink({ rev: 1, text: 'x'.repeat(MAX_DECODED_BYTES) })).toThrow(/limit/);
-  expect(() =>
-    prepareDownlink({ rev: 1, text: randomBytes(MAX_ENCODED_BYTES + 1024).toString('base64') }),
-  ).toThrow(/limit/);
+  expect(failure(prepareDownlink({ rev: 1, text: 'x'.repeat(MAX_DECODED_BYTES) }))).toBe(
+    'Downlink state exceeds decoded limit',
+  );
+  expect(
+    failure(
+      prepareDownlink({ rev: 1, text: randomBytes(MAX_ENCODED_BYTES + 1024).toString('base64') }),
+    ),
+  ).toBe('Downlink message exceeds transport limits');
   let nested: unknown = 1;
   for (let index = 0; index < 34; index++) {
     nested = { child: nested };
   }
-  expect(() => prepareDownlink({ rev: 1, nested })).toThrow(/deeply/);
-  expect(() => prepareDownlink({ rev: 0 })).toThrow(/revision/);
+  expect(failure(prepareDownlink({ rev: 1, nested }))).toBe('Downlink state is nested too deeply');
+  expect(failure(prepareDownlink({ rev: 0 }))).toBe('Downlink state needs a positive revision');
+  expect(failure(prepareDownlink({ rev: 1, constructor: 1 }))).toBe('Unsafe downlink state key');
+  const cycle: { rev: number; self?: unknown } = { rev: 1 };
+  cycle.self = cycle;
+  expect(failure(prepareDownlink(cycle))).toMatch(/circular/i);
 });
 
 test('transport ACK validation is strict and independent from application dispatch', () => {

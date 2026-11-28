@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest';
-import { ConfigProvider, Effect, Exit, Layer, Redacted, Schema } from 'effect';
+import { ConfigProvider, Effect, Exit, Layer, Redacted, Result, Schema } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -74,8 +74,13 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
       folder,
       async hello(session: string, seq: number) {
         const packet = { type: 'hello', session, seq, at: seq, transportVersion: 2 };
-        const [frame] = encodeMessage(Buffer.from(JSON.stringify(packet)), UPLINK_KIND, 1, seq);
-        await writeFile(file, replaceUplink(await readFile(file, 'utf8'), frame));
+        const [frame] = Result.getOrThrow(
+          encodeMessage(Buffer.from(JSON.stringify(packet)), UPLINK_KIND, 1, seq),
+        );
+        await writeFile(
+          file,
+          Result.getOrThrow(replaceUplink(await readFile(file, 'utf8'), frame)),
+        );
       },
     };
   }

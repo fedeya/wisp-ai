@@ -1,4 +1,4 @@
-import { ReplyProjection } from '../src/reply/reply-stream.ts';
+import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
