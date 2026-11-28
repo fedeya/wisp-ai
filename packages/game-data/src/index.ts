@@ -24,7 +24,14 @@ export {
   type DatasetFailure,
   type Output,
 } from './dataset.ts';
-export { luaModule, luaString, luaValue, type LuaTable, type LuaValue } from './lua.ts';
+export {
+  luaModule,
+  luaString,
+  luaValue,
+  LuaWriteError,
+  type LuaTable,
+  type LuaValue,
+} from './lua.ts';
 export {
   BuildListError,
   decodeTable,
