@@ -1,4 +1,4 @@
-import { Option, Schema, SchemaGetter } from 'effect';
+import { Option, Result, Schema, SchemaGetter } from 'effect';
 import { SLOT_COUNT } from '@wisp/protocol/addon-helpers';
 import { inflateMessage, type MailboxMessage } from './mailbox.ts';
 
@@ -153,9 +153,12 @@ export function parseDownlinkAck(value: unknown): DownlinkAck | null {
 const decodePacket = Schema.decodeUnknownOption(packetSchema);
 
 export function decodeUplink(message: MailboxMessage) {
+  const inflated = inflateMessage(message);
+  // Partial and corrupt messages are retried by the addon.
+  if (Result.isFailure(inflated)) return undefined;
   let value: unknown;
   try {
-    value = JSON.parse(inflateMessage(message).toString('utf8'));
+    value = JSON.parse(inflated.success.toString('utf8'));
   } catch {
     // Partial and corrupt messages are retried by the addon.
     return undefined;
