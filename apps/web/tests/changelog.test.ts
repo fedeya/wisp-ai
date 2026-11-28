@@ -58,7 +58,7 @@ test('web only shows published, complete releases in their matching channel', as
 });
 test('web shows nothing for a version without a release channel', async () => {
   expect(publishedRelease(release('1.0'))).toBeNull();
-  const fetch = vi.fn();
+  const fetch = vi.fn<typeof globalThis.fetch>();
   vi.stubGlobal('fetch', fetch);
   expect(await getPublishedRelease('1.0')).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
