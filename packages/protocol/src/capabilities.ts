@@ -261,7 +261,7 @@ export const capabilityViewSchema = capabilitySchema.mapFields(
 export type CapabilityView = typeof capabilityViewSchema.Type;
 /**
  * Tools that exist only while a feature flag is on, keyed by their
- * `toolDescriptions` name. With the flag off, the bridge leaves the tool out of
+ * `toolDescriptions` name. With the flag off, the server leaves the tool out of
  * every capability list and tells the agent it is disabled.
  */
 export const toolFeatures: Readonly<Record<string, FeatureFlag>> = {};

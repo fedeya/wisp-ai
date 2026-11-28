@@ -61,7 +61,7 @@ export function expectedCharacter(key: string | undefined): ExpectedCharacter | 
 }
 export const characterName = Schema.Struct({ name: filled, realm: Schema.String });
 export type CharacterName = typeof characterName.Type;
-/** A readable name: from `names` (saved by the bridge) or a pre-GUID key itself. */
+/** A readable name: from `names` (saved by the server) or a pre-GUID key itself. */
 export function characterLabel(
   key: string,
   names: Readonly<Record<string, CharacterName>> = {},

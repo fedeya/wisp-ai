@@ -4,12 +4,12 @@ import { Context, Effect, Schedule, Schema, Stream } from 'effect';
 import type { DesktopInfo } from './api';
 import { hostEvents, nativeCall, rejectionText, type DesktopCallError } from './api/calls';
 
-/** What the bridge lifecycle asks of the desktop session that runs it. */
+/** What the server lifecycle asks of the desktop session that runs it. */
 export class Host extends Context.Service<
   Host,
   {
-    /** Starts the bridge; the session expects it to come up. */
-    readonly launchBridge: Effect.Effect<void, DesktopCallError>;
+    /** Starts the server; the session expects it to come up. */
+    readonly launchServer: Effect.Effect<void, DesktopCallError>;
     /** Starts a status read unless one is in flight, without waiting for it. */
     readonly pollStatus: Effect.Effect<void>;
     /** Reads the status, joining a read in flight. */
@@ -21,15 +21,15 @@ export class Host extends Context.Service<
     readonly error: (message: string) => Effect.Effect<void>;
     readonly initializationError: (message: string) => Effect.Effect<void>;
   }
->()('@wisp/desktop/bridge-lifecycle/Host') {}
+>()('@wisp/desktop/server-lifecycle/Host') {}
 
-/** How often the session reads the bridge status. */
+/** How often the session reads the server status. */
 export const statusPollInterval = '3 seconds';
 
-/** Launches the bridge, reads what the host reports and listens for its errors. */
+/** Launches the server, reads what the host reports and listens for its errors. */
 const initialize = Effect.gen(function* () {
   const host = yield* Host;
-  yield* host.launchBridge.pipe(Effect.catch((error) => host.error(rejectionText(error))));
+  yield* host.launchServer.pipe(Effect.catch((error) => host.error(rejectionText(error))));
   const info = yield* nativeCall('desktop_info');
   yield* host.desktopInfo(info);
   if (info.addonUpdatePending) yield* host.addonUpdating(true);
@@ -44,8 +44,8 @@ const initialize = Effect.gen(function* () {
 });
 
 /**
- * The bridge's lifetime in a desktop session: the status poll, launching the
- * bridge and the host's error events. It runs until it is interrupted, which
+ * The server's lifetime in a desktop session: the status poll, launching the
+ * server and the host's error events. It runs until it is interrupted, which
  * stops the poll and removes the listener.
  */
 export const run = Effect.gen(function* () {

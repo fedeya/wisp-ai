@@ -1,6 +1,6 @@
 import type { ConnectionView, ProviderId } from '@wisp/protocol/providers';
 import { useState } from 'react';
-import { bridge } from '../../api';
+import { callServer } from '../../api';
 import { ActionProgress } from '../ui/ActionProgress';
 import { Button, Card } from '../ui/Controls';
 import ConnectionEditor from './ConnectionEditor';
@@ -87,7 +87,7 @@ export default function ApiConnections({ provider }: { provider: ProviderId }) {
                     work(
                       'Removing AI connection',
                       async () => {
-                        await bridge((client) =>
+                        await callServer((client) =>
                           client.connections.remove({ payload: { id: connection.id } }),
                         );
                         await loadModels();
