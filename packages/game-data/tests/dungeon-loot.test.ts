@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect';
 import { Digest } from 'effect/crypto';
-import { atlasLootUrl, unzip, type AtlasLootPin } from '../src/index.ts';
+import { atlasLootUrl, unzip, ZipArchiveError, type AtlasLootPin } from '../src/index.ts';
 import * as AtlasLoot from '../src/atlasloot.ts';
 import { DungeonLoot, dungeonLoot } from '../src/datasets/dungeon-loot.ts';
 import * as Wago from '../src/wago.ts';
@@ -108,13 +108,39 @@ function storedZip(name: string, content: string) {
 }
 
 describe('AtlasLoot source', () => {
-  it('pins a CurseForge file and reads archives with either path separator', () => {
+  it('pins a CurseForge file', () => {
     expect(atlasLootUrl({ project: 1422985, file: 9763940, name: 'a.zip', sha256: '' })).toBe(
       'https://mediafilez.forgecdn.net/files/9763/940/a.zip',
     );
-    const files = unzip(storedZip(`${MODULE}\\data.lua`, 'return 1'));
-    expect(files.get(`${MODULE}/data.lua`)?.toString()).toBe('return 1');
   });
+
+  it.effect('reads archives with either path separator', () =>
+    Effect.gen(function* () {
+      const files = yield* unzip(storedZip(`${MODULE}\\data.lua`, 'return 1'));
+      expect(files.get(`${MODULE}/data.lua`)?.toString()).toBe('return 1');
+    }),
+  );
+
+  it.effect('fails with a ZipArchiveError for an archive it cannot unpack', () =>
+    Effect.gen(function* () {
+      const archive = storedZip('a.lua', 'return 1');
+      const central = 30 + 'a.lua'.length + 'return 1'.length;
+
+      const noEnd = yield* unzip(Buffer.from('not a zip')).pipe(Effect.flip);
+      expect(noEnd).toBeInstanceOf(ZipArchiveError);
+      expect(noEnd.message).toBe('Not a zip archive: no end of central directory');
+
+      const malformed = Buffer.from(archive);
+      malformed.writeUInt32LE(0, central);
+      const badDirectory = yield* unzip(malformed).pipe(Effect.flip);
+      expect(badDirectory.message).toBe('Malformed zip central directory');
+
+      const unsupported = Buffer.from(archive);
+      unsupported.writeUInt16LE(12, central + 10);
+      const badMethod = yield* unzip(unsupported).pipe(Effect.flip);
+      expect(badMethod.message).toBe('Unsupported zip compression 12 for a.lua');
+    }),
+  );
 
   // An archive whose module lacks droprate.lua, so a load that downloads,
   // verifies and unpacks it stops at running the loot files.
