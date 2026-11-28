@@ -457,7 +457,7 @@ canonical text and panel parts independently of streaming previews coalesced at
 panels publish immediately.
 Component contracts live in `apps/agent/src/contract/ui-schema.ts` and
 `reply-presentation.ts`; adding a component extends that contract and its native
-renderer. The historical NDJSON reader is isolated in `legacy-reply.ts` and is
+renderer. The historical NDJSON reader is isolated in `chat/replies/legacy.ts` and is
 used only for saved replies from earlier versions.
 
 The server entrypoint starts the runtime and handles process signals.
