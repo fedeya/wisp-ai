@@ -20,15 +20,12 @@ const rootFiles = new Set([
   'account-operations.ts',
   'application-database.ts',
   'errors.ts',
-  'features.ts',
   'json-file.ts',
   'logger.ts',
   'loopback-server.ts',
   'main.ts',
   'runtime-resources.ts',
   'runtime.ts',
-  'session-state.ts',
-  'telemetry.ts',
 ]);
 
 /** The composition root wires every domain's internals until phase 5 replaces it. */
