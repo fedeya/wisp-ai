@@ -1,8 +1,8 @@
 // @effect-migrated
 // Release versions: stamping one into every app manifest, and the version math.
 //   node scripts/release-version.ts <version>
-import { releaseChannel, stableVersion } from '@wisp/releases';
-import { Effect, FileSystem, Path, Predicate, Schema } from 'effect';
+import { releaseChannel, stableVersion, unsupportedReleaseVersion } from '@wisp/releases';
+import { Effect, FileSystem, Path, Schema } from 'effect';
 import { Argument, Command } from 'effect/cli';
 import { runScript } from './run-script.ts';
 
@@ -20,14 +20,12 @@ export type StableVersion = typeof StableVersion.Type;
 export const isStableVersion = Schema.is(StableVersion);
 
 /** The release channel of a version; fails on one that is neither Stable nor Nightly. */
-export const releaseChannelOf = (version: string) =>
-  Effect.try({
-    try: () => releaseChannel(version),
-    catch: (cause) =>
-      new ReleaseVersionError({
-        message: Predicate.isError(cause) ? cause.message : String(cause),
-      }),
-  });
+export const releaseChannelOf = (version: string) => {
+  const channel = releaseChannel(version);
+  return channel === undefined
+    ? Effect.fail(new ReleaseVersionError({ message: unsupportedReleaseVersion(version) }))
+    : Effect.succeed(channel);
+};
 
 /** Stamps `version` into every package manifest, the Tauri config and the Cargo files. */
 export const syncVersion = Effect.fnUntraced(function* (version: string, root: string) {

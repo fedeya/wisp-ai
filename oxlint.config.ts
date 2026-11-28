@@ -62,7 +62,7 @@ export default defineConfig({
     // Every `as` (but `as const`) skips a check the compiler would make; type
     // or decode the value instead. A warning, so files marked
     // // @effect-migrated fail on it (tests/effect-migrated.test.ts).
-    'typescript/consistent-type-assertions': ['warn', { assertionStyle: 'never' }], // 347
+    'typescript/consistent-type-assertions': ['warn', { assertionStyle: 'never' }],
     'vitest/no-standalone-expect': [
       'error',
       { additionalTestBlockFunctions: effectTestBlockFunctions },
@@ -148,87 +148,81 @@ export default defineConfig({
       },
     },
     {
-      // Migration baseline: preset rules Wisp does not pass yet, with the number
-      // of findings each had. They warn, so new code sees them without failing
-      // lint; each becomes an error once its findings are fixed, or is turned
-      // off with a reason.
+      // Migration baseline: preset rules Wisp does not pass yet. They warn, so
+      // new code sees them without failing lint, and tests/lint-baseline.json
+      // holds their findings per workspace: tests/lint-baseline.test.ts fails
+      // when a count rises. Each becomes an error once its findings are fixed,
+      // or is turned off with a reason.
       files: ['**/*'],
       rules: {
-        '@nkzw/no-instanceof': 'warn', // 5
-        'array-callback-return': 'warn', // 1
-        'import/consistent-type-specifier-style': 'warn', // 184
-        'import/no-namespace': 'warn', // 1
-        'jsx-a11y/control-has-associated-label': 'warn', // 1
-        'jsx-a11y/label-has-associated-control': 'warn', // 1
-        'jsx-a11y/no-noninteractive-tabindex': 'warn', // 3
-        'jsx-a11y/prefer-tag-over-role': 'warn', // 24
-        'no-console': 'warn', // 45
-        'no-empty': 'warn', // 3
-        'no-promise-executor-return': 'warn', // 41
-        'object-shorthand': 'warn', // 16
-        'prefer-const': 'warn', // 2
-        'preserve-caught-error': 'warn', // 1
-        'promise/no-callback-in-promise': 'warn', // 4
-        'quality/no-array-filter-map': 'warn', // 12
-        'quality/no-chained-type-assertions': 'warn', // 38
-        'quality/no-conditional-empty-object-spread': 'warn', // 49
-        'quality/no-known-value-widening': 'warn', // 50
-        'quality/no-object-parameters': 'warn', // 3
-        'quality/no-reflect-apply': 'warn', // 1
-        'quality/no-unknown-returns': 'warn', // 23
-        'quality/no-unsafe-dictionary-type': 'warn', // 82
-        'react/button-has-type': 'warn', // 1
-        'react/exhaustive-deps': 'warn', // 1
-        'react/set-state-in-effect': 'warn', // 1
-        'typescript/array-type': 'warn', // 403
-        'typescript/await-thenable': 'warn', // 141
-        'typescript/consistent-type-imports': 'warn', // 11
-        'typescript/no-base-to-string': 'warn', // 46
-        'typescript/no-empty-object-type': 'warn', // 2
-        'typescript/no-explicit-any': 'warn', // 12
-        'typescript/no-floating-promises': 'warn', // 2
-        'typescript/no-meaningless-void-operator': 'warn', // 5
-        'typescript/no-misused-promises': 'warn', // 45
-        'typescript/no-misused-spread': 'warn', // 2
-        'typescript/no-non-null-assertion': 'warn', // 132
-        'typescript/no-redundant-type-constituents': 'warn', // 1
-        'typescript/no-unnecessary-type-assertion': 'warn', // 193
-        'typescript/no-unsafe-argument': 'warn', // 37
-        'typescript/no-unsafe-assignment': 'warn', // 157
-        'typescript/no-unsafe-call': 'warn', // 213
-        'typescript/no-unsafe-member-access': 'warn', // 227
-        'typescript/no-unsafe-return': 'warn', // 63
-        'typescript/no-unsafe-type-assertion': 'warn', // 325
-        'typescript/only-throw-error': 'warn', // 1
-        'typescript/require-array-sort-compare': 'warn', // 10
-        'typescript/switch-exhaustiveness-check': 'warn', // 1
-        'typescript/unbound-method': 'warn', // 11
-        'typescript/use-unknown-in-catch-callback-variable': 'warn', // 29
-        'unicorn/catch-error-name': 'warn', // 13
-        'unicorn/consistent-function-scoping': 'warn', // 38
-        'unicorn/no-array-fill-with-reference-type': 'warn', // 5
-        'unicorn/no-hex-escape': 'warn', // 17
-        'unicorn/no-useless-promise-resolve-reject': 'warn', // 1
-        'unicorn/numeric-separators-style': 'warn', // 385
-        'unicorn/prefer-at': 'warn', // 1
-        'unicorn/prefer-dom-node-append': 'warn', // 1
-        'unicorn/prefer-import-meta-properties': 'warn', // 4
-        'unicorn/prefer-number-properties': 'warn', // 1
-        'unicorn/prefer-set-has': 'warn', // 1
-        'unicorn/prefer-single-call': 'warn', // 3
-        'unicorn/prefer-string-raw': 'warn', // 55
-        'unicorn/prefer-string-replace-all': 'warn', // 54
-        'unicorn/prefer-structured-clone': 'warn', // 7
-        'unicorn/prefer-top-level-await': 'warn', // 4
+        '@nkzw/no-instanceof': 'warn',
+        'array-callback-return': 'warn',
+        'import/consistent-type-specifier-style': 'warn',
+        'import/no-namespace': 'warn',
+        'jsx-a11y/control-has-associated-label': 'warn',
+        'jsx-a11y/label-has-associated-control': 'warn',
+        'jsx-a11y/no-noninteractive-tabindex': 'warn',
+        'jsx-a11y/prefer-tag-over-role': 'warn',
+        'no-console': 'warn',
+        'no-empty': 'warn',
+        'no-promise-executor-return': 'warn',
+        'object-shorthand': 'warn',
+        'quality/no-array-filter-map': 'warn',
+        'quality/no-chained-type-assertions': 'warn',
+        'quality/no-conditional-empty-object-spread': 'warn',
+        'quality/no-known-value-widening': 'warn',
+        'quality/no-object-parameters': 'warn',
+        'quality/no-reflect-apply': 'warn',
+        'quality/no-unknown-returns': 'warn',
+        'quality/no-unsafe-dictionary-type': 'warn',
+        'react/button-has-type': 'warn',
+        'react/exhaustive-deps': 'warn',
+        'react/set-state-in-effect': 'warn',
+        'typescript/array-type': 'warn',
+        'typescript/await-thenable': 'warn',
+        'typescript/consistent-type-imports': 'warn',
+        'typescript/no-base-to-string': 'warn',
+        'typescript/no-empty-object-type': 'warn',
+        'typescript/no-explicit-any': 'warn',
+        'typescript/no-floating-promises': 'warn',
+        'typescript/no-meaningless-void-operator': 'warn',
+        'typescript/no-misused-promises': 'warn',
+        'typescript/no-misused-spread': 'warn',
+        'typescript/no-non-null-assertion': 'warn',
+        'typescript/no-redundant-type-constituents': 'warn',
+        'typescript/no-unnecessary-type-assertion': 'warn',
+        'typescript/no-unsafe-argument': 'warn',
+        'typescript/no-unsafe-assignment': 'warn',
+        'typescript/no-unsafe-call': 'warn',
+        'typescript/no-unsafe-member-access': 'warn',
+        'typescript/no-unsafe-return': 'warn',
+        'typescript/no-unsafe-type-assertion': 'warn',
+        'typescript/require-array-sort-compare': 'warn',
+        'typescript/switch-exhaustiveness-check': 'warn',
+        'typescript/unbound-method': 'warn',
+        'typescript/use-unknown-in-catch-callback-variable': 'warn',
+        'unicorn/catch-error-name': 'warn',
+        'unicorn/consistent-function-scoping': 'warn',
+        'unicorn/no-array-fill-with-reference-type': 'warn',
+        'unicorn/no-hex-escape': 'warn',
+        'unicorn/no-useless-promise-resolve-reject': 'warn',
+        'unicorn/numeric-separators-style': 'warn',
+        'unicorn/prefer-dom-node-append': 'warn',
+        'unicorn/prefer-number-properties': 'warn',
+        'unicorn/prefer-set-has': 'warn',
+        'unicorn/prefer-single-call': 'warn',
+        'unicorn/prefer-string-raw': 'warn',
+        'unicorn/prefer-string-replace-all': 'warn',
+        'unicorn/prefer-structured-clone': 'warn',
         'vitest/expect-expect': [
           'warn',
           { additionalTestBlockFunctions: effectTestBlockFunctions },
-        ], // 29
-        'vitest/no-conditional-expect': 'warn', // 18
-        'vitest/require-mock-type-parameters': 'warn', // 154
-        'vitest/require-to-throw-message': 'warn', // 45
-        'vitest/valid-expect': 'warn', // 23
-        'vitest/valid-title': 'warn', // 1
+        ],
+        'vitest/no-conditional-expect': 'warn',
+        'vitest/require-mock-type-parameters': 'warn',
+        'vitest/require-to-throw-message': 'warn',
+        'vitest/valid-expect': 'warn',
+        'vitest/valid-title': 'warn',
       },
     },
   ],

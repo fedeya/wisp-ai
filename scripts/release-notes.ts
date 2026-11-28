@@ -1,7 +1,8 @@
 // @effect-migrated
 // Release notes: Changie fragments for Stable, the commits since the last
 // published Nightly otherwise, and the GitHub releases they are compared with.
-import { newerNightly, nightlyVersion, stableVersion } from '@wisp/releases';
+import { isNightlyVersion, newerNightly, nightlyVersion, stableVersion } from '@wisp/releases';
+import type { NightlyVersion } from '@wisp/releases';
 import { Effect, Option, Path, Schema, Stream } from 'effect';
 import { execute, output } from './child-process.ts';
 import { GitHubReleases } from './github-releases.ts';
@@ -82,7 +83,7 @@ const isAncestor = Effect.fnUntraced(function* (ancestor: string, sha: string, r
 export const publishedNightly = Effect.fnUntraced(function* (
   sha: string,
   root: string,
-  accept: (candidate: string) => boolean = () => true,
+  accept: (candidate: NightlyVersion) => boolean = () => true,
 ) {
   if (!sourceIdentity.test(sha)) {
     return yield* invalidIdentity();
@@ -90,23 +91,23 @@ export const publishedNightly = Effect.fnUntraced(function* (
   const releases = yield* GitHubReleases;
   const firstAncestor = Effect.fnUntraced(function* (page: readonly GitHubRelease[]) {
     const candidates = page
-      .filter((release) => {
+      .flatMap((release) => {
         const candidate = release.tag_name.slice(1);
-        return (
-          release.tag_name.startsWith('v') &&
-          nightlyVersion.test(candidate) &&
+        return release.tag_name.startsWith('v') &&
+          isNightlyVersion(candidate) &&
           !release.draft &&
           release.prerelease &&
           !!release.published_at &&
           accept(candidate) &&
           release.assets.some((asset) => asset.name === 'latest.json') &&
           release.assets.some((asset) => asset.name === `WispAI-${candidate}-windows-x64-setup.exe`)
-        );
+          ? [{ tag: release.tag_name, version: candidate }]
+          : [];
       })
-      .sort((a, b) => (newerNightly(a.tag_name.slice(1), b.tag_name.slice(1)) ? -1 : 1));
+      .sort((a, b) => (newerNightly(a.version, b.version) ? -1 : 1));
     for (const candidate of candidates) {
-      if (yield* isAncestor(candidate.tag_name, sha, root)) {
-        return Option.some(candidate.tag_name);
+      if (yield* isAncestor(candidate.tag, sha, root)) {
+        return Option.some(candidate.tag);
       }
     }
     return Option.none<string>();
@@ -125,7 +126,7 @@ export const previousPublishedNightly = Effect.fnUntraced(function* (
   sha: string,
   root: string,
 ) {
-  if (!nightlyVersion.test(version)) {
+  if (!isNightlyVersion(version)) {
     return yield* invalidIdentity();
   }
   return yield* publishedNightly(sha, root, (candidate) => newerNightly(version, candidate));
