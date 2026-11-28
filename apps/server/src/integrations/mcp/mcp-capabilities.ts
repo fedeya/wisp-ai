@@ -1,6 +1,6 @@
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
 import { Effect, Result } from 'effect';
-import type { CapabilitySettings } from '../capabilities.ts';
+import type { CapabilitySettings } from '#/capabilities';
 import type * as McpManager from '@wisp/agent/mcp-manager';
 import type { SavedServer } from '@wisp/agent/mcp-storage';
 
@@ -49,22 +49,21 @@ export function mcpCapabilityCatalog(
 /** Keeps capability settings and the MCP servers they switch on and off in step. */
 export function createMcpCapabilities(
   mcpManager: Pick<McpManager.Interface, 'list' | 'setEnabled' | 'disconnect' | 'bundled'>,
-  capabilitySettings: CapabilitySettings,
+  capabilitySettings: Pick<CapabilitySettings['Service'], 'configured' | 'set' | 'setCatalog'>,
 ) {
   return {
     /** Rebuild the capability catalog after the MCP server list changed. */
-    refreshCatalog: Effect.fn('McpCapabilities.refreshCatalog')(function* () {
-      capabilitySettings.catalog = mcpCapabilityCatalog(
-        yield* mcpManager.list(),
-        mcpManager.bundled,
-      );
-    }),
+    refreshCatalog: Effect.suspend(() => mcpManager.list()).pipe(
+      Effect.flatMap((servers) =>
+        capabilitySettings.setCatalog(mcpCapabilityCatalog(servers, mcpManager.bundled)),
+      ),
+    ),
     /** Start or stop each MCP server as its saved capability setting says. */
     applySavedSettings: Effect.fn('McpCapabilities.applySavedSettings')(function* () {
       for (const server of yield* mcpManager.list()) {
         yield* mcpManager.setEnabled(
           server.name,
-          capabilitySettings.configured('mcp:' + server.name),
+          yield* capabilitySettings.configured('mcp:' + server.name),
         );
       }
     }),
@@ -79,12 +78,7 @@ export function createMcpCapabilities(
       if (server) {
         yield* mcpManager.setEnabled(server.name, enabled);
       }
-      const result = yield* Effect.result(
-        Effect.tryPromise({
-          try: () => capabilitySettings.set(id, enabled),
-          catch: (error) => error,
-        }),
-      );
+      const result = yield* Effect.result(capabilitySettings.set(id, enabled));
       if (Result.isFailure(result)) {
         if (server) {
           yield* mcpManager.setEnabled(server.name, server.enabled);
