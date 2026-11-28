@@ -5,7 +5,7 @@ import { createAgentHandler } from '../src/agent/agent-server.ts';
 import { layer as SessionStateLayer } from '#/session';
 import { runBridgeEffect } from './capture-logs.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { ReplyProjection } from '../src/reply/reply-stream.ts';
+import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import type { Chat } from '../src/chat/events.ts';
 import { PresentationFailed } from '#/turns';
 
@@ -16,11 +16,9 @@ test('presentation RPC authenticates, scopes the active character and reports br
   let transport = 'addon';
   const projection = new ReplyProjection();
   const presentReply = vi.fn((_chat: Chat, callId: string, input: unknown) =>
-    Effect.tryPromise({
-      try: (signal) => projection.acceptPresentation(callId, input, signal),
-      catch: (error) =>
-        new PresentationFailed({ message: error instanceof Error ? error.message : String(error) }),
-    }),
+    projection
+      .acceptPresentation(callId, input)
+      .pipe(Effect.mapError(({ message }) => new PresentationFailed({ message }))),
   );
   const server = createServer(
     runBridgeEffect(

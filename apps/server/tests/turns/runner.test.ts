@@ -462,7 +462,7 @@ describe('TurnRunner', () => {
       `source persistence retains preview coalescing throughout a reply (${interval} ms)`,
       () =>
         Effect.gen(function* () {
-          // The reply projection coalesces previews on `Date.now()`; reply/ is not migrated.
+          // The reply projection coalesces the previews `applyEvent` flushes on `Date.now()`.
           let now = 0;
           const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
           // Titles would publish mid-stream; this test measures reply previews only.

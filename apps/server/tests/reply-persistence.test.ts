@@ -7,7 +7,7 @@ import { ChatStore } from '../src/chat/chat-store.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';
-import { ReplyProjection } from '../src/reply/reply-stream.ts';
+import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { applyEvent } from '../src/chat/events.ts';
 
 async function fixture() {
