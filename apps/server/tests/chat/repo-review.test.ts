@@ -95,7 +95,7 @@ layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
       };
       yield* withChats(file, (seed) => Effect.andThen(seed.load, seed.save([chat])));
       const bytes = yield* Effect.promise(() => readFile(file));
-      yield* Effect.promise(() => preparePrivateDatabase(file));
+      yield* preparePrivateDatabase(file);
       expect(yield* Effect.promise(() => readFile(file))).toEqual(bytes);
       const loaded = yield* withChats(file, (reader) => reader.load);
       expect(loaded[0]?.messages).toEqual(chat.messages);

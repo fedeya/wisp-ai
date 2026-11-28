@@ -4,7 +4,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import { Effect, Layer } from 'effect';
+import { Effect, Layer, Option } from 'effect';
+import type { FileSystem } from 'effect';
+import type { SecureRandom } from 'effect/crypto';
 import * as Sql from '@wisp/db/sql-database';
 import * as Chats from '../chat/repo.ts';
 import * as ProductImport from './product-json.ts';
@@ -13,6 +15,13 @@ import {
   findApplicationDatabase,
   DATABASE_NAME,
 } from '@wisp/db/application-file';
+
+const storageServices = Layer.merge(NodeFileSystem.layer, NodeCrypto.layerSecureRandom);
+
+/** Runs `@wisp/db`'s file helpers, which are on Effect, for this Promise-based import. */
+const runStorage = <A, E>(
+  effect: Effect.Effect<A, E, FileSystem.FileSystem | SecureRandom.SecureRandom>,
+) => Effect.runPromise(effect.pipe(Effect.provide(storageServices)));
 
 /**
  * Prepares the imported database on one connection: the conversations copied
@@ -35,11 +44,8 @@ function prepareDatabase(file: string, inheritInstanceId: string | undefined) {
   const storage = Layer.mergeAll(
     Chats.layer(inheritInstanceId === undefined ? {} : { inheritInstanceId }),
     ProductImport.layer,
-  ).pipe(
-    Layer.provide(Sql.layer(file)),
-    Layer.provide([NodeFileSystem.layer, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
-  );
-  return Effect.runPromise(program.pipe(Effect.provide(storage)));
+  ).pipe(Layer.provide(Sql.layer(file)), Layer.provide([storageServices, NodeCrypto.layerDigest]));
+  return runStorage(program.pipe(Effect.provide(storage)));
 }
 
 async function stopPreviousBridge(source: string) {
@@ -94,8 +100,9 @@ async function stopPreviousBridge(source: string) {
 
 async function clearEmptyWorkspace(destination: string) {
   const runtime = path.join(destination, 'runtime');
-  const existing = await findApplicationDatabase(runtime);
-  if (!existing) return;
+  const found = await runStorage(findApplicationDatabase(runtime));
+  if (Option.isNone(found)) return;
+  const existing = found.value;
 
   const secretFiles = await readdir(path.join(destination, 'secrets')).catch((error) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -153,10 +160,12 @@ export async function migrateDesktop(
   await mkdir(path.join(destination, 'runtime'), { recursive: true });
   // Use SQLite's snapshot API so committed WAL pages are included as well.
   const databaseFile = path.join(destination, 'runtime', DATABASE_NAME);
-  const sourceDatabase = await findApplicationDatabase(path.join(source, 'runtime'));
+  const sourceDatabase = Option.getOrUndefined(
+    await runStorage(findApplicationDatabase(path.join(source, 'runtime'))),
+  );
   await clearEmptyWorkspace(destination);
   if (sourceDatabase) {
-    await copyDatabaseSnapshot(sourceDatabase, databaseFile);
+    await runStorage(copyDatabaseSnapshot(sourceDatabase, databaseFile));
   }
   const allowed = [
     'chats.json',

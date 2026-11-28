@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { Context, Effect, Layer, Schema, Semaphore } from 'effect';
+import { Context, Effect, FileSystem, Layer, Schema, Semaphore } from 'effect';
+import { SecureRandom } from 'effect/crypto';
 import { z } from 'zod';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine, routineRun } from '@wisp/protocol/routines';
@@ -36,13 +36,16 @@ const LegacyMemory = Schema.StructWithRest(
   }),
   [Schema.Record(Schema.String, Schema.Unknown)],
 );
-const decodeLegacyMemory = Schema.decodeUnknownSync(LegacyMemory);
+const decodeLegacyMemory = Schema.decodeUnknownEffect(LegacyMemory);
 // Saved routines are strict and runs are not, so each list decodes on its own.
-const decodeLegacyRoutines = Schema.decodeUnknownSync(
+const decodeLegacyRoutines = Schema.decodeUnknownEffect(
   Schema.Struct({ routines: Schema.Array(Schema.Unknown), runs: Schema.Array(Schema.Unknown) }),
 );
-const decodeSavedRoutines = Schema.decodeUnknownSync(Schema.Array(savedRoutine), rejectUnknownKeys);
-const decodeRuns = Schema.decodeUnknownSync(Schema.Array(routineRun));
+const decodeSavedRoutines = Schema.decodeUnknownEffect(
+  Schema.Array(savedRoutine),
+  rejectUnknownKeys,
+);
+const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(routineRun));
 
 /** The legacy JSON could not be imported; the files and the database were left as they were. */
 export class ProductImportError extends Schema.TaggedError<ProductImportError>()(
@@ -50,61 +53,59 @@ export class ProductImportError extends Schema.TaggedError<ProductImportError>()
   { message: Schema.String },
 ) {}
 
-async function readProductFiles(file: string) {
-  const sources: { file: string; original: Buffer }[] = [];
-  const read = async (file: string) => {
-    try {
-      const original = await readFile(file);
-      sources.push({ file, original });
-      return JSON.parse(original.toString('utf8'));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return undefined;
-      }
-      throw error;
-    }
-  };
+/** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
+const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
+
+const sha256 = (contents: Uint8Array | string) =>
+  createHash('sha256').update(contents).digest('hex');
+
+const readProductFiles = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const sources: { file: string; original: Uint8Array }[] = [];
+  const read = (file: string) =>
+    fs.readFile(file).pipe(
+      Effect.flatMap((original) => {
+        sources.push({ file, original });
+        return Effect.try(() => JSON.parse(utf8.decode(original)));
+      }),
+      Effect.catchReason('PlatformError', 'NotFound', () => Effect.undefined),
+    );
   const root = path.dirname(file);
-  const rawRoutines = await read(path.join(root, 'routines.json'));
-  const legacyRoutines = decodeLegacyRoutines(
+  const rawRoutines = yield* read(path.join(root, 'routines.json'));
+  const legacyRoutines = yield* decodeLegacyRoutines(
     rawRoutines === undefined ? { routines: [], runs: [] } : rawRoutines,
   );
   const routineData = {
-    routines: decodeSavedRoutines(legacyRoutines.routines),
-    runs: decodeRuns(legacyRoutines.runs).map((run, i) => ({ ...rawRoutines?.runs[i], ...run })),
+    routines: yield* decodeSavedRoutines(legacyRoutines.routines),
+    runs: (yield* decodeRuns(legacyRoutines.runs)).map((run, i) => ({
+      ...rawRoutines?.runs[i],
+      ...run,
+    })),
   };
-  const rawPanels = await read(path.join(root, 'panels.json'));
+  const rawPanels = yield* read(path.join(root, 'panels.json'));
   const panelData = rawPanels === undefined ? [] : rawPanels;
-  const validatedPanels = z.array(savedPanel).parse(panelData);
+  const validatedPanels = yield* Effect.try(() => z.array(savedPanel).parse(panelData));
   const importedPanels = validatedPanels.map((panel, i) => ({
     ...panelData[i],
     bindings: panel.bindings,
     references: panel.references,
   }));
-  let names: string[] = [];
-  try {
-    names = await readdir(path.join(root, 'memory'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw error;
-    }
-  }
+  const names = yield* fs
+    .readDirectory(path.join(root, 'memory'))
+    .pipe(Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeed([])));
   const memories: (typeof LegacyMemory.Type)[] = [];
-  for (const name of names.sort().filter((name) => /^[a-f0-9]{64}\.json$/.test(name))) {
-    const parsed = decodeLegacyMemory(await read(path.join(root, 'memory', name)));
-    const expected =
-      createHash('sha256')
-        .update(JSON.stringify([parsed.slot, parsed.owner]))
-        .digest('hex') + '.json';
-    if (expected !== name) {
-      throw Error('Memory source identity does not match its filename');
+  for (const name of [...names].sort().filter((name) => /^[a-f0-9]{64}\.json$/.test(name))) {
+    const parsed = yield* decodeLegacyMemory(yield* read(path.join(root, 'memory', name)));
+    if (sha256(JSON.stringify([parsed.slot, parsed.owner])) + '.json' !== name) {
+      return yield* new ProductImportError({
+        message: 'Memory source identity does not match its filename',
+      });
     }
     memories.push(parsed);
   }
   for (const { file, original } of sources) {
-    const digest = createHash('sha256').update(original).digest('hex');
-    const backup = file.replace(/\.json$/, `.pre-sqlite-${digest}.json`);
-    await writeMigrationBackup(backup, original);
+    const backup = file.replace(/\.json$/, `.pre-sqlite-${sha256(original)}.json`);
+    yield* writeMigrationBackup(backup, original);
   }
   const { routines: _routines, runs: _runs, ...routineExtensions } = rawRoutines ?? {};
   return {
@@ -115,14 +116,17 @@ async function readProductFiles(file: string) {
     markerValue: JSON.stringify({
       sources: sources.map(({ file, original }) => ({
         file: path.relative(root, file),
-        sha256: createHash('sha256').update(original).digest('hex'),
+        sha256: sha256(original),
       })),
       routineExtensions,
     }),
   };
-}
+});
 
 const hasDuplicates = (keys: readonly string[]) => new Set(keys).size !== keys.length;
+
+const failed = (cause: unknown) =>
+  Effect.fail(new ProductImportError({ message: errorMessage(cause) }));
 
 /** Imports all product domains and their completion marker in one SQLite write transaction. */
 const importProductData = Effect.fn('ProductImport.run')(function* (file: string, db: SqlOrm) {
@@ -130,10 +134,9 @@ const importProductData = Effect.fn('ProductImport.run')(function* (file: string
     db.select().from(metadata).where(eq(metadata.key, productImportMarker)).get();
   if (yield* hasMarker()) return;
 
-  const { routineRows, runRows, panelRows, memories, markerValue } = yield* Effect.tryPromise({
-    try: () => readProductFiles(file),
-    catch: (cause) => new ProductImportError({ message: errorMessage(cause) }),
-  });
+  const { routineRows, runRows, panelRows, memories, markerValue } = yield* readProductFiles(
+    file,
+  ).pipe(Effect.catchTag(['PlatformError', 'SchemaError', 'UnknownError'], failed));
   yield* db.$client.withTransaction(
     Effect.gen(function* () {
       if (yield* hasMarker()) return;
@@ -178,20 +181,19 @@ export class ProductImport extends Context.Service<
   { readonly run: Effect.Effect<void, ProductImportError> }
 >()('@wisp/server/migrations/ProductImport') {}
 
-const failed = (cause: unknown) => new ProductImportError({ message: errorMessage(cause) });
-
 export const layer = Layer.effect(
   ProductImport,
   Effect.gen(function* () {
     const { db, file } = yield* SqlDatabase;
+    const fs = yield* FileSystem.FileSystem;
+    const random = yield* SecureRandom.SecureRandom;
     const permit = yield* Semaphore.make(1);
     return ProductImport.of({
       run: permit.withPermit(
         importProductData(file, db).pipe(
-          Effect.catchTags({
-            SqlError: (cause) => Effect.fail(failed(cause)),
-            EffectDrizzleQueryError: (cause) => Effect.fail(failed(cause)),
-          }),
+          Effect.catchTag(['SqlError', 'EffectDrizzleQueryError'], failed),
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(SecureRandom.SecureRandom, random),
         ),
       ),
     });

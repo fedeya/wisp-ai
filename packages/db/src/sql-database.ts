@@ -34,10 +34,9 @@ const isMigrationRace = (error: unknown): boolean => {
 };
 
 export const make = Effect.fnUntraced(function* (file: string, folder = migrationsFolder) {
-  yield* Effect.tryPromise({
-    try: () => preparePrivateDatabase(file),
-    catch: (cause) => new DatabaseError({ operation: 'open', cause }),
-  });
+  yield* preparePrivateDatabase(file).pipe(
+    Effect.mapError((cause) => new DatabaseError({ operation: 'open', cause })),
+  );
   const client = yield* SqliteClient.make({ filename: file }).pipe(
     Effect.provideService(Reactivity.Reactivity, yield* Reactivity.make),
     Effect.mapError((cause) => new DatabaseError({ operation: 'open', cause })),

@@ -1,4 +1,4 @@
-// @effect-migrated allow=effectPromises: @wisp/db's writeMigrationBackup is a Promise until its file helpers move to FileSystem
+// @effect-migrated
 import path from 'node:path';
 import { and, count, eq, sql } from 'drizzle-orm';
 import {
@@ -403,11 +403,10 @@ const make = Effect.fnUntraced(function* (options: ChatRepositoryOptions) {
       : Option.none<string>();
     if (Option.isSome(original) && Option.isSome(sha256)) {
       const backup = path.join(path.dirname(legacyFile), `chats.pre-sqlite-${sha256.value}.json`);
-      const contents = Buffer.from(original.value);
-      yield* Effect.tryPromise({
-        try: () => writeMigrationBackup(backup, contents),
-        catch: (cause) => new ChatHistoryInvalid({ message: errorMessage(cause) }),
-      });
+      yield* writeMigrationBackup(backup, original.value).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(SecureRandom.SecureRandom, random),
+      );
     }
     const rows = yield* Effect.forEach(chats, (chat, index) => encodeChat(chat, index, undefined));
     yield* db.$client.withTransaction(

@@ -17,24 +17,23 @@ const program = Effect.gen(function* () {
   const store = yield* ChatRepository;
   const chats = yield* store.load;
   const destination = path.join(root, `runtime/wisp.before-rich-stream-${Date.now()}.sqlite`);
-  yield* Effect.promise(async () => {
-    const snapshot = new DatabaseSync(file, { readOnly: true });
-    try {
-      if (snapshot.prepare("SELECT id FROM chats WHERE status = 'working' LIMIT 1").get()) {
-        throw Error('Wait for active turns and stop Wisp before migrating.');
-      }
-      await preparePrivateDatabase(destination);
-      await backup(snapshot, destination);
-    } finally {
-      snapshot.close();
-    }
-  });
+  const snapshot = yield* Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(file, { readOnly: true })),
+    (db) => Effect.sync(() => db.close()),
+  );
+  if (snapshot.prepare("SELECT id FROM chats WHERE status = 'working' LIMIT 1").get()) {
+    return yield* Effect.fail(Error('Wait for active turns and stop Wisp before migrating.'));
+  }
+  yield* preparePrivateDatabase(destination);
+  yield* Effect.promise(() => backup(snapshot, destination));
   const result = migrateReplies(chats);
   yield* store.save(chats);
   return { ...result, backup: destination };
 });
 const result = await Effect.runPromise(
   program.pipe(
+    Effect.scoped,
+    Effect.provide(NodeFileSystem.layer),
     Effect.provide(
       chatLayer().pipe(
         Layer.provide(Sql.layer(file)),

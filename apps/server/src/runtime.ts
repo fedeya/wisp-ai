@@ -116,7 +116,9 @@ const sqlLayer = Layer.unwrap(
   }),
 ).pipe(Layer.provide([AppConfig.layer, wowPlatform]));
 // The repositories run the legacy JSON import before they use their tables.
-const productImportLayer = ProductImport.layer.pipe(Layer.provide(sqlLayer));
+const productImportLayer = ProductImport.layer.pipe(
+  Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
+);
 const modelConnectionsLayer = ModelConnections.layer.pipe(
   Layer.provide([
     AppConfig.layer,
