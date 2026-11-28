@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { Chat } from './events.ts';
 export function isEmptyDraft(chat: Chat): boolean {
   return (
