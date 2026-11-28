@@ -144,7 +144,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
 
     const loadModels = Effect.gen(function* () {
       yield* set({ models: [] });
-      const { models } = yield* serverCall((client) => client.auth.models());
+      const { models } = yield* serverCall((client) => client.models.list());
       yield* set({ models: [...models], modelsError: '' });
     });
 
@@ -380,7 +380,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       setIntegration: (id: string, enabled: boolean) =>
         work(
           'Updating integration',
-          serverCall((client) => client.integrations.set({ payload: { id, enabled } })),
+          serverCall((client) => client.mcps.setCapability({ payload: { id, enabled } })),
           'Integration updated.',
           id,
         ),
