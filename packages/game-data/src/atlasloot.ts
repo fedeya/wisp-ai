@@ -243,10 +243,9 @@ export const layer = (options: { pin: AtlasLootPin; cacheDir: string; refresh: b
             message: `AtlasLoot ${pin.name}: sha256 ${hash} does not match the pin ${pin.sha256}`,
           });
         }
-        const files = yield* Effect.try({
-          try: () => unzip(Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)),
-          catch: failure,
-        });
+        const files = yield* unzip(
+          Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength),
+        ).pipe(Effect.mapError(failure));
         return yield* runAtlasLoot(files, areas);
       });
 
