@@ -6,7 +6,7 @@ import type { UINode } from '@wisp/agent/contract/ui-schema';
 import { referenceSchema } from '@wisp/agent/contract/rich-reference';
 import type { ReferenceCatalog, RichReference } from '@wisp/agent/contract/rich-reference';
 import { conversationTitle } from '../conversation-title.ts';
-import type { ReplyPart } from '../chat.ts';
+import type { ReplyPart } from '#/session';
 
 /** The longest text a legacy reply keeps, in UTF-16 code units. */
 const MAX_TEXT = 20_000;

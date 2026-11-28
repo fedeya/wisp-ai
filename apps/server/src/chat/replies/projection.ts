@@ -3,7 +3,7 @@ import { PRESENT_UI_TOOL, replyPresentation } from '@wisp/agent/contract/reply-p
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import type { ReferenceCatalog } from '@wisp/agent/contract/rich-reference';
 import { Deferred, Duration, Effect, Exit, Option, Result, Schema } from 'effect';
-import type { Chat, Message, ReplyPart } from '../chat.ts';
+import type { Chat, Message, ReplyPart } from '#/session';
 import { hideReplyPreview, showReplyPreview } from './content.ts';
 import type { PresentationProgress } from './content.ts';
 
