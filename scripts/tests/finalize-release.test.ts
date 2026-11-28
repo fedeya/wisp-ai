@@ -1,7 +1,7 @@
 import { expect, it } from '@effect/vitest';
 import { ConfigProvider, Effect, Layer, Sink, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { moveNightlyFeed } from '../finalize-release.ts';
+import { isNewerNightly, moveNightlyFeed } from '../finalize-release.ts';
 
 interface Reply {
   readonly exitCode: number;
@@ -60,6 +60,20 @@ it.effect('a Nightly with no feed release creates it and uploads the manifest', 
       'release create nightly',
       'release upload nightly',
     ]);
+  }),
+);
+
+it.effect('comparing Nightlies fails unless both are Nightly versions', () =>
+  Effect.gen(function* () {
+    expect(yield* isNewerNightly('0.1.0-nightly.6.1', '0.1.0-nightly.5.1')).toBe(true);
+    expect(yield* isNewerNightly('0.1.0-nightly.5.1', '0.1.0-nightly.6.1')).toBe(false);
+    for (const [candidate, previous] of [
+      ['0.1.0', '0.1.0-nightly.5.1'],
+      ['0.1.0-nightly.5.1', 'nightly'],
+    ] as const) {
+      const error = yield* Effect.flip(isNewerNightly(candidate, previous));
+      expect(error.message).toBe('Expected nightly versions.');
+    }
   }),
 );
 
