@@ -109,6 +109,8 @@ export default defineConfig({
       // apps/agent and apps/desktop repeat the server boundary.
       files: [
         'apps/agent/src/*',
+        'apps/agent/src/contract/**',
+        'apps/agent/src/execution/**',
         'apps/agent/src/session/**',
         'apps/desktop/src/*',
         'apps/desktop/src/components/**',
@@ -127,9 +129,13 @@ export default defineConfig({
     {
       files: [
         'apps/server/src/auth/**',
+        'apps/server/src/capabilities/**',
+        'apps/server/src/features/**',
+        'apps/server/src/integrations/search/**',
         'apps/server/src/memory/**',
         'apps/server/src/platform/**',
         'apps/server/src/settings/**',
+        'apps/server/src/telemetry/**',
         'packages/game-data/src/**',
         'packages/releases/src/**',
         'packages/wow-bridge/src/**',
