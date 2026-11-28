@@ -43,7 +43,7 @@ const generate = Command.make(
     const write = Effect.fnUntraced(function* (dataset: (typeof selected)[number]) {
       const file = path.join(root, dataset.output.path);
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-      yield* fs.writeFileString(file, render(dataset, yield* dataset.build, pinned.build));
+      yield* fs.writeFileString(file, yield* render(dataset, yield* dataset.build, pinned.build));
       yield* Console.log(`${dataset.name}: wrote ${dataset.output.path} for build ${pinned.build}`);
     });
     yield* Effect.forEach(selected, write, { discard: true }).pipe(Effect.provide(sources));
