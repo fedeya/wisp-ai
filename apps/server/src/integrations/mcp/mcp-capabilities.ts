@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
 import { Effect, Result } from 'effect';
 import type { CapabilitySettings } from '#/capabilities';
