@@ -447,12 +447,17 @@ test('compaction keeps whole recent turns and search ranks tool names first', ()
     recent: history.slice(0, 2),
   });
   const tools = [
-    { name: 'wow__get_settings', description: 'Reads addons', inputSchema: {}, run: async () => 0 },
+    {
+      name: 'wow__get_settings',
+      description: 'Reads addons',
+      inputSchema: {},
+      run: () => Effect.succeed(0),
+    },
     {
       name: 'wow__read_chat',
       description: 'Reads chat settings',
       inputSchema: {},
-      run: async () => 0,
+      run: () => Effect.succeed(0),
     },
   ];
   expect(searchTools(tools, 'settings').map((tool) => tool.name)).toEqual([

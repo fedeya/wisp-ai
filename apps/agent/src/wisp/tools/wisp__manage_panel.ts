@@ -1,5 +1,6 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { Effect } from 'effect';
+import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
 import { enabledTool } from '@wisp/agent/enabled-tool';
 import { agentRPC } from '@wisp/agent/agent-rpc';
 import { panelInput } from '../../contract/panels.ts';
@@ -12,6 +13,8 @@ export default enabledTool(
     inputSchema: effectToolInput(panelInput, { layout: 'zod' }),
     label: { start: () => 'Managing panels', complete: () => 'Managed panels' },
     execute: (input, ctx) =>
-      agentRPC('panels', { agentSession: ctx.session.id, input }, ctx.abortSignal),
+      agentRPC('panels', { agentSession: ctx.session.id, input }).pipe(
+        Effect.mapError(hostToolError),
+      ),
   }),
 );

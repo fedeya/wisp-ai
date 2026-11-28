@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -14,6 +15,6 @@ export default enabledTool(
       layout: 'zod',
     }),
     label: { start: () => 'Finding stored item', complete: () => 'Checked stored items' },
-    execute: (args, ctx) => runGame(ctx, (game) => game.findStoredItem(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.findStoredItem(ctx.session.id, args)),
   }),
 );

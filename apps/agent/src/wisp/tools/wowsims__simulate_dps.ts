@@ -1,6 +1,6 @@
 // @effect-migrated
-import { Predicate } from 'effect';
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { Effect, Predicate } from 'effect';
+import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
 import { agentRPC } from '@wisp/agent/agent-rpc';
@@ -23,6 +23,8 @@ export default enabledTool(
           : 'Requested a WoWSims DPS simulation',
     },
     execute: (args, ctx) =>
-      agentRPC('simulate', { agentSession: ctx.session.id, ...args }, ctx.abortSignal, 85000),
+      agentRPC('simulate', { agentSession: ctx.session.id, ...args }, 85000).pipe(
+        Effect.mapError(hostToolError),
+      ),
   }),
 );

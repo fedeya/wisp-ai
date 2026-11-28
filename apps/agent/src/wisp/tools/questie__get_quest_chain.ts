@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -17,6 +18,6 @@ export default enabledTool(
       start: ({ questId }) => `Reading the chain for quest #${questId}`,
       complete: ({ questId }) => `Looked up the chain for quest #${questId}`,
     },
-    execute: (args, ctx) => runGame(ctx, (game) => game.readQuestieChain(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readQuestieChain(ctx.session.id, args)),
   }),
 );
