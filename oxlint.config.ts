@@ -166,9 +166,6 @@ export default defineConfig({
         'no-empty': 'warn', // 3
         'no-promise-executor-return': 'warn', // 41
         'object-shorthand': 'warn', // 16
-        'prefer-const': 'warn', // 2
-        'preserve-caught-error': 'warn', // 1
-        'promise/no-callback-in-promise': 'warn', // 4
         'quality/no-array-filter-map': 'warn', // 12
         'quality/no-chained-type-assertions': 'warn', // 38
         'quality/no-conditional-empty-object-spread': 'warn', // 49
@@ -199,7 +196,6 @@ export default defineConfig({
         'typescript/no-unsafe-member-access': 'warn', // 227
         'typescript/no-unsafe-return': 'warn', // 63
         'typescript/no-unsafe-type-assertion': 'warn', // 325
-        'typescript/only-throw-error': 'warn', // 1
         'typescript/require-array-sort-compare': 'warn', // 10
         'typescript/switch-exhaustiveness-check': 'warn', // 1
         'typescript/unbound-method': 'warn', // 11
@@ -210,16 +206,13 @@ export default defineConfig({
         'unicorn/no-hex-escape': 'warn', // 17
         'unicorn/no-useless-promise-resolve-reject': 'warn', // 1
         'unicorn/numeric-separators-style': 'warn', // 385
-        'unicorn/prefer-at': 'warn', // 1
         'unicorn/prefer-dom-node-append': 'warn', // 1
-        'unicorn/prefer-import-meta-properties': 'warn', // 4
         'unicorn/prefer-number-properties': 'warn', // 1
         'unicorn/prefer-set-has': 'warn', // 1
         'unicorn/prefer-single-call': 'warn', // 3
         'unicorn/prefer-string-raw': 'warn', // 55
         'unicorn/prefer-string-replace-all': 'warn', // 54
         'unicorn/prefer-structured-clone': 'warn', // 7
-        'unicorn/prefer-top-level-await': 'warn', // 4
         'vitest/expect-expect': [
           'warn',
           { additionalTestBlockFunctions: effectTestBlockFunctions },
