@@ -1,6 +1,8 @@
 import { Option, Schema } from 'effect';
 import { expect, test } from 'vitest';
-import { luaJson, packetSchema } from '../src/wire/protocol.ts';
+import { deflateSync } from 'node:zlib';
+import { COMPRESSED } from '../src/wire/mailbox.ts';
+import { decodeUplink, luaJson, packetSchema } from '../src/wire/protocol.ts';
 const decodePacket = Schema.decodeUnknownSync(packetSchema);
 const tryDecodePacket = Schema.decodeUnknownOption(packetSchema);
 
@@ -48,4 +50,22 @@ test('packet operations validate their required fields before reaching the bridg
 test('payload strings cannot terminate the Lua long string', () => {
   const payload = luaJson(JSON.stringify({ text: ']=] ]] ]==] print("bad")' }));
   expect(payload.startsWith('WispAI_Receive([===[')).toBeTruthy();
+});
+test('uplink messages decode as an acknowledgement or a packet, and anything else is dropped', () => {
+  const uplink = (body: Buffer, flags = 0) => ({ generation: 1, lastSequence: 0, flags, body });
+  const ack = { a: [1, 0, 5], b: true };
+  expect(decodeUplink(uplink(Buffer.from(JSON.stringify(ack))))).toEqual({ kind: 'ack', ack });
+  expect(decodeUplink(uplink(Buffer.from(JSON.stringify(message))))).toMatchObject({
+    kind: 'packet',
+    packet: { type: 'say', text: message.text },
+  });
+  expect(decodeUplink(uplink(deflateSync(JSON.stringify(message)), COMPRESSED))).toMatchObject({
+    kind: 'packet',
+  });
+  // An acknowledgement is only read from an uncompressed message.
+  expect(decodeUplink(uplink(deflateSync(JSON.stringify(ack)), COMPRESSED))).toBeUndefined();
+  for (const text of ['{"type":"say"', 'not json', '', JSON.stringify({ type: 'unknown' })]) {
+    expect(decodeUplink(uplink(Buffer.from(text)))).toBeUndefined();
+  }
+  expect(decodeUplink(uplink(Buffer.from('not zlib'), COMPRESSED))).toBeUndefined();
 });
