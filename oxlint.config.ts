@@ -128,6 +128,7 @@ export default defineConfig({
       files: [
         'apps/server/src/auth/**',
         'apps/server/src/features/**',
+        'apps/server/src/integrations/search/**',
         'apps/server/src/memory/**',
         'apps/server/src/platform/**',
         'apps/server/src/settings/**',
@@ -135,6 +136,8 @@ export default defineConfig({
         'packages/game-data/src/**',
         'packages/releases/src/**',
         'packages/wow-bridge/src/**',
+        // engine/entry.mjs runs inside the packaged engine, without Effect.
+        'scripts/**/*.ts',
       ],
       rules: {
         'no-restricted-imports': ['error', effectRestrictedImports],
