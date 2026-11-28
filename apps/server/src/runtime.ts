@@ -27,8 +27,24 @@ import { createPacketReceiver } from './game/packet-receiver.ts';
 import { createCharacterAdoption } from './chat/character-adoption.ts';
 import * as CharacterKeys from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
-import { createDesktopApp } from './api/desktop-handler.ts';
 import type { Status } from '@wisp/protocol/desktop';
+import {
+  DesktopHost,
+  desktopMiddlewareLayer,
+  desktopServerLayer,
+  desktopTokenLayer,
+} from './http/desktop.ts';
+import { authHandlers } from './auth/api.ts';
+import { AccountOperations } from './auth/accounts.ts';
+import { connectionHandlers } from './models/api.ts';
+import { searchHandlers } from './integrations/search/api.ts';
+import { capabilityHandlers } from './capabilities/api.ts';
+import { mcpHandlers } from './integrations/mcp/api.ts';
+import { panelHandlers } from './panels/api.ts';
+import { routineHandlers } from './routines/api.ts';
+import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
+import { addonHandlers, appUpdateHandlers, GameControl } from './game/api.ts';
+import { featureHandlers } from './features/api.ts';
 import { createAgentHandler } from './agent/agent-server.ts';
 import * as WowBridge from '@wisp/wow-bridge';
 import { createServer } from 'node:http';
@@ -40,21 +56,20 @@ import type { TransportConnection } from './game/transport-connection.ts';
 import * as Chats from './chat/repo.ts';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import * as Turns from './turns/index.ts';
-import { errorMessage } from './errors.ts';
+import { errorMessage, HostOperationError } from './errors.ts';
 import { bridgeLogging } from './logger.ts';
 import * as MemoryRepository from './memory/repo.ts';
 import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
 import * as ProductImport from './migrations/product-json.ts';
 import * as Capabilities from './capabilities/index.ts';
-import { createMcpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
+import { createMcpCapabilities, McpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
 import * as SnapshotPublisher from './game/snapshot-publisher.ts';
 import * as Panels from './panels/repo.ts';
 import * as McpManager from '@wisp/agent/mcp-manager';
 import * as ServerMcp from './integrations/mcp/manager.ts';
 import * as SecretVault from './platform/secret-vault.ts';
-import { startDesktopServer } from './api/desktop-server.ts';
 import { listenOnLoopback } from './loopback-server.ts';
 import * as Routines from './routines/repo.ts';
 import * as ModelConnections from './models/connections.ts';
@@ -273,13 +288,6 @@ export const makeServer = Effect.fn('Server.make')(
       },
     };
     const features = yield* Features.Features;
-    // Rejects as `saveSettings` does when the override cannot be saved.
-    const setFeature = (id: string, enabled: boolean | null) =>
-      runPromise(
-        features
-          .set(id, enabled)
-          .pipe(Effect.catchTag('PlatformError', (error) => Effect.fail(error.cause ?? error))),
-      );
     const capabilitySettings = yield* Capabilities.CapabilitySettings;
     const integrationState = yield* Capabilities.IntegrationState;
     // For the synchronous readers of the capabilities: the agent server, the
@@ -462,19 +470,22 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
     );
     const engine = Agent.make(agentLayer);
-    async function readSimulationCharacter(chat = 'desktop-simulation'): Promise<unknown> {
+    const readCharacter = Effect.fn('Server.readSimulationCharacter')(function* (chat: string) {
       const { activeTransport } = session();
       if (!activeTransport || !capabilityReads.enabled('tool:query_character')) {
-        throw Error('Connect WoW and enable Character readings first.');
+        return yield* hostFailure(Error('Connect WoW and enable Character readings first.'));
       }
-      return runPromise(
-        transport.request({
+      return yield* transport
+        .request({
           chat,
           session: activeTransport,
           operation: { kind: 'read', sections: ['character', 'talents', 'spells', 'gear'] },
-        }),
-      );
-    }
+        })
+        .pipe(Effect.mapError(hostFailure));
+    });
+    // For the agent server: rejects with what the read failed with, as before.
+    const readSimulationCharacter = (chat = 'desktop-simulation'): Promise<unknown> =>
+      runPromise(readCharacter(chat).pipe(Effect.mapError((error) => error.cause)));
     // A saved override changed a flag: the agent reads it on its next turn, the
     // addon on its next snapshot and the desktop on its next status poll. The
     // capabilities read the flags from `Features`, so they only need publishing.
@@ -650,52 +661,71 @@ export const makeServer = Effect.fn('Server.make')(
     });
     // The stop the desktop asked for, once its response has had time to leave.
     const stopRequest = yield* FiberHandle.make();
-    const desktopApp = yield* createDesktopApp({
-      auth,
-      connections: modelConnections,
-      webSearch,
-      capabilitySettings,
-      mcpManager,
-      panelRepository,
-      routineRepository,
-      accountOperation: accounts.run,
-      readSimulationCharacter,
-      setCapability: mcpCapabilities.setCapability,
-      refreshMcpCatalog: mcpCapabilities.refreshCatalog,
-      snapshot: publisher,
-      setWowTransport: (input) =>
-        transport.serialize(
-          Effect.gen(function* () {
-            if (isStopping()) return yield* Effect.fail(Error('Wisp is stopping.'));
-            if (input.action === 'pause') {
-              if ((yield* sessionState.get).chats.some((chat) => chat.status === 'working')) {
-                return yield* Effect.fail(
-                  Error('Wait for the active turn before installing the addon.'),
-                );
-              }
-              yield* transport.disconnect;
-            } else {
-              yield* transport.connect(
-                input.wow ?? (yield* settings.get).wow,
-                input.wow !== undefined,
-              );
-            }
-          }),
-        ),
-      setFeature,
-      setAppUpdate: (version) => {
-        appUpdateVersion = version;
-      },
-      status: desktopStatus,
-      updateModel: async (model) => {
-        if (isStopping()) {
-          throw Error('Wisp is stopping.');
-        }
-        await saveSettings({ model });
-      },
-      requestStop: () =>
-        runSync(
-          stopping.open.pipe(
+    // Adapters for the Desktop API's ports, built here from what is not a
+    // service yet. Remove each one when what it adapts migrates.
+    const desktopPorts = Layer.mergeAll(
+      Layer.succeed(
+        AccountOperations,
+        AccountOperations.of({
+          run: <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+            Effect.contextWith((context: Context.Context<R>) =>
+              Effect.tryPromise({
+                try: () => accounts.run(() => Effect.runPromiseExitWith(context)(operation)),
+                catch: hostFailure,
+              }),
+            ).pipe(Effect.flatten),
+          saveModel: (model) =>
+            Effect.gen(function* () {
+              if (isStopping()) return yield* Effect.fail(Error('Wisp is stopping.'));
+              yield* settings.update({ model });
+            }).pipe(
+              // Fails with what Node's file system failed with, as `saveSettings` does.
+              Effect.catchTag('PlatformError', (error) => Effect.fail(error.cause ?? error)),
+              Effect.mapError(hostFailure),
+            ),
+        }),
+      ),
+      Layer.succeed(
+        GameControl,
+        GameControl.of({
+          setAppUpdate: (version) =>
+            Effect.sync(() => {
+              appUpdateVersion = version;
+            }),
+          setWowTransport: (input) =>
+            transport
+              .serialize(
+                Effect.gen(function* () {
+                  if (isStopping()) return yield* Effect.fail(Error('Wisp is stopping.'));
+                  if (input.action === 'pause') {
+                    if ((yield* sessionState.get).chats.some((chat) => chat.status === 'working')) {
+                      return yield* Effect.fail(
+                        Error('Wait for the active turn before installing the addon.'),
+                      );
+                    }
+                    yield* transport.disconnect;
+                  } else {
+                    yield* transport.connect(
+                      input.wow ?? (yield* settings.get).wow,
+                      input.wow !== undefined,
+                    );
+                  }
+                }),
+              )
+              .pipe(Effect.mapError(hostFailure)),
+        }),
+      ),
+      Layer.succeed(
+        SimulationCharacter,
+        SimulationCharacter.of({
+          read: readCharacter('desktop-simulation'),
+        }),
+      ),
+      Layer.succeed(
+        DesktopHost,
+        DesktopHost.of({
+          status: desktopStatus.pipe(Effect.mapError(hostFailure)),
+          requestStop: stopping.open.pipe(
             // Let the desktop response reach the caller before we close its listener.
             Effect.andThen(
               FiberHandle.run(
@@ -706,12 +736,33 @@ export const makeServer = Effect.fn('Server.make')(
             ),
             Effect.asVoid,
           ),
-        ),
-    });
-    const desktopServer = yield* startup(() =>
-      startDesktopServer(runtime, desktopApp, options.desktopPort),
+        }),
+      ),
+      Layer.succeed(McpCapabilities, mcpCapabilities),
+      Layer.succeed(SnapshotPublisher.SnapshotPublisher, publisher),
     );
-    yield* releaseRuntimeResource(() => closeServer(desktopServer));
+    // End of adapters.
+    // Stops with the scope, before the work it serves.
+    yield* Layer.build(
+      desktopServerLayer({ runtime, port: options.desktopPort ?? 43190 }).pipe(
+        Layer.provide([
+          authHandlers,
+          connectionHandlers,
+          searchHandlers,
+          capabilityHandlers,
+          mcpHandlers,
+          panelHandlers,
+          routineHandlers,
+          simulatorHandlers,
+          appUpdateHandlers,
+          addonHandlers,
+          featureHandlers,
+        ]),
+        Layer.provide(desktopMiddlewareLayer),
+        Layer.provide(desktopTokenLayer),
+        Layer.provide([desktopPorts, NodeCrypto.layerSecureRandom]),
+      ),
+    );
     const transportStartup = yield* (
       appConfig.deferWowTransport
         ? Effect.void
@@ -759,6 +810,9 @@ export const makeServer = Effect.fn('Server.make')(
   Effect.uninterruptible,
   Effect.catchDefect((error) => Effect.fail(error)),
 );
+
+/** For the Desktop API's ports: work that failed outside Effect, as it failed. */
+const hostFailure = (cause: unknown) => new HostOperationError({ cause });
 
 function startup<A>(operation: () => Promise<A>) {
   return Effect.tryPromise({ try: operation, catch: (error) => error });

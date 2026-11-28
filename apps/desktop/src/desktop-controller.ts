@@ -19,8 +19,11 @@ import {
 import { constVoid } from 'effect/Function';
 import { createStore } from 'zustand/vanilla';
 import { native, type DesktopInfo, type Mcp, type Model, type Panel, type Status } from './api';
+import { mcpSetup } from '@wisp/protocol/mcp-setup';
+import { layer as bridgeLayer, Bridge } from './api/bridge';
 import {
-  bridgeCall,
+  bridgeCallWith,
+  entered,
   failureMessage,
   nativeCall,
   promised,
@@ -130,6 +133,7 @@ const startupGraceMillis = 15_000;
 const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
   const set = (patch: Partial<DesktopState>) => Effect.sync(() => update(patch));
   return Effect.gen(function* () {
+    const bridgeCall = bridgeCallWith(yield* Bridge);
     const loadedAccount = yield* Ref.make('');
     const startupDeadline = yield* Ref.make(0);
     const appUpdate = yield* Ref.make<string | null>(null);
@@ -140,7 +144,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
 
     const loadModels = Effect.gen(function* () {
       yield* set({ models: [] });
-      const { models } = yield* bridgeCall((client) => client.auth.models.$get());
+      const { models } = yield* bridgeCall((client) => client.auth.models());
       yield* set({ models: [...models], modelsError: '' });
     });
 
@@ -155,7 +159,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       if (!native || reported === undefined || reported === version) return;
       yield* FiberHandle.run(
         appUpdateSyncs,
-        bridgeCall((client) => client['app-update'].$post({ json: { version } })).pipe(
+        bridgeCall((client) => client.appUpdate.report({ payload: { version } })).pipe(
           Effect.ignore,
         ),
         { onlyIfMissing: true },
@@ -163,7 +167,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     });
 
     const readStatus = Effect.gen(function* () {
-      const status = yield* bridgeCall((client) => client.status.$get());
+      const status = yield* bridgeCall((client) => client.status.read());
       yield* set({ status, connectionError: '', starting: false });
       yield* syncAppUpdate(status.appUpdate);
       const catalogRevision = JSON.stringify([
@@ -330,8 +334,8 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
         work(
           'Opening sign-in',
           bridgeCall((client) =>
-            client.auth.start.$post({
-              json: { profileId: profileId || undefined, newAccount: add },
+            client.auth.start({
+              payload: { profileId: profileId || undefined, newAccount: add },
             }),
           ).pipe(
             Effect.flatMap(({ authorizationUrl }) =>
@@ -376,14 +380,14 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       setIntegration: (id: string, enabled: boolean) =>
         work(
           'Updating integration',
-          bridgeCall((client) => client.integrations.set.$post({ json: { id, enabled } })),
+          bridgeCall((client) => client.integrations.set({ payload: { id, enabled } })),
           'Integration updated.',
           id,
         ),
       setFeature: (id: string, enabled: boolean | null) =>
         work(
           'Updating experimental feature',
-          bridgeCall((client) => client.features.set.$post({ json: { id, enabled } })),
+          bridgeCall((client) => client.features.set({ payload: { id, enabled } })),
           'Experimental feature updated.',
           'feature:' + id,
         ),
@@ -391,8 +395,8 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
         work(
           'Updating panel',
           bridgeCall((client) =>
-            client.panels.action.$post({
-              json: { action, id: panel.id, characterKey: panel.characterKey },
+            client.panels.action({
+              payload: { action, id: panel.id, characterKey: panel.characterKey },
             }),
           ),
           'Panel updated.',
@@ -401,14 +405,18 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       removeMcp: (server: Mcp) =>
         work(
           'Removing connection',
-          bridgeCall((client) => client.mcps.remove.$post({ json: { name: server.name } })),
+          bridgeCall((client) => client.mcps.remove({ payload: { name: server.name } })),
           'Connection removed.',
           'mcp:' + server.name,
         ),
       testMcp: (server: Mcp) =>
         work(
           'Testing ' + server.name,
-          bridgeCall((client) => client.mcps.test.$post({ json: { server } })).pipe(
+          bridgeCall((client) =>
+            Effect.flatMap(entered(mcpSetup, { server }), (payload) =>
+              client.mcps.test({ payload }),
+            ),
+          ).pipe(
             Effect.flatMap((result) =>
               set({ feedback: `Connected. ${result.count} tools available.` }),
             ),
@@ -442,7 +450,9 @@ function createDesktopSession() {
   // The store's one runtime: every Effect of this session runs here, and
   // disposing it interrupts them, which stops the status poll and removes the
   // host listeners.
-  const runtime = ManagedRuntime.make(Layer.effect(Session, makeSession(update)));
+  const runtime = ManagedRuntime.make(
+    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(bridgeLayer)),
+  );
   const operations = runtime.runSync(Effect.service(Session));
 
   /**

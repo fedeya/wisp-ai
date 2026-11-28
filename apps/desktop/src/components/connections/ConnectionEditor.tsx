@@ -1,7 +1,9 @@
 import { useForm, useSelector } from '@tanstack/react-form';
-import { Option, Schema } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import {
+  connectionDiscovery,
   connectionModel,
+  connectionSetup,
   contextWindow,
   maxConnectionModels,
   providerDefinitions,
@@ -11,7 +13,8 @@ import {
   type ProviderId,
 } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState } from 'react';
-import { bridge, call } from '../../api';
+import { bridge } from '../../api';
+import { entered } from '../../api/calls';
 import { ActionProgress } from '../ui/ActionProgress';
 import { Button, Input, NumberInput } from '../ui/Controls';
 import Icon from '../ui/Icon';
@@ -108,10 +111,11 @@ export default function ConnectionEditor({
     const saved = await work(
       'Saving AI connection',
       async () => {
-        const saved = await call(
-          bridge.connections.save.$post({
-            json: { ...connectionDetails(provider, connection?.id, form.state.values), models },
-          }),
+        const input = { ...connectionDetails(provider, connection?.id, form.state.values), models };
+        const saved = await bridge((client) =>
+          Effect.flatMap(entered(connectionSetup, input), (payload) =>
+            client.connections.save({ payload }),
+          ),
         );
         if (onConnected) onConnected(saved.id);
         else close();
@@ -151,10 +155,11 @@ export default function ConnectionEditor({
     const loaded = await work(
       'Loading provider models',
       async () => {
-        const result = await call(
-          bridge.connections.discover.$post({
-            json: connectionDetails(provider, connection?.id, form.state.values),
-          }),
+        const input = connectionDetails(provider, connection?.id, form.state.values);
+        const result = await bridge((client) =>
+          Effect.flatMap(entered(connectionDiscovery, input), (payload) =>
+            client.connections.discover({ payload }),
+          ),
         );
         found = [...result.models];
         setDiscovered([...result.models]);
@@ -198,15 +203,17 @@ export default function ConnectionEditor({
   async function testModel(model: ConnectionModel) {
     const verified = await work(
       'Testing AI model',
-      () =>
-        call(
-          bridge.connections.test.$post({
-            json: {
-              ...connectionDetails(provider, connection?.id, form.state.values),
-              models: [model],
-            },
-          }),
-        ),
+      () => {
+        const input = {
+          ...connectionDetails(provider, connection?.id, form.state.values),
+          models: [model],
+        };
+        return bridge((client) =>
+          Effect.flatMap(entered(connectionSetup, input), (payload) =>
+            client.connections.test({ payload }),
+          ),
+        );
+      },
       `Tool calling verified for ${model.name || model.id}.`,
       'connection-editor',
     );

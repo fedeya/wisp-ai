@@ -16,9 +16,9 @@ import {
   connectionSetup,
   providerDefinitions,
 } from '@wisp/protocol/providers';
-import { desktopRoutes } from '@wisp/protocol/desktop-routes';
+import { discoveredModels } from '@wisp/protocol/desktop-api';
 
-const decodeDiscovered = Schema.decodeUnknownSync(desktopRoutes['/connections/discover'].output);
+const decodeDiscovered = Schema.decodeUnknownSync(discoveredModels);
 
 type Manager = ModelConnections.ModelConnections['Service'];
 

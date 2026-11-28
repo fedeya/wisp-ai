@@ -9,7 +9,7 @@
     "newPromise": 3,
     "asyncFunctions": 64,
     "effectRuns": 27,
-    "effectPromises": 11,
+    "effectPromises": 12,
     "throwStatements": 49,
     "tryBlocks": 18,
     "jsonParse": 7
@@ -38,8 +38,8 @@
     "processEnv": 0,
     "newPromise": 0,
     "asyncFunctions": 19,
-    "effectRuns": 3,
-    "effectPromises": 1,
+    "effectRuns": 4,
+    "effectPromises": 2,
     "throwStatements": 3,
     "tryBlocks": 9,
     "jsonParse": 2
