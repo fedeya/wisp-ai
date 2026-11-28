@@ -9,16 +9,16 @@ import {
 } from '@wisp/protocol/desktop-routes';
 import type { Status } from '@wisp/protocol/desktop';
 import type * as McpManager from '@wisp/agent/mcp-manager';
-import type { ModelConnections } from '../models/model-connections.ts';
-import type { WebSearch } from '../integrations/search/web-search.ts';
+import type { ModelConnections } from '../models/connections.ts';
+import type { WebSearch } from '#/integrations/search';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
-import type { CapabilitySettings } from '../integrations/capabilities.ts';
+import type { CapabilitySettings } from '#/capabilities';
 import type { PanelStore } from '../panels/panel-store.ts';
 import type { RoutineStore } from '../routines/routine-store.ts';
-import type { Chat } from '../chat/events.ts';
 import { openChat, isWorking } from '../chat/chat-lifecycle.ts';
 import { errorMessage } from '../errors.ts';
-import type { PanelCommand } from '../session-state.ts';
+import { SessionState } from '#/session';
+import type { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 // Called by the Rust host around addon installs; not part of the webview contract.
 export const wowTransportInput = Schema.Union([
   Schema.Struct({ action: Schema.Literal('pause') }),
@@ -29,27 +29,24 @@ export const wowTransportInput = Schema.Union([
 ]);
 interface DesktopDependencies {
   auth: PromiseChatGPTAuth;
-  connections: ModelConnections;
-  webSearch: WebSearch;
-  capabilitySettings: CapabilitySettings;
+  connections: ModelConnections['Service'];
+  webSearch: WebSearch['Service'];
+  capabilitySettings: Pick<CapabilitySettings['Service'], 'set' | 'publish'>;
   mcpManager: McpManager.Interface;
   panelStore: PanelStore;
   routineStore: RoutineStore;
   accountOperation: <T>(operation: () => Promise<T>) => Promise<T>;
   updateModel: (model: string) => Promise<void>;
-  getStatus: () => Status;
-  getChats: () => Chat[];
-  currentCharacterKey: () => string | undefined;
-  sendPanelCommand: (command: PanelCommand) => void;
-  openRoutine: (id: string) => void;
+  getStatus: Effect.Effect<Status>;
   readSimulationCharacter: () => Promise<unknown>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
   setWowTransport: (input: typeof wowTransportInput.Type) => Effect.Effect<void, unknown>;
   setAppUpdate: (version: string | null) => void;
   setFeature: (id: string, enabled: boolean | null) => Promise<void>;
-  refreshMcpCatalog: () => Effect.Effect<void>;
+  refreshMcpCatalog: Effect.Effect<void>;
   requestStop: () => void;
-  changed: () => void;
+  /** Told when the desktop changes routines, panels, capabilities or the app update. */
+  snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
 }
 // Decodes the JSON body. A failure throws, so onError answers 400 with its
 // message like any other failure.
@@ -60,6 +57,7 @@ const json = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
 const ok = { ok: true } as const;
 export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDependencies) {
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const session = yield* SessionState;
   const {
     auth,
     connections,
@@ -69,8 +67,8 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     panelStore,
     routineStore,
     accountOperation,
+    snapshot,
   } = deps;
-  const chatFor = (id: string) => deps.getChats().find((chat) => chat.id === id);
   return new Hono()
     .onError((error, c) => c.json({ error: errorMessage(error) }, 400))
     .notFound((c) => c.json({ error: 'Unknown desktop request' }, 404))
@@ -78,9 +76,11 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       await next();
       c.header('cache-control', 'no-store');
     })
-    .get('/status', (c) => c.json(deps.getStatus()))
+    .get('/status', async (c) => c.json(await runPromise(deps.getStatus)))
     .get('/auth/models', async (c) =>
-      c.json(await accountOperation(async () => ({ models: await connections.models() }))),
+      c.json(
+        await accountOperation(async () => ({ models: await runPromise(connections.models) })),
+      ),
     )
     .post('/auth/start', json(routes['/auth/start'].input), async (c) => {
       const { profileId, newAccount } = c.req.valid('json');
@@ -97,7 +97,7 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     .post('/auth/model', json(routes['/auth/model'].input), async (c) => {
       const { model } = c.req.valid('json');
       await accountOperation(async () => {
-        if (!(await connections.models()).some((m) => m.slug === model)) {
+        if (!(await runPromise(connections.models)).some((m) => m.slug === model)) {
           throw Error('Choose an available model.');
         }
         await deps.updateModel(model);
@@ -105,33 +105,32 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       return c.json({ ok: true as const, model });
     })
     .post('/connections/save', json(routes['/connections/save'].input), async (c) =>
-      c.json(await accountOperation(() => connections.save(c.req.valid('json')))),
+      c.json(await accountOperation(() => runPromise(connections.save(c.req.valid('json'))))),
     )
     .post('/connections/test', json(routes['/connections/test'].input), async (c) => {
-      await accountOperation(() => connections.test(c.req.valid('json')));
+      await accountOperation(() => runPromise(connections.test(c.req.valid('json'))));
       return c.json(ok);
     })
     .post('/connections/discover', json(routes['/connections/discover'].input), async (c) =>
-      c.json(await accountOperation(() => connections.discover(c.req.valid('json')))),
+      c.json(await accountOperation(() => runPromise(connections.discover(c.req.valid('json'))))),
     )
     .post('/connections/remove', json(routes['/connections/remove'].input), async (c) => {
-      await accountOperation(() => connections.remove(c.req.valid('json').id));
+      await accountOperation(() => runPromise(connections.remove(c.req.valid('json').id)));
       return c.json(ok);
     })
     .post('/search/save', json(routes['/search/save'].input), async (c) =>
-      c.json(await accountOperation(() => webSearch.save(c.req.valid('json')))),
+      c.json(await accountOperation(() => runPromise(webSearch.save(c.req.valid('json'))))),
     )
     .post('/search/test', json(routes['/search/test'].input), async (c) => {
-      await accountOperation(() => webSearch.test(c.req.valid('json')));
+      await accountOperation(() => runPromise(webSearch.test(c.req.valid('json'))));
       return c.json(ok);
     })
     .post('/search/remove-exa', json(routes['/search/remove-exa'].input), async (c) =>
-      c.json(await accountOperation(() => webSearch.removeExa())),
+      c.json(await accountOperation(() => runPromise(webSearch.removeExa))),
     )
     .post('/integrations/set', json(routes['/integrations/set'].input), async (c) => {
       const { id, enabled } = c.req.valid('json');
-      await runPromise(deps.setCapability(id, enabled));
-      deps.changed();
+      await runPromise(deps.setCapability(id, enabled).pipe(Effect.andThen(snapshot.invalidate)));
       return c.json(ok);
     })
     .post('/mcps/test', json(routes['/mcps/test'].input), async (c) =>
@@ -142,12 +141,9 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       const result = await runPromise(
         Effect.gen(function* () {
           const tested = yield* mcpManager.save(setup);
-          yield* deps.refreshMcpCatalog();
-          yield* Effect.tryPromise({
-            try: () => capabilitySettings.set('mcp:' + setup.server.name, setup.server.enabled),
-            catch: (error) => error,
-          });
-          deps.changed();
+          yield* deps.refreshMcpCatalog;
+          yield* capabilitySettings.set('mcp:' + setup.server.name, setup.server.enabled);
+          yield* snapshot.invalidate;
           return tested;
         }),
       );
@@ -158,12 +154,9 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       await runPromise(
         Effect.gen(function* () {
           yield* mcpManager.remove(name);
-          yield* deps.refreshMcpCatalog();
-          yield* Effect.tryPromise({
-            try: () => capabilitySettings.publish(),
-            catch: (error) => error,
-          });
-          deps.changed();
+          yield* deps.refreshMcpCatalog;
+          yield* capabilitySettings.publish;
+          yield* snapshot.invalidate;
         }),
       );
       return c.json(ok);
@@ -175,25 +168,27 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       }
       if (action === 'remove') {
         await panelStore.mutate(characterKey, { operation: 'remove', id });
+        await runPromise(snapshot.invalidate);
       } else {
-        if (characterKey !== deps.currentCharacterKey()) {
+        if (characterKey !== (await runPromise(session.get)).currentCharacterKey) {
           throw Error('Log into this character first');
         }
-        deps.sendPanelCommand({ seq: Date.now(), id, characterKey, action });
+        const panelCommand = { seq: Date.now(), id, characterKey, action };
+        await runPromise(session.update((state) => ({ ...state, panelCommand })));
       }
-      deps.changed();
       return c.json(ok);
     })
     .post('/routines/action', json(routes['/routines/action'].input), async (c) => {
       const { characterKey, operation, id } = c.req.valid('json');
       await routineStore.mutate(characterKey, { operation, id });
-      deps.changed();
+      await runPromise(snapshot.invalidate);
       return c.json(ok);
     })
     .post('/routines/open', json(routes['/routines/open'].input), async (c) => {
-      const key = deps.currentCharacterKey();
+      const state = await runPromise(session.get);
+      const key = state.currentCharacterKey;
       const run = key ? routineStore.getRun(c.req.valid('json').id, key) : undefined;
-      const chat = run && chatFor(run.id);
+      const chat = run && state.chats.find((chat) => chat.id === run.id);
       if (!run || !chat) {
         throw Error('Log into the character first; the conversation must still exist');
       }
@@ -201,14 +196,17 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
         throw Error('Wait for the routine to finish');
       }
       openChat(chat);
-      deps.openRoutine(run.id);
-      deps.changed();
+      const routineCommand = { seq: Date.now(), id: run.id };
+      // Also tells the subscribers that the chat was opened in place.
+      await runPromise(
+        session.update((current) => ({ ...current, activeChat: run.id, routineCommand })),
+      );
       return c.json(ok);
     })
     .post('/simulator/character', async (c) => c.json(await deps.readSimulationCharacter()))
-    .post('/app-update', json(routes['/app-update'].input), (c) => {
+    .post('/app-update', json(routes['/app-update'].input), async (c) => {
       deps.setAppUpdate(c.req.valid('json').version);
-      deps.changed();
+      await runPromise(snapshot.invalidate);
       return c.json(ok);
     })
     .post('/features/set', json(routes['/features/set'].input), async (c) => {
@@ -220,8 +218,8 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       await runPromise(deps.setWowTransport(c.req.valid('json')));
       return c.json(ok);
     })
-    .post('/stop', (c) => {
-      if (deps.getChats().some(isWorking)) {
+    .post('/stop', async (c) => {
+      if ((await runPromise(session.get)).chats.some(isWorking)) {
         throw Error('Wait for the active turn before stopping Wisp');
       }
       deps.requestStop();
