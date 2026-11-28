@@ -49,7 +49,7 @@ export {
   type AtlasLootData,
   type AtlasLootPin,
 } from './atlasloot.ts';
-export { unzip } from './zip.ts';
+export { unzip, ZipArchiveError } from './zip.ts';
 
 // The Forever build every dataset is generated from; product is wago.tools'
 // name for it ("wowf"); atlasloot pins the loot tables' release.
