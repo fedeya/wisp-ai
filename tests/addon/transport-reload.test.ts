@@ -1,6 +1,5 @@
 import { test, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { Result } from 'effect';
 import {
   COMPACT_ACK_KIND,
   COMPACT_DOWNLINK_KIND,
@@ -8,9 +7,7 @@ import {
   decodeFrame,
   encodeFrame,
 } from '@wisp/wow-bridge/mailbox';
-
-const require = createRequire(import.meta.url);
-const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+import { createLuaRuntime, publishFrame } from './lua-runtime.ts';
 
 // Both session rejection and bulk-read outcome reporting come from production
 // Core; the checked control, native bit mapping and startup gates use Transport.
@@ -36,22 +33,15 @@ test('switching away or starting another chat discards unused conversations', ()
 });
 
 function reloadHarness() {
-  const L = lauxlib.luaL_newstate();
-  lualib.luaL_openlibs(L);
-  const run = (source: string) => {
-    if (lauxlib.luaL_dostring(L, to_luastring(source)) !== lua.LUA_OK) {
-      throw Error(to_jsstring(lua.lua_tolstring(L, -1)));
-    }
-  };
-  run(readFileSync('addon/tests/fixtures/transport.lua', 'utf8'));
+  const runtime = createLuaRuntime();
+  const { run } = runtime;
+  runtime.runFile('addon/tests/fixtures/transport.lua');
   run(`
 SlashCmdList={};DEFAULT_CHAT_FRAME={AddMessage=function(text)logs[#logs+1]=text end}
 function CreateFrame()return{RegisterEvent=function()end,SetScript=function()end}end
 `);
   for (const file of ['Core.lua', 'Chat/State.lua', 'Chat/Snapshot.lua']) {
-    run(
-      `assert(load(${JSON.stringify(readFileSync('addon/WispAI/' + file, 'utf8'))}))('WispAI',ns)`,
-    );
+    runtime.loadAddonFile(file);
   }
   run(`
 ns.session='fresh-addon-session';ns.db={drafts={}}
@@ -93,34 +83,24 @@ end
     'Transport/Downlink.lua',
     'Transport/Transport.lua',
   ]) {
-    run(
-      `assert(load(${JSON.stringify(readFileSync('addon/WispAI/' + name, 'utf8'))}))('WispAI',ns)`,
-    );
+    runtime.loadAddonFile(name);
   }
   run('assert(ns.Transport.StartTransport());assert(resets==0 and saves==0)');
   return {
     run,
     control: (revision: number, sequence = revision, generation = 91) => {
-      const frame = encodeFrame({
-        kind: COMPACT_DOWNLINK_KIND,
-        flags: 3,
-        generation,
-        sequence,
-        payload: Buffer.from(JSON.stringify({ r: revision })),
-      });
-      run(
-        DOWNLINK_HELPERS.map(
-          (name, index) =>
-            `disk['${name}']=${Boolean(frame.readUInt8(index >> 3) & (1 << (index % 8)))}`,
-        ).join(';'),
+      const frame = Result.getOrThrow(
+        encodeFrame({
+          kind: COMPACT_DOWNLINK_KIND,
+          flags: 3,
+          generation,
+          sequence,
+          payload: Buffer.from(JSON.stringify({ r: revision })),
+        }),
       );
+      publishFrame(runtime, frame, DOWNLINK_HELPERS);
     },
-    ack: () => {
-      lua.lua_getglobal(L, to_luastring('saved'));
-      const bytes = Buffer.from(lua.lua_tolstring(L, -1));
-      lua.lua_pop(L, 1);
-      return decodeFrame(bytes.subarray(0, 16));
-    },
+    ack: () => decodeFrame(runtime.getGlobalBytes('saved').subarray(0, 16)),
   };
 }
 

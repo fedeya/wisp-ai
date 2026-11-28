@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process';
  */
 
 /** A path relative to this module's folder. */
-const fromHere = Effect.fnUntraced(function* (relative: string) {
+export const fromHere = Effect.fnUntraced(function* (relative: string) {
   const path = yield* Path.Path;
   return yield* path.fromFileUrl(new URL(relative, import.meta.url));
 });
@@ -18,7 +18,7 @@ const fromHere = Effect.fnUntraced(function* (relative: string) {
 export const repositoryRoot = fromHere('..');
 const baselineFile = fromHere('./effect-migration-baseline.json');
 /** Each workspace and the folder that holds its shipped code. */
-const workspaces = [
+export const workspaces = [
   { workspace: 'apps/server', folder: 'apps/server/src', recursive: true },
   { workspace: 'apps/agent', folder: 'apps/agent/src', recursive: true },
   { workspace: 'apps/desktop', folder: 'apps/desktop/src', recursive: true },
@@ -199,11 +199,20 @@ export type Scoreboard = typeof ScoreboardSchema.Type;
 /** The baseline file's text: the scoreboard as JSON indented by two spaces. */
 const BaselineJson = Schema.fromJsonString(ScoreboardSchema, { space: 2 });
 
-export const readBaseline = Effect.gen(function* () {
+/** Reads a scoreboard file, such as a baseline. */
+export const readScoreboard = Effect.fnUntraced(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
-  const text = yield* fs.readFileString(yield* baselineFile);
-  return yield* Schema.decodeEffect(BaselineJson)(text);
+  return yield* Schema.decodeEffect(BaselineJson)(yield* fs.readFileString(file));
 });
+
+/** Writes a scoreboard file, such as a baseline. */
+export const writeScoreboard = Effect.fnUntraced(function* (file: string, board: Scoreboard) {
+  const fs = yield* FileSystem.FileSystem;
+  const text = yield* Schema.encodeEffect(BaselineJson)(board);
+  yield* fs.writeFileString(file, `${text}\n`);
+});
+
+export const readBaseline = Effect.flatMap(baselineFile, readScoreboard);
 
 /**
  * Type-aware oxlint rules that report an unchecked type: a cast, `any`, a
@@ -230,6 +239,8 @@ const LintReport = Schema.Struct({
     Schema.Struct({
       // Like `typescript(no-explicit-any)`; absent on a parse error.
       code: Schema.optionalKey(Schema.String),
+      // `warning` or `error`: the level the config gives the rule.
+      severity: Schema.String,
       message: Schema.String,
       filename: Schema.String,
       labels: Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) })),
@@ -238,21 +249,34 @@ const LintReport = Schema.Struct({
 });
 const decodeLintReport = Schema.decodeEffect(Schema.fromJsonString(LintReport));
 
-export type LintFinding = {
+export type LintDiagnostic = {
   /** Relative to the repository root, with `/` separators. */
   readonly file: string;
-  readonly rule: LintRuleName;
+  /** As the config names it, like `typescript/no-explicit-any` or `no-console`. */
+  readonly rule: string;
+  readonly severity: string;
   readonly line: number;
   readonly message: string;
 };
 
+export type LintFinding = Omit<LintDiagnostic, 'rule' | 'severity'> & {
+  readonly rule: LintRuleName;
+};
+
 /**
- * Runs oxlint with the repository's config on files relative to the
- * repository root and returns what the rules in `lintRuleNames` report. The
- * config turns on type-aware linting, as in `pnpm lint`.
+ * oxlint reports a rule as `plugin(rule)` and a core rule as `eslint(rule)`;
+ * the config names them `plugin/rule` and `rule`.
  */
-export const lintFindings = Effect.fnUntraced(function* (files: readonly string[]) {
-  if (files.length === 0) {
+const configRuleName = (code: string) =>
+  code.replace(/^eslint\((.+)\)$/, '$1').replace(/^([^()]+)\((.+)\)$/, '$1/$2');
+
+/**
+ * Runs oxlint with the repository's config on paths relative to the
+ * repository root and returns everything it reports. The config turns on
+ * type-aware linting, as in `pnpm lint`.
+ */
+export const lintDiagnostics = Effect.fnUntraced(function* (paths: readonly string[]) {
+  if (paths.length === 0) {
     return [];
   }
   const path = yield* Path.Path;
@@ -261,24 +285,29 @@ export const lintFindings = Effect.fnUntraced(function* (files: readonly string[
   const oxlint = path.join(root, 'node_modules', 'oxlint', 'bin', 'oxlint');
   // oxlint exits non-zero when any rule errors; the report is still complete.
   const output = yield* spawner.string(
-    ChildProcess.make('node', [oxlint, '-c', 'oxlint.config.ts', '--format', 'json', ...files], {
+    ChildProcess.make('node', [oxlint, '-c', 'oxlint.config.ts', '--format', 'json', ...paths], {
       cwd: root,
     }),
   );
   const { diagnostics } = yield* decodeLintReport(output);
-  return diagnostics.flatMap(({ code = '', message, filename, labels }): LintFinding[] => {
-    const rule = code.replace(/^(\w+)\((.+)\)$/, '$1/$2');
-    return isLintRuleName(rule)
-      ? [
-          {
-            file: filename.split(path.sep).join('/'),
-            rule,
-            line: labels[0]?.span.line ?? 0,
-            message,
-          },
-        ]
-      : [];
-  });
+  return diagnostics.map(({ code = '', severity, message, filename, labels }): LintDiagnostic => ({
+    file: filename.split(path.sep).join('/'),
+    rule: configRuleName(code),
+    severity,
+    line: labels[0]?.span.line ?? 0,
+    message,
+  }));
+});
+
+/**
+ * Runs oxlint on files relative to the repository root and returns what the
+ * rules in `lintRuleNames` report.
+ */
+export const lintFindings = Effect.fnUntraced(function* (files: readonly string[]) {
+  const diagnostics = yield* lintDiagnostics(files);
+  return diagnostics.flatMap(({ file, rule, line, message }): LintFinding[] =>
+    isLintRuleName(rule) ? [{ file, rule, line, message }] : [],
+  );
 });
 
 /**
@@ -325,9 +354,7 @@ export const readMarker = (source: string): Marker => {
 };
 
 export const writeBaseline = Effect.fnUntraced(function* (board: Scoreboard) {
-  const fs = yield* FileSystem.FileSystem;
-  const text = yield* Schema.encodeEffect(BaselineJson)(board);
-  yield* fs.writeFileString(yield* baselineFile, `${text}\n`);
+  return yield* writeScoreboard(yield* baselineFile, board);
 });
 
 export type Change = {

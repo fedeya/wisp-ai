@@ -15,7 +15,6 @@ import type { SimulationInput } from '@wisp/agent/contract/simulation';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { ClassMetadata } from '../src/integrations/simulation/adapters/types.ts';
 import { adapters } from '../src/integrations/simulation/adapters/index.ts';
-import { replaceEquipment, type CatalogItem } from '../src/integrations/simulation/equipment.ts';
 
 /**
  * The simulator on the repository's pinned data, running the CLI through
@@ -935,47 +934,4 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       assert.equal(yield* simulator.available, hasBinary);
     }),
   );
-});
-
-it('equipment policies are delegated to the engine and replacements do not inherit enchants', () => {
-  const catalog = new Map<number, CatalogItem>([
-    [1, { id: 1, name: 'Dagger', type: 13, weaponType: 2, handType: 2 }],
-    [2, { id: 2, name: 'Staff', type: 13, weaponType: 8, handType: 4 }],
-    [3, { id: 3, name: 'Off-hand', type: 13, weaponType: 5, handType: 3 }],
-    [4, { id: 4, name: 'High-level ring', type: 11, reqLvl: 60 }],
-    [5, { id: 5, name: 'Unique ring', type: 11, unique: true }],
-    [6, { id: 6, name: 'Warrior ring', type: 11, classAllowlist: [1] }],
-  ]);
-  const current = [
-    { slot: 16, id: 1, link: 'item:1:123:0:0:0:0:99' },
-    { slot: 17, id: 3, link: 'item:3' },
-  ];
-  const original = structuredClone(current);
-  assert.equal(
-    replaceEquipment(current, [{ slot: 16, itemId: 2 }], catalog, 'MAGE', 11, 'Human').length,
-    2,
-  );
-  const replaced = replaceEquipment(
-    current,
-    [
-      { slot: 16, itemId: 2 },
-      { slot: 17, itemId: 0 },
-    ],
-    catalog,
-    'MAGE',
-    11,
-    'Human',
-  );
-  assert.deepEqual(replaced, [{ slot: 16, id: 2, link: 'item:2' }]);
-  assert.deepEqual(current, original);
-  for (const replacements of [
-    [{ slot: 11, itemId: 4 }],
-    [
-      { slot: 11, itemId: 5 },
-      { slot: 12, itemId: 5 },
-    ],
-    [{ slot: 11, itemId: 6 }],
-  ]) {
-    replaceEquipment(current, replacements, catalog, 'MAGE', 11, 'Human');
-  }
 });

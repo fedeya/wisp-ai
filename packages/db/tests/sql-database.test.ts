@@ -4,7 +4,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { eq } from 'drizzle-orm';
 import { Effect, Exit, FileSystem } from 'effect';
-import { migrateDatabase, migrationsFolder } from '../src/migrate.ts';
+import { drizzle } from 'drizzle-orm/node-sqlite';
+import { migrate } from 'drizzle-orm/node-sqlite/migrator';
+import { migrationsFolder } from '../src/migrate.ts';
 import { metadata } from '../src/schema.ts';
 import * as Sql from '../src/sql-database.ts';
 
@@ -24,6 +26,10 @@ const migrationCount = Effect.gen(function* () {
 const run = <A, E>(file: string, work: Effect.Effect<A, E, Sql.SqlDatabase>) =>
   work.pipe(Effect.provide(Sql.layer(file)));
 
+/** Migrates `client` with Drizzle's synchronous migrator, as Wisp before `SqlDatabase` did. */
+const migrateSynchronously = (client: DatabaseSync) =>
+  migrate(drizzle({ client }), { migrationsFolder });
+
 const journal = (file: string) => {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -42,7 +48,7 @@ layer(NodeFileSystem.layer, { excludeTestServices: true })('SqlDatabase', (it) =
       Effect.gen(function* () {
         const file = yield* temporaryFile;
         const existing = new DatabaseSync(file);
-        migrateDatabase(existing);
+        migrateSynchronously(existing);
         existing.prepare("INSERT INTO metadata (key, value) VALUES ('kept', 'yes')").run();
         existing.close();
         const before = journal(file);
@@ -67,7 +73,7 @@ layer(NodeFileSystem.layer, { excludeTestServices: true })('SqlDatabase', (it) =
       const syncFile = yield* temporaryFile;
       yield* run(effectFile, Effect.void);
       const sync = new DatabaseSync(syncFile);
-      migrateDatabase(sync);
+      migrateSynchronously(sync);
       sync.close();
 
       expect(journal(effectFile)).toEqual(journal(syncFile));

@@ -1,4 +1,5 @@
-import { Schema } from 'effect';
+// @effect-migrated
+import { Result, Schema } from 'effect';
 
 /** An item in the pinned simulator/items.json. */
 export const CatalogItem = Schema.Struct({
@@ -23,6 +24,12 @@ export interface EquippedItem {
   link: string;
 }
 export const equipmentSlots = [1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18];
+/** An equipment rule the requested gear or replacements break. `message` is what the agent shows the model. */
+export class EquipmentError extends Schema.TaggedError<EquipmentError>()('EquipmentError', {
+  message: Schema.String,
+}) {}
+const failure = (message: string) => Result.fail(new EquipmentError({ message }));
+/** Applies catalog replacements to the equipped items, or says which rule they break. */
 export function replaceEquipment(
   equipped: readonly EquippedItem[],
   replacements: readonly { slot: number; itemId: number }[],
@@ -30,16 +37,16 @@ export function replaceEquipment(
   _token: string,
   _level: number,
   _race: string,
-) {
+): Result.Result<EquippedItem[], EquipmentError> {
   const result = new Map(equipped.map((i) => [i.slot, { ...i }]));
   if (result.size !== equipped.length) {
-    throw Error('The gear reading contains duplicate slots.');
+    return failure('The gear reading contains duplicate slots.');
   }
   const seen = new Set<number>();
   for (const replacement of replacements) {
     const { slot, itemId } = replacement;
     if (!equipmentSlots.includes(slot) || seen.has(slot)) {
-      throw Error('Invalid or duplicate replacement slot.');
+      return failure('Invalid or duplicate replacement slot.');
     }
     seen.add(slot);
     if (!itemId) {
@@ -48,10 +55,10 @@ export function replaceEquipment(
     }
     const item = catalog.get(itemId);
     if (!item) {
-      throw Error('Candidate item ' + itemId + ' is absent from the pinned simulator database.');
+      return failure('Candidate item ' + itemId + ' is absent from the pinned simulator database.');
     }
     // Replacements are base catalog items: never transfer the old item's enchant or suffix.
     result.set(slot, { slot, id: itemId, link: 'item:' + itemId });
   }
-  return [...result.values()];
+  return Result.succeed([...result.values()]);
 }

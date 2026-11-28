@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { trainingInput } from '../../contract/game-inspection.ts';
 import { runGame } from '../../tools/game-tool.ts';
@@ -13,6 +14,6 @@ export default enabledTool(
       start: () => 'Looking up ability training',
       complete: () => 'Looked up ability training',
     },
-    execute: (args, ctx) => runGame(ctx, (game) => game.readTraining(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readTraining(ctx.session.id, args)),
   }),
 );

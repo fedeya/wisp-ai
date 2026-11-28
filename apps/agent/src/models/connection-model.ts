@@ -1,11 +1,24 @@
 import { createProviderModel } from './providers.ts';
 import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';
+import type { SharedV4ProviderOptions } from '@ai-sdk/provider';
+import { Effect, Schema } from 'effect';
 import { normalizeModelError } from '../contract/model-errors.ts';
 import { MODEL_SESSION_HEADER, type SelectedModel } from '../contract/agent-rpc.ts';
 import { subscriptionCallOptions, filterWebSearch } from './model-tools.ts';
 import { applyModelReasoning } from './reasoning.ts';
 import { withAnthropicCache } from './prompt-cache.ts';
+
+const ModelErrorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) });
+
+/** The provider and model of a connection's native model; a connection without them is misconfigured. */
+function nativeTarget(selected: SelectedModel) {
+  const { provider, modelId } = selected;
+  if (!provider || !modelId) {
+    throw Error('Invalid connection model settings.');
+  }
+  return { provider, modelId };
+}
 
 export function connectionModel(
   selected: SelectedModel,
@@ -15,7 +28,8 @@ export function connectionModel(
   cacheKey?: string,
   sessionId?: string,
 ) {
-  const native = !!selected.connectionId;
+  const nativeModel = selected.connectionId ? nativeTarget(selected) : undefined;
+  const native = nativeModel !== undefined;
   const baseURL = native
     ? `${origin}/model/connections/${selected.connectionId}`
     : origin + '/model';
@@ -37,38 +51,35 @@ export function connectionModel(
     }
     const response = await fetch(input, { ...init, headers });
     if (response.headers.has('x-wisp-model-error')) {
-      const error = (await response.json()) as { error: { message: string } };
-      throw Error(error.error.message);
+      const body = Schema.decodeUnknownSync(ModelErrorBody)(await response.json());
+      throw Error(body.error.message);
     }
-    return native ? response : normalizeModelError(response);
+    return native ? response : Effect.runPromise(normalizeModelError(response));
   };
   const options = { apiKey: 'wisp-loopback', baseURL, fetch: transport };
-  if (native && (!selected.provider || !selected.modelId)) {
-    throw Error('Invalid connection model settings.');
-  }
-  const model = native
-    ? createProviderModel(selected.provider!, selected.modelId!, options)
+  const model = nativeModel
+    ? createProviderModel(nativeModel.provider, nativeModel.modelId, options)
     : createOpenAI(options).responses(selected.model);
   return wrapLanguageModel({
     model,
     middleware: {
       specificationVersion: 'v4',
       transformParams: async ({ params }) => {
-        if (!native) {
+        if (!nativeModel) {
           return filterWebSearch(
             subscriptionCallOptions(withCacheKey(params, cacheKey)),
             selected.webSearchAvailable !== false && (await webSearchEnabled(params.abortSignal)),
           );
         }
-        params = applyModelReasoning(params, selected.provider!, selected.effort);
-        if (selected.provider === 'openai') {
+        params = applyModelReasoning(params, nativeModel.provider, selected.effort);
+        if (nativeModel.provider === 'openai') {
           params = withCacheKey(params, cacheKey);
         }
-        if (selected.provider === 'anthropic' && cacheKey) {
+        if (nativeModel.provider === 'anthropic' && cacheKey) {
           params = { ...params, prompt: withAnthropicCache(params.prompt) };
         }
-        if (selected.provider === 'openai' || selected.provider === 'xai') {
-          const namespace = selected.provider;
+        if (nativeModel.provider === 'openai' || nativeModel.provider === 'xai') {
+          const namespace = nativeModel.provider;
           params = {
             ...params,
             providerOptions: {
@@ -88,7 +99,7 @@ export function connectionModel(
 
 // OpenAI routes requests that share a prompt_cache_key to the same cache, so
 // every step of a long tool loop can reuse the conversation's cached prefix.
-function withCacheKey<T extends { providerOptions?: Record<string, any> }>(
+function withCacheKey<T extends { providerOptions?: SharedV4ProviderOptions }>(
   params: T,
   cacheKey: string | undefined,
 ): T {

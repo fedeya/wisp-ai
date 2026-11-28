@@ -1,11 +1,16 @@
-import { test } from 'vitest';
+import { expectTypeOf, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { layer } from '@effect/vitest';
 import { Effect, FileSystem, Schema } from 'effect';
 import { TestClock } from 'effect/testing';
-import { integrationContext, defaultCapabilities } from '@wisp/protocol/capabilities';
+import {
+  integrationContext,
+  defaultCapabilities,
+  type ToolName,
+} from '@wisp/protocol/capabilities';
 import { enabledTool, toolOffered } from '@wisp/agent/enabled-tool';
-import { z } from 'zod';
+import { effectToolInput } from '@wisp/agent/tool';
+import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 
 /** The player's choices as the bridge saves them. */
@@ -29,8 +34,8 @@ layer(platform)('integrations', (it) => {
         yield* TestClock.setTime(1000);
         const definition = enabledTool('find_npc_locations', {
           description: 'Questie lookup',
-          inputSchema: z.object({}),
-          execute: () => null,
+          inputSchema: effectToolInput(NoArgs),
+          execute: () => Effect.succeed(null),
         });
         const resolve = Effect.map(agentReads(files.agentFile), (capabilities) =>
           toolOffered(definition, capabilities) ? definition : null,
@@ -110,7 +115,9 @@ layer(platform)('integrations', (it) => {
           'waiting',
         );
         assert.equal(yield* settings.enabled('unknown:tool'), false);
-        assert.throws(() => enabledTool('unregistered', definition), /Unregistered/);
+        // Only a registered tool has a capability: the compiler rejects any other name.
+        expectTypeOf(enabledTool).parameter(0).toEqualTypeOf<ToolName>();
+        expectTypeOf<'unregistered'>().not.toExtend<ToolName>();
       }),
   );
 

@@ -1,9 +1,8 @@
-import { test, expect } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import * as NodeServices from '@effect/platform-node/NodeServices';
+import { expect, it, layer } from '@effect/vitest';
 import path from 'node:path';
-import { RoutineStore } from '../src/routines/routine-store.ts';
-import { databaseScope } from './database-fixture.ts';
+import { Effect, Exit, FileSystem, Option, Schema } from 'effect';
+import { TestClock } from 'effect/testing';
 import {
   routineDefinition,
   routineInput,
@@ -11,7 +10,8 @@ import {
   savedRoutine,
 } from '@wisp/protocol/routines';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { Exit, Schema } from 'effect';
+import { RoutineRepository } from '../src/routines/repo.ts';
+import { storage, temporaryDatabase } from './storage-fixture.ts';
 
 const decodeDefinition = Schema.decodeUnknownSync(routineDefinition);
 const decodeSavedRoutine = Schema.decodeUnknownSync(savedRoutine, rejectUnknownKeys);
@@ -32,29 +32,31 @@ const definition = () =>
     ],
     cooldownSeconds: 60,
   });
-async function fixture(
-  work: (store: RoutineStore, file: string, openStore: () => RoutineStore) => Promise<void>,
-) {
-  const root = await mkdtemp(path.join(tmpdir(), 'wisp-routines-'));
-  const scope = databaseScope();
-  try {
-    const file = path.join(root, 'wisp.sqlite');
-    const openStore = () => new RoutineStore(scope.open(file));
-    await work(openStore(), file, openStore);
-  } finally {
-    await scope.close();
-    await rm(root, { recursive: true, force: true });
-  }
-}
-test('event definitions reject invented capabilities, invalid operators and executable extras', () => {
+
+/** Runs `work` on the repository opened on `file`, and closes it after, like a restart. */
+const open = <A, E>(
+  file: string,
+  work: (routines: RoutineRepository['Service']) => Effect.Effect<A, E>,
+) => Effect.flatMap(RoutineRepository, work).pipe(Effect.provide(storage(file)));
+
+/** The routine claimed at `now`, which the test expects to exist. */
+const claimAt = (routines: RoutineRepository['Service'], now: number, characterKey = 'mage') =>
+  TestClock.setTime(now).pipe(
+    Effect.andThen(routines.claim(characterKey)),
+    Effect.flatMap(Effect.fromOption),
+  );
+
+/** Whether a routine is due at `now`, claiming it if it is. */
+const claimsAt = (routines: RoutineRepository['Service'], now: number) =>
+  TestClock.setTime(now).pipe(Effect.andThen(routines.claim('mage')), Effect.map(Option.isSome));
+
+it('event definitions reject invented capabilities, invalid operators and executable extras', () => {
   const d = definition();
-  expect(matchesRoutineEvent(d.triggers[0], { event: 'level_up', values: { level: 24 } })).toBe(
-    true,
-  );
-  expect(matchesRoutineEvent(d.triggers[0], { event: 'level_up', values: { level: 25 } })).toBe(
-    false,
-  );
-  expect(matchesRoutineEvent(d.triggers[0], { event: 'level_up', values: {} })).toBe(false);
+  const [trigger] = d.triggers;
+  if (!trigger) throw new Error('The definition has a trigger');
+  expect(matchesRoutineEvent(trigger, { event: 'level_up', values: { level: 24 } })).toBe(true);
+  expect(matchesRoutineEvent(trigger, { event: 'level_up', values: { level: 25 } })).toBe(false);
+  expect(matchesRoutineEvent(trigger, { event: 'level_up', values: {} })).toBe(false);
   for (const triggers of [
     [{ kind: 'event', event: 'invented' }],
     [{ kind: 'event', event: 'level_up', filters: [{ field: 'gold', op: 'eq', value: 1 }] }],
@@ -74,147 +76,198 @@ test('event definitions reject invented capabilities, invalid operators and exec
     false,
   );
 });
-test('pending events survive restart, coalesce, respect cooldown and stay character scoped', async () =>
-  fixture(async (store, file, openStore) => {
-    const start = 1000000;
-    await store.mutate(
-      'mage',
-      { operation: 'save', routine: definition() },
-      'creation-chat',
-      start,
-    );
-    await store.observe('other', { event: 'level_up', values: { level: 24 } }, start);
-    expect(await store.claim('mage', start)).toBeNull();
-    await store.observe('mage', { event: 'level_up', values: { level: 24 } }, start);
-    await store.observe('mage', { event: 'level_up', values: { level: 26 } }, start + 1);
-    const restored = openStore();
-    await restored.load();
-    const claims = await Promise.all([
-      restored.claim('mage', start + 2),
-      restored.claim('mage', start + 2),
-    ]);
-    expect(claims.filter(Boolean)).toHaveLength(1);
-    const first = claims.find(Boolean)!;
-    expect(first.event.values.level).toBe(26);
-    expect(first.routine.sourceChatId).toBe('creation-chat');
-    await restored.finish(first.run.id, 'done', 'Train the verified spell.', start + 3);
-    await restored.observe('mage', { event: 'level_up', values: { level: 28 } }, start + 4);
-    expect(await restored.claim('mage', start + 1000)).toBeNull();
-    const second = (await restored.claim('mage', start + 60002))!;
-    expect(second.run.id).not.toBe(first.run.id);
-    expect(second.previous).toEqual(['Train the verified spell.']);
-    const again = openStore();
-    await again.load();
-    expect(again.history().at(-1)?.status).toBe('interrupted');
-    expect(await again.claim('mage', start + 200000)).toBeNull();
-  }));
 
-test.each([
-  { name: 'never-started first', starts: [0, undefined, undefined], order: ['b', 'c', 'a'] },
-  { name: 'least recently started', starts: [900000, 700000, 800000], order: ['b', 'c', 'a'] },
-  { name: 'stable started ties', starts: [900000, 900000, 900000], order: ['a', 'b', 'c'] },
-])('claims use $name without changing eligibility or saved order', async ({ starts, order }) =>
-  fixture(async (store, file, openStore) => {
-    const now = 1000000;
-    const base = {
-      ...definition(),
-      characterKey: 'mage',
-      enabled: true,
-      updatedAt: 100000,
-      nextAt: 200000,
-    };
-    const seededRoutines = [
-      { ...base, id: 'paused', enabled: false },
-      { ...base, id: 'other', characterKey: 'other' },
-      { ...base, id: 'not-due', nextAt: now + 1 },
-      { ...base, id: 'cooldown', lastStartedAt: now - 1000 },
-      ...['a', 'b', 'c'].map((id, index) => ({ ...base, id, lastStartedAt: starts[index] })),
-    ].map((routine) => decodeSavedRoutine(routine));
-    const savedOrder = seededRoutines.map((routine) => routine.id);
-    await writeFile(
-      path.join(path.dirname(file), 'routines.json'),
-      JSON.stringify({ routines: seededRoutines, runs: [] }),
-    );
-    for (const id of order) {
-      const claimed = (await store.claim('mage', now))!;
-      expect(claimed.routine.id).toBe(id);
-      await store.finish(claimed.run.id, 'no_tip', '', now);
-    }
-    expect(await store.claim('mage', now)).toBeNull();
-    expect(store.list().map((routine) => routine.id)).toEqual(savedOrder);
-    const restored = openStore();
-    await restored.load();
-    expect(restored.list().map((routine) => routine.id)).toEqual(savedOrder);
-  }),
-);
-test('pause clears pending work; intervals coalesce offline time; once waits for a useful result', async () =>
-  fixture(async (store) => {
-    const start = 1000000;
-    const routine = {
-      ...definition(),
-      triggers: [{ kind: 'interval' as const, seconds: 60 }],
-      once: true,
-    };
-    await store.mutate('mage', { operation: 'save', routine }, undefined, start);
-    expect(await store.claim('mage', start + 59000)).toBeNull();
-    await store.mutate('mage', { operation: 'pause', id: routine.id }, undefined, start);
-    expect(await store.claim('mage', start + 500000)).toBeNull();
-    await store.mutate('mage', { operation: 'resume', id: routine.id }, undefined, start + 500000);
-    expect(await store.claim('mage', start + 500000)).toBeNull();
-    const silent = (await store.claim('mage', start + 900000))!;
-    await store.finish(silent.run.id, 'no_tip', '', start + 900001);
-    expect(store.list('mage')[0].enabled).toBe(true);
-    const useful = (await store.claim('mage', start + 9999999))!;
-    await store.finish(useful.run.id, 'done', 'Goal reached', start + 10000000);
-    expect(await store.claim('mage', start + 19999999)).toBeNull();
-    expect(store.list('mage')[0].enabled).toBe(false);
-    await expect(store.mutate('other', { operation: 'remove', id: routine.id })).rejects.toThrow(
-      'not found',
-    );
-  }));
+layer(NodeServices.layer)('RoutineRepository', (it) => {
+  it.effect(
+    'pending events survive restart, coalesce, respect cooldown and stay character scoped',
+    () =>
+      Effect.gen(function* () {
+        const file = yield* temporaryDatabase;
+        const start = 1000000;
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(start);
+            yield* routines.mutate(
+              'mage',
+              { operation: 'save', routine: definition() },
+              'creation-chat',
+            );
+            yield* routines.observe('other', { event: 'level_up', values: { level: 24 } });
+            expect(yield* claimsAt(routines, start)).toBe(false);
+            yield* routines.observe('mage', { event: 'level_up', values: { level: 24 } });
+            yield* TestClock.setTime(start + 1);
+            yield* routines.observe('mage', { event: 'level_up', values: { level: 26 } });
+          }),
+        );
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(start + 2);
+            const claims = yield* Effect.all([routines.claim('mage'), routines.claim('mage')], {
+              concurrency: 'unbounded',
+            });
+            const claimed = claims.filter(Option.isSome).map((claim) => claim.value);
+            expect(claimed).toHaveLength(1);
+            const [first] = claimed;
+            if (!first) throw new Error('One claim succeeded');
+            expect(first.event.values.level).toBe(26);
+            expect(first.routine.sourceChatId).toBe('creation-chat');
+            yield* TestClock.setTime(start + 3);
+            yield* routines.finish(first.run.id, 'done', 'Train the verified spell.');
+            yield* TestClock.setTime(start + 4);
+            yield* routines.observe('mage', { event: 'level_up', values: { level: 28 } });
+            expect(yield* claimsAt(routines, start + 1000)).toBe(false);
+            const second = yield* claimAt(routines, start + 60002);
+            expect(second.run.id).not.toBe(first.run.id);
+            expect(second.previous).toEqual(['Train the verified spell.']);
+          }),
+        );
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            expect((yield* routines.history()).at(-1)?.status).toBe('interrupted');
+            expect(yield* claimsAt(routines, start + 200000)).toBe(false);
+          }),
+        );
+      }),
+  );
 
-test('dispatch deferred by a new user turn restores the pending one-shot without a phantom run', async () =>
-  fixture(async (store) => {
-    const now = 1000000;
-    await store.mutate(
-      'mage',
-      { operation: 'save', routine: { ...definition(), once: true } },
-      undefined,
-      now,
+  for (const { name, starts, order } of [
+    { name: 'never-started first', starts: [0, undefined, undefined], order: ['b', 'c', 'a'] },
+    { name: 'least recently started', starts: [900000, 700000, 800000], order: ['b', 'c', 'a'] },
+    { name: 'stable started ties', starts: [900000, 900000, 900000], order: ['a', 'b', 'c'] },
+  ]) {
+    it.effect(`claims use ${name} without changing eligibility or saved order`, () =>
+      Effect.gen(function* () {
+        const file = yield* temporaryDatabase;
+        const fs = yield* FileSystem.FileSystem;
+        const now = 1000000;
+        const base = {
+          ...definition(),
+          characterKey: 'mage',
+          enabled: true,
+          updatedAt: 100000,
+          nextAt: 200000,
+        };
+        const seededRoutines = [
+          { ...base, id: 'paused', enabled: false },
+          { ...base, id: 'other', characterKey: 'other' },
+          { ...base, id: 'not-due', nextAt: now + 1 },
+          { ...base, id: 'cooldown', lastStartedAt: now - 1000 },
+          ...['a', 'b', 'c'].map((id, index) => ({ ...base, id, lastStartedAt: starts[index] })),
+        ].map((routine) => decodeSavedRoutine(routine));
+        const savedOrder = seededRoutines.map((routine) => routine.id);
+        yield* fs.writeFileString(
+          path.join(path.dirname(file), 'routines.json'),
+          JSON.stringify({ routines: seededRoutines, runs: [] }),
+        );
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            for (const id of order) {
+              const claimed = yield* claimAt(routines, now);
+              expect(claimed.routine.id).toBe(id);
+              yield* routines.finish(claimed.run.id, 'no_tip', '');
+            }
+            expect(yield* claimsAt(routines, now)).toBe(false);
+            expect((yield* routines.list()).map((routine) => routine.id)).toEqual(savedOrder);
+          }),
+        );
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            expect((yield* routines.list()).map((routine) => routine.id)).toEqual(savedOrder);
+          }),
+        );
+      }),
     );
-    await store.observe('mage', { event: 'level_up', values: { level: 24 } }, now);
-    const claimed = (await store.claim('mage', now + 1))!;
-    await store.defer(claimed.run.id, claimed.event);
-    expect(store.history()).toHaveLength(0);
-    expect(store.list('mage')[0].enabled).toBe(true);
-    expect(await store.claim('mage', now + 2)).not.toBeNull();
-  }));
+  }
 
-test('overdue routines alternate when each run outlasts its interval and cooldown', async () =>
-  fixture(async (store) => {
-    const start = 1000000;
-    for (const id of ['a', 'b']) {
-      await store.mutate(
-        'mage',
-        {
-          operation: 'save',
-          routine: {
-            ...definition(),
-            id,
-            triggers: [{ kind: 'interval', seconds: 60 }],
-          },
-        },
-        undefined,
-        start,
+  it.effect(
+    'pause clears pending work; intervals coalesce offline time; once waits for a useful result',
+    () =>
+      Effect.gen(function* () {
+        const file = yield* temporaryDatabase;
+        const start = 1000000;
+        const routine = {
+          ...definition(),
+          triggers: [{ kind: 'interval' as const, seconds: 60 }],
+          once: true,
+        };
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            const enabled = Effect.map(routines.list('mage'), ([saved]) => saved?.enabled);
+            yield* TestClock.setTime(start);
+            yield* routines.mutate('mage', { operation: 'save', routine });
+            expect(yield* claimsAt(routines, start + 59000)).toBe(false);
+            yield* TestClock.setTime(start);
+            yield* routines.mutate('mage', { operation: 'pause', id: routine.id });
+            expect(yield* claimsAt(routines, start + 500000)).toBe(false);
+            yield* routines.mutate('mage', { operation: 'resume', id: routine.id });
+            expect(yield* claimsAt(routines, start + 500000)).toBe(false);
+            const silent = yield* claimAt(routines, start + 900000);
+            yield* TestClock.setTime(start + 900001);
+            yield* routines.finish(silent.run.id, 'no_tip', '');
+            expect(yield* enabled).toBe(true);
+            const useful = yield* claimAt(routines, start + 9999999);
+            yield* TestClock.setTime(start + 10000000);
+            yield* routines.finish(useful.run.id, 'done', 'Goal reached');
+            expect(yield* claimsAt(routines, start + 19999999)).toBe(false);
+            expect(yield* enabled).toBe(false);
+            const missing = yield* routines
+              .mutate('other', { operation: 'remove', id: routine.id })
+              .pipe(Effect.flip);
+            expect(missing.message).toContain('not found');
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    'dispatch deferred by a new user turn restores the pending one-shot without a phantom run',
+    () =>
+      Effect.gen(function* () {
+        const file = yield* temporaryDatabase;
+        const now = 1000000;
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(now);
+            yield* routines.mutate('mage', {
+              operation: 'save',
+              routine: { ...definition(), once: true },
+            });
+            yield* routines.observe('mage', { event: 'level_up', values: { level: 24 } });
+            const claimed = yield* claimAt(routines, now + 1);
+            yield* routines.defer(claimed.run.id, claimed.event);
+            expect(yield* routines.history()).toHaveLength(0);
+            expect((yield* routines.list('mage'))[0]?.enabled).toBe(true);
+            expect(yield* claimsAt(routines, now + 2)).toBe(true);
+          }),
+        );
+      }),
+  );
+
+  it.effect('overdue routines alternate when each run outlasts its interval and cooldown', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      const start = 1000000;
+      yield* open(file, (routines) =>
+        Effect.gen(function* () {
+          yield* TestClock.setTime(start);
+          for (const id of ['a', 'b']) {
+            yield* routines.mutate('mage', {
+              operation: 'save',
+              routine: { ...definition(), id, triggers: [{ kind: 'interval', seconds: 60 }] },
+            });
+          }
+          const selected: string[] = [];
+          for (let round = 0; round < 4; round++) {
+            const now = start + 60000 + round * 65000;
+            const claimed = yield* claimAt(routines, now);
+            selected.push(claimed.routine.id);
+            yield* TestClock.setTime(now + 65000);
+            yield* routines.finish(claimed.run.id, 'no_tip', '');
+          }
+          expect(selected).toEqual(['a', 'b', 'a', 'b']);
+          expect((yield* routines.list('mage')).map((routine) => routine.id)).toEqual(['a', 'b']);
+        }),
       );
-    }
-    const selected: string[] = [];
-    for (let round = 0; round < 4; round++) {
-      const now = start + 60000 + round * 65000;
-      const claimed = (await store.claim('mage', now))!;
-      selected.push(claimed.routine.id);
-      await store.finish(claimed.run.id, 'no_tip', '', now + 65000);
-    }
-    expect(selected).toEqual(['a', 'b', 'a', 'b']);
-    expect(store.list('mage').map((routine) => routine.id)).toEqual(['a', 'b']);
-  }));
+    }),
+  );
+});

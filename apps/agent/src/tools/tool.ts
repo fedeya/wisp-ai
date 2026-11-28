@@ -1,37 +1,64 @@
-import type { z } from 'zod';
-import { JsonSchema, Predicate, Schema } from 'effect';
-import type { SchemaAST } from 'effect';
-import type { Effect } from 'effect';
+// @effect-migrated allow=typescript/no-explicit-any: ToolDefinition is invariant in Input and Output (execute and label read them, inputSchema and execute produce them), so a record of differently typed tools erases them with any
+import type { JSONValue, ToolResultPart } from 'ai';
+import { Effect, JsonSchema, Predicate, Schema, SchemaIssue } from 'effect';
+import type { Duration, SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
 import type * as Game from '../host/game-access.ts';
+import type * as WebFetch from '../integrations/web/web-fetch.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';
+import { errorText } from '../execution/engine-errors.ts';
+import type { HostError } from '../execution/engine-errors.ts';
 
-/** What a tool receives besides its input. */
+/** The call a tool answers, besides its input. */
 export interface ToolContext {
   /** The agent session the call belongs to; the bridge resolves it to a chat. */
-  session: { id: string };
-  abortSignal: AbortSignal;
+  readonly session: { readonly id: string };
   /** The model's id for this call. */
-  callId: string;
-  gameAccess?: Game.Service['Service'];
-  runEffect?: <A>(effect: Effect.Effect<A, Error>, options: { signal: AbortSignal }) => Promise<A>;
+  readonly callId: string;
 }
 
-/** A tool result shaped for the model, in the AI SDK tool-result form. */
-export type ToolModelOutput =
-  | { type: 'text'; value: string }
-  | { type: 'error-text'; value: string }
-  | { type: 'json'; value: unknown }
-  | { type: 'content'; value: unknown[] };
+/**
+ * The services an authored tool may use. The toolbox provides them, so a tool
+ * reads them from its Effect's context and never checks whether they are there.
+ */
+export type ToolServices = Game.Service | WebFetch.Service;
 
-export interface ToolDefinition<Input = any, Output = any> {
+/**
+ * A tool call that failed. The model reads `message` as the call's error, and
+ * the turn goes on; `cause` is the original failure.
+ */
+export class ToolError extends Schema.TaggedError<ToolError>()('ToolError', {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
+
+/** A failure as the model reads it: its message, as the AI SDK takes it from a thrown error. */
+export const toolError = (cause: unknown) => new ToolError({ message: errorText(cause), cause });
+
+/** A failed call to the host as the model reads it: the message of what failed. */
+export const hostToolError = (error: HostError) => toolError(error.cause);
+
+/**
+ * Interrupts a call that runs past `budget`, as stopping the turn does, so
+ * the model reads it as an interrupted call.
+ */
+export const interruptAfter =
+  (budget: Duration.Input) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.timeoutOrElse(effect, { duration: budget, orElse: () => Effect.interrupt });
+
+/** A tool result shaped for the model, in the AI SDK tool-result form. */
+export type ToolModelOutput = ToolResultPart['output'];
+
+/**
+ * A tool the model may call. `execute` fails with a `ToolError`, which the
+ * model reads, and needs the services `R`: an authored tool reads
+ * `ToolServices`, which the toolbox binds, so the tools of a turn need none.
+ */
+export interface ToolDefinition<Input = any, Output = any, R = ToolServices> {
   description: string;
-  inputSchema:
-    | z.ZodType<Input>
-    | (StandardSchemaV1<unknown, Input> & StandardJSONSchemaV1<unknown, Input>);
-  outputSchema?:
-    | z.ZodType<Output>
-    | (StandardSchemaV1<unknown, Output> & StandardJSONSchemaV1<unknown, Output>);
+  inputSchema: ToolInput<unknown, Input>;
+  outputSchema?: StandardSchemaV1<unknown, Output> & StandardJSONSchemaV1<unknown, Output>;
   /**
    * Deferred tools stay out of every request until the model finds them with
    * `tool_search` and runs them with `tool_call`, which keeps the request's
@@ -45,12 +72,21 @@ export interface ToolDefinition<Input = any, Output = any> {
     start?: (input: Input) => string;
     complete?: (input: Input, output: Output) => string;
   };
-  execute: (input: Input, ctx: ToolContext) => Output | Promise<Output>;
+  execute: (input: Input, ctx: ToolContext) => Effect.Effect<Output, ToolError, R>;
   /** What the model sees instead of the full output. */
   toModelOutput?: (output: Output) => ToolModelOutput;
   /** Capability switch that must be on for the model to see the tool. */
   capability?: string;
 }
+
+/** `Tool` with nothing left for its context to provide. */
+type Bound<Tool> =
+  Tool extends ToolDefinition<infer Input, infer Output, ToolServices>
+    ? ToolDefinition<Input, Output, never>
+    : never;
+
+/** A tool of a turn: the toolbox bound its services, so it runs with the turn's context alone. */
+export type TurnTool = Bound<ToolDefinition>;
 
 type Draft = 'draft-2020-12' | 'draft-07';
 const isDraft = (target: string): target is Draft =>
@@ -200,12 +236,43 @@ interface ToolInputOptions {
   readonly layout?: 'effect' | 'zod' | undefined;
 }
 
+/** The model's input does not match a tool's: its issues, as the Standard Schema words them. */
+export class InvalidToolInput extends Schema.TaggedError<InvalidToolInput>()('InvalidToolInput', {
+  message: Schema.String,
+}) {}
+
+/**
+ * A tool's input: a Standard Schema for the AI SDK, which validates direct
+ * calls, and `decode` for calls through `tool_call`, which fails as `validate`
+ * reports.
+ */
+export type ToolInput<Encoded, Type> = StandardSchemaV1<Encoded, Type> &
+  StandardJSONSchemaV1<Encoded, Type> & {
+    readonly decode: (input: unknown) => Effect.Effect<Type, InvalidToolInput>;
+  };
+
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
+
 /** An Effect schema as a tool's input. */
 export function effectToolInput<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   { parseOptions, layout = 'effect' }: ToolInputOptions = {},
-): StandardSchemaV1<S['Encoded'], S['Type']> & StandardJSONSchemaV1<S['Encoded'], S['Type']> {
+): ToolInput<S['Encoded'], S['Type']> {
   const standard = Schema.toStandardSchemaV1(schema, { parseOptions });
+  // The options `validate` decodes with.
+  const decodeOptions: SchemaAST.ParseOptions = { errors: 'all', ...parseOptions };
+  const decodeInput = Schema.decodeUnknownEffect(schema);
+  const decode = (input: unknown) =>
+    decodeInput(input, decodeOptions).pipe(
+      Effect.mapError(
+        (error) =>
+          new InvalidToolInput({
+            message: issuesOf(error.issue)
+              .issues.map((issue) => issue.message)
+              .join('; '),
+          }),
+      ),
+    );
   // Effect's own converter answers any other target, or rejects it.
   const converter = Schema.toStandardJSONSchemaV1(schema)['~standard'].jsonSchema;
   const options = {
@@ -225,17 +292,18 @@ export function effectToolInput<S extends Schema.ConstraintDecoder<unknown>>(
         output: (request) => convert(Schema.toType(schema), request) ?? converter.output(request),
       },
     },
+    decode,
   };
 }
 
-export function defineTool<Input, Output>(
-  definition: ToolDefinition<Input, Output>,
-): ToolDefinition<Input, Output> {
+export function defineTool<Input, Output, R = never>(
+  definition: ToolDefinition<Input, Output, R>,
+): ToolDefinition<Input, Output, R> {
   return definition;
 }
 
 export const toolOutput = {
   text: (value: string): ToolModelOutput => ({ type: 'text', value }),
   errorText: (value: string): ToolModelOutput => ({ type: 'error-text', value }),
-  json: (value: unknown): ToolModelOutput => ({ type: 'json', value }),
+  json: (value: JSONValue): ToolModelOutput => ({ type: 'json', value }),
 };

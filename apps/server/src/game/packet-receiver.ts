@@ -12,9 +12,9 @@ import type { AccountModel } from '../chat/chat-model.ts';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { ModelCatalog } from '../models/catalog.ts';
 import type { ModelConnections } from '../models/connections.ts';
-import type { RoutineStore } from '../routines/routine-store.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
-import type { MemoryRepository } from '../memory/repository.ts';
+import type { RoutineRepository } from '../routines/repo.ts';
+import type { PanelRepository } from '../panels/repo.ts';
+import type { MemoryRepository } from '../memory/repo.ts';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
   characterIdentity,
@@ -41,8 +41,8 @@ interface ReceiverDependencies {
   integrationState: IntegrationState['Service'];
   capabilitySettings: CapabilitySettings['Service'];
   models: Pick<ModelConnections['Service'], 'models'>;
-  routineStore: RoutineStore;
-  panelStore: PanelStore;
+  routineRepository: RoutineRepository['Service'];
+  panelRepository: PanelRepository['Service'];
   memoryRepository: MemoryRepository['Service'];
   catalog: Pick<ModelCatalog['Service'], 'refresh'>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
@@ -72,8 +72,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     integrationState,
     capabilitySettings,
     models,
-    routineStore,
-    panelStore,
+    routineRepository,
+    panelRepository,
     memoryRepository,
     catalog,
     setCapability,
@@ -318,20 +318,18 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       ) {
         const event = decodeRoutineEvent({ event: data?.event, values: data?.values });
         if (Option.isSome(event)) {
-          void routineStore
+          const logFailure = (error: unknown) =>
+            Effect.logWarning('Routine event failed').pipe(
+              Effect.annotateLogs({ event: 'routine.event_failed', error: errorMessage(error) }),
+            );
+          // Not awaited: the packet does not wait for the write.
+          yield* routineRepository
             .observe(identity, event.value)
-            .then(() => {
-              runFork(snapshot.invalidate);
-            })
-            .catch((error) =>
-              runFork(
-                Effect.logWarning('Routine event failed').pipe(
-                  Effect.annotateLogs({
-                    event: 'routine.event_failed',
-                    error: errorMessage(error),
-                  }),
-                ),
-              ),
+            .pipe(
+              Effect.andThen(snapshot.invalidate),
+              Effect.catch(logFailure),
+              Effect.catchDefect(logFailure),
+              Effect.forkDetach({ startImmediately: true }),
             );
         }
       }
@@ -345,17 +343,18 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         Option.isSome(input) &&
         ['pause', 'resume', 'remove'].includes(input.value.operation)
       ) {
-        void routineStore
+        const logFailure = (error: unknown) =>
+          Effect.logWarning('Routine action failed').pipe(
+            Effect.annotateLogs({ event: 'routine.action_failed', error: errorMessage(error) }),
+          );
+        // Not awaited: the packet does not wait for the write.
+        yield* routineRepository
           .mutate(identity, input.value)
-          .then(() => {
-            runFork(snapshot.invalidate);
-          })
-          .catch((error) =>
-            runFork(
-              Effect.logWarning('Routine action failed').pipe(
-                Effect.annotateLogs({ event: 'routine.action_failed', error: errorMessage(error) }),
-              ),
-            ),
+          .pipe(
+            Effect.andThen(snapshot.invalidate),
+            Effect.catch(logFailure),
+            Effect.catchDefect(logFailure),
+            Effect.forkDetach({ startImmediately: true }),
           );
       }
       return;
@@ -369,8 +368,10 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       return;
     }
     if (packet.type === 'panel_ask' && packet.key && packet.nodeId) {
-      const identity = characterIdentity(packet.context),
-        panel = identity ? panelStore.list(identity).find((p) => p.id === packet.key) : undefined;
+      const identity = characterIdentity(packet.context);
+      const panel = identity
+        ? (yield* panelRepository.list(identity)).find((p) => p.id === packet.key)
+        : undefined;
       const node = panel?.ui.find((n) => n.id === packet.nodeId);
       if (!panel || node?.kind !== 'button' || node.action.kind !== 'ask') {
         return;

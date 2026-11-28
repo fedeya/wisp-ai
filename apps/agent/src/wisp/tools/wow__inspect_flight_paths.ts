@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -15,7 +16,6 @@ export default enabledTool(
       layout: 'zod',
     }),
     label: { start: () => 'Checking flight paths', complete: () => 'Checked flight paths' },
-    execute: async (args, ctx) =>
-      runGame(ctx, (game) => game.readFlightPaths(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readFlightPaths(ctx.session.id, args)),
   }),
 );

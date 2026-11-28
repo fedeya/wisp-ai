@@ -1,10 +1,11 @@
+// @effect-migrated
 import { and, eq, like } from 'drizzle-orm';
-import { Effect, Option, Schema } from 'effect';
+import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { adoptableKeys, characterName, type CharacterName } from '@wisp/protocol/character-key';
-import type { ApplicationOrm } from '@wisp/db/database';
-import type { SqlOrm } from '@wisp/db/sql-database';
+import { SqlDatabase, type SqlOrm } from '@wisp/db/sql-database';
 import { chats, memoryScopes, metadata, panels, routineRuns, routines } from '@wisp/db/schema';
-import { adoptMemoryOwner } from '../memory/repository.ts';
+import { adoptMemoryOwner } from '../memory/repo.ts';
+import type { CharacterProfile } from './context.ts';
 
 const storedKeys = Effect.fnUntraced(function* (db: SqlOrm) {
   const chatKeys = yield* db.selectDistinct({ key: chats.characterKey }).from(chats);
@@ -19,6 +20,11 @@ const storedKeys = Effect.fnUntraced(function* (db: SqlOrm) {
     [...chatKeys, ...routineKeys, ...runKeys, ...panelKeys, ...memoryKeys].map(({ key }) => key),
   );
 });
+
+// The table's check keeps every panel's content a JSON object.
+const decodePanelContent = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 /**
  * Move everything stored under this character's pre-GUID keys (see
@@ -58,7 +64,12 @@ export const adoptCharacterKey = Effect.fn('CharacterKeys.adopt')(function* (
           // their saved layout from exactly that key.
           const moved =
             table === panels
-              ? { content: JSON.stringify({ ...JSON.parse(content), formerKey: from }) }
+              ? {
+                  content: JSON.stringify({
+                    ...(yield* decodePanelContent(content)),
+                    formerKey: from,
+                  }),
+                }
               : {};
           yield* db
             .update(table)
@@ -82,19 +93,66 @@ export function saveCharacterName(db: SqlOrm, key: string, name: CharacterName) 
     .values({ key: namePrefix + key, value })
     .onConflictDoUpdate({ target: metadata.key, set: { value } });
 }
-export function readCharacterNames(db: ApplicationOrm): Record<string, CharacterName> {
-  return Object.fromEntries(
-    db
-      .select()
-      .from(metadata)
-      .where(like(metadata.key, namePrefix + '%'))
-      .all()
-      .flatMap((row): Array<[string, CharacterName]> =>
-        // A damaged row only loses its label, never the whole desktop status.
-        Option.match(decodeStoredName(row.value), {
-          onNone: () => [],
-          onSome: (name) => [[row.key.slice(namePrefix.length), name]],
-        }),
-      ),
-  );
-}
+
+/** Reading or moving the saved character keys failed. */
+export class CharacterKeysError extends Schema.TaggedError<CharacterKeysError>()(
+  'CharacterKeysError',
+  { cause: Schema.Defect() },
+) {}
+
+/** The characters' saved names, and the move of a character's data to its GUID key. */
+export class CharacterKeys extends Context.Service<
+  CharacterKeys,
+  {
+    /**
+     * Saves the character's name and moves what is stored under its pre-GUID
+     * keys to its key, in one transaction. `heldKeys` are the keys only held
+     * in memory, read inside it. Returns the keys that were merged.
+     */
+    readonly adopt: (
+      character: CharacterProfile,
+      heldKeys: Effect.Effect<Iterable<string | undefined>>,
+    ) => Effect.Effect<string[], CharacterKeysError>;
+    /** The latest name saved for each GUID key. */
+    readonly names: Effect.Effect<Record<string, CharacterName>, CharacterKeysError>;
+  }
+>()('@wisp/server/chat/CharacterKeys') {}
+
+const failed = (cause: unknown) => new CharacterKeysError({ cause });
+
+export const layer = Layer.effect(
+  CharacterKeys,
+  Effect.gen(function* () {
+    const { db } = yield* SqlDatabase;
+    return CharacterKeys.of({
+      adopt: Effect.fn('CharacterKeys.adoptCharacter')(function* (character, heldKeys) {
+        return yield* db.$client
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* saveCharacterName(db, character.key, character);
+              return yield* adoptCharacterKey(db, character.key, character, yield* heldKeys);
+            }),
+          )
+          .pipe(Effect.mapError(failed));
+      }),
+      names: db
+        .select()
+        .from(metadata)
+        .where(like(metadata.key, namePrefix + '%'))
+        .pipe(
+          Effect.map((rows) =>
+            Object.fromEntries(
+              rows.flatMap((row): [string, CharacterName][] =>
+                // A damaged row only loses its label, never the whole desktop status.
+                Option.match(decodeStoredName(row.value), {
+                  onNone: () => [],
+                  onSome: (name) => [[row.key.slice(namePrefix.length), name]],
+                }),
+              ),
+            ),
+          ),
+          Effect.mapError(failed),
+        ),
+    });
+  }),
+);

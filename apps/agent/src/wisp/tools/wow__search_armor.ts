@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { armorSearchInput } from '../../contract/game-inspection.ts';
@@ -14,7 +15,6 @@ export default enabledTool(
       layout: 'zod',
     }),
     label: { start: () => 'Searching armor', complete: () => 'Searched armor' },
-    execute: async (args, ctx) =>
-      runGame(ctx, (game) => game.searchArmor(ctx.session.id, args), 60_000),
+    execute: (args, ctx) => runGame((game) => game.searchArmor(ctx.session.id, args), 60_000),
   }),
 );

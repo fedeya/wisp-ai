@@ -208,7 +208,12 @@ export function candidate(entry: Item) {
   }));
   const target =
     options.find((option) => !option.current) ??
-    options.sort((a, b) => a.current!.itemLevel - b.current!.itemLevel)[0]!;
+    options
+      .flatMap(({ slot, current }) => (current ? [{ slot, current }] : []))
+      .sort((a, b) => a.current.itemLevel - b.current.itemLevel)[0];
+  if (!target) {
+    throw Error('No slot for ' + entry.equipLocation);
+  }
   const current = target.current;
   const delta: Stats = {};
   for (const key of new Set([...Object.keys(entry.stats), ...Object.keys(current?.stats ?? {})])) {
@@ -332,7 +337,15 @@ const weapons: Record<string, Item[]> = {
 };
 
 // Observed sources (Everloot relations) for the candidates that have one.
-const sources: Record<number, unknown[]> = {
+interface SourceEdge {
+  rel: string;
+  kind: FixtureSource['kind'];
+  name: string;
+  zone?: string;
+  level?: number;
+  profession?: string;
+}
+const sources: Record<number, SourceEdge[]> = {
   7048: [
     { rel: 'created_by', kind: 'spell', name: 'Azure Silk Hood', profession: 'Tailoring 145' },
   ],
@@ -420,8 +433,8 @@ export function itemSourcesFixture(): Partial<Record<number, ItemSourcesResult['
   return Object.fromEntries(
     ids.map((itemId) => {
       const found: Partial<Record<FixtureSourceGroup, FixtureSource[]>> = {};
-      for (const edge of (sources[itemId] ?? []) as Array<Record<string, any>>) {
-        const kind = relationKinds[String(edge.rel)];
+      for (const edge of sources[itemId] ?? []) {
+        const kind = relationKinds[edge.rel];
         if (!kind) {
           continue;
         }

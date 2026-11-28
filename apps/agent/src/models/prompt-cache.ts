@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 
 const EPHEMERAL = { type: 'ephemeral' } as const;

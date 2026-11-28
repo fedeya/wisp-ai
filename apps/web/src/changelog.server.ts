@@ -33,7 +33,7 @@ export function publishedRelease(value: GitHubRelease): PublishedRelease | null 
     }
     const version = value.tag_name.slice(1);
     const channel = releaseChannel(version);
-    if (value.prerelease !== (channel === 'nightly')) {
+    if (channel === undefined || value.prerelease !== (channel === 'nightly')) {
       return null;
     }
     const filename = `WispAI-${version}-windows-x64-setup.exe`;
@@ -109,9 +109,7 @@ export async function getReleaseHistory(channel: ReleaseChannel, page = 1) {
   }
 }
 export async function getPublishedRelease(version: string) {
-  try {
-    releaseChannel(version);
-  } catch {
+  if (releaseChannel(version) === undefined) {
     return null;
   }
   const response = await github(`/tags/v${version}`);

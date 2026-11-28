@@ -147,12 +147,6 @@ const platformFailure = (error: PlatformError) =>
 /** A data file or CLI output that does not have the expected shape. */
 const invalidData = (what: string) => (error: Schema.SchemaError) =>
   failure(what + ' is invalid: ' + error.message);
-/** Runs a throwing plain helper (the equipment rules). */
-const attempt = <A>(evaluate: () => A) =>
-  Effect.try({
-    try: evaluate,
-    catch: (cause) => failure(cause instanceof Error ? cause.message : 'Simulation failed'),
-  });
 /** Decodes a simulation request, strict as the agent's tool. */
 const decodeRequest = (input: SimulationInput) =>
   Schema.decodeEffect(simulationInput)(input, rejectUnknownKeys);
@@ -324,7 +318,7 @@ const make = Effect.gen(function* () {
     const trees = metadata.talents;
     const catalogItems = yield* readJson(path.join(directory, 'items.json'), Catalog);
     const catalog = new Map(catalogItems.map((i) => [i.id, i]));
-    const equipped = yield* attempt(() =>
+    const equipped = yield* Effect.fromResult(
       replaceEquipment(
         equipmentBase === 'empty' ? [] : s.gear.data.items,
         replacements,
@@ -333,7 +327,7 @@ const make = Effect.gen(function* () {
         c.level,
         c.raceToken,
       ),
-    );
+    ).pipe(Effect.mapError((error) => failure(error.message)));
     const talentSelection = plan.talents ?? (options.character ? [] : s.talents.data.selected);
     const selected = new Map(talentSelection.map((t) => [t.id, t.rank]));
     if (selected.size !== talentSelection.length) {

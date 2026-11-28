@@ -1,21 +1,27 @@
+// @effect-migrated
 import { Marked } from 'marked';
 
 export type ReleaseChannel = 'stable' | 'nightly';
 export const stableVersion = /^\d+\.\d+\.\d+$/;
 export const nightlyVersion = /^\d+\.\d+\.\d+-nightly\.\d+\.\d+$/;
-export function releaseChannel(version: string): ReleaseChannel {
+declare const nightlyBrand: unique symbol;
+/** A version string that has been checked to be a Nightly version. */
+export type NightlyVersion = string & { readonly [nightlyBrand]: true };
+export const isNightlyVersion = (version: string): version is NightlyVersion =>
+  nightlyVersion.test(version);
+
+/** The channel of a version, or `undefined` when it is neither Stable nor Nightly. */
+export function releaseChannel(version: string): ReleaseChannel | undefined {
   if (stableVersion.test(version)) {
     return 'stable';
   }
-  if (nightlyVersion.test(version)) {
-    return 'nightly';
-  }
-  throw Error(`Unsupported release version: ${version}`);
+  return nightlyVersion.test(version) ? 'nightly' : undefined;
 }
-export function newerNightly(candidate: string, previous: string): boolean {
-  if (releaseChannel(candidate) !== 'nightly' || releaseChannel(previous) !== 'nightly') {
-    throw Error('Expected nightly versions.');
-  }
+/** The message for a version that has no release channel. */
+export const unsupportedReleaseVersion = (version: string) =>
+  `Unsupported release version: ${version}`;
+/** Whether `candidate` is a later Nightly than `previous`. */
+export function newerNightly(candidate: NightlyVersion, previous: NightlyVersion): boolean {
   const parts = (version: string) => version.replace('-nightly.', '.').split('.').map(Number);
   const next = parts(candidate),
     last = parts(previous);
@@ -40,12 +46,11 @@ function escape(value: string) {
     .replace(/'/g, '&#39;');
 }
 function safeUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' ? escape(url.href) : null;
-  } catch {
+  if (!URL.canParse(value)) {
     return null;
   }
+  const url = new URL(value);
+  return url.protocol === 'https:' ? escape(url.href) : null;
 }
 // Both consumers render the same restricted Markdown. Raw HTML and executable URLs
 // never reach the DOM; media should use absolute HTTPS URLs in release notes.

@@ -6,7 +6,7 @@ import type { MemorySlot } from '@wisp/agent/contract/memory';
 import type { Chat } from '../chat/chat.ts';
 import type { CapabilitySettings } from '#/capabilities';
 import { SessionState, type MemoryView } from '#/session';
-import type { MemoryRepository } from './repository.ts';
+import type { MemoryRepository } from './repo.ts';
 
 interface Dependencies {
   repository: MemoryRepository['Service'];

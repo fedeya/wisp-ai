@@ -66,7 +66,14 @@ const failure = <A, E extends { readonly message: string }>(exit: Exit.Exit<A, E
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
-layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, noBridge))((it) => {
+layer(
+  Layer.mergeAll(
+    NodeServices.layer,
+    NodeCrypto.layerDigest,
+    NodeCrypto.layerSecureRandom,
+    noBridge,
+  ),
+)((it) => {
   it.effect(
     'migration imports explicit user data, leaves the old installation intact and refuses to overwrite',
     () =>

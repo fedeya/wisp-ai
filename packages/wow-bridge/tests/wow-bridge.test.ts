@@ -1,9 +1,20 @@
 import { expect, test, vi } from 'vitest';
+import type { Schema } from 'effect';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
-import { Deferred, Effect, Exit, FileSystem, Layer, Scope, Semaphore, Stream } from 'effect';
+import {
+  Deferred,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Result,
+  Scope,
+  Semaphore,
+  Stream,
+} from 'effect';
 import { systemError } from 'effect/PlatformError';
 import { encodeMessage, readUplink, replaceUplink, UPLINK_KIND } from '../src/wire/mailbox.ts';
 import { layer, WowBridge, type GameEvent } from '../src/wow-bridge.ts';
@@ -74,19 +85,22 @@ test('the connection publishes and resolves game requests without routing them t
   let sequence = 0;
   let wireSequence = 0;
   async function send(
-    packet: { type: string; session: string } & Record<string, unknown>,
+    packet: { type: string; session: string } & Record<string, Schema.Json>,
     target = file,
   ) {
     const body = Buffer.from(
       JSON.stringify({ at: ++sequence, seq: sequence, ...packet, transportVersion: 2 }),
     );
-    const frames = encodeMessage(body, UPLINK_KIND, 1, wireSequence);
+    const frames = Result.getOrThrow(encodeMessage(body, UPLINK_KIND, 1, wireSequence));
     wireSequence += frames.length;
     for (const frame of frames) {
       await Effect.runPromise(
         gameSave.withPermit(
           Effect.promise(async () =>
-            writeFile(target, replaceUplink(await readFile(target, 'utf8'), frame)),
+            writeFile(
+              target,
+              Result.getOrThrow(replaceUplink(await readFile(target, 'utf8'), frame)),
+            ),
           ),
         ),
       );

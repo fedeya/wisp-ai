@@ -1,7 +1,10 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { useId, useImperativeHandle, useRef, useState, type RefObject } from 'react';
-import { bridge, call, type Mcp } from '../../../api';
+import { Effect } from 'effect';
+import { mcpSetup } from '@wisp/protocol/mcp-setup';
+import { bridge, type Mcp } from '../../../api';
+import { entered } from '../../../api/calls';
 import Icon from '../../ui/Icon';
 import { button } from '../../ui/Controls/styles';
 import { Button, Checkbox, Input, Select, Textarea } from '../../ui/Controls';
@@ -132,8 +135,11 @@ export default function McpForm({
       const save = meta === 'save';
       setNotice({ kind: 'pending', text: save ? 'Saving connection…' : 'Testing connection…' });
       try {
-        const result = await call(
-          (save ? bridge.mcps.save : bridge.mcps.test).$post({ json: payloadFor(value) }),
+        const input = payloadFor(value);
+        const result = await bridge((client) =>
+          Effect.flatMap(entered(mcpSetup, input), (payload) =>
+            save ? client.mcps.save({ payload }) : client.mcps.test({ payload }),
+          ),
         );
         if (save) {
           await saved();

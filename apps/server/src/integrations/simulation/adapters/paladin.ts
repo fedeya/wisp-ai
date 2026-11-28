@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { ClassAdapter } from './types.ts';
 export const paladin: ClassAdapter = {
   token: 'PALADIN',

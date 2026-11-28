@@ -1,27 +1,24 @@
+// @effect-migrated
 import { Effect } from 'effect';
+import { Service as Game } from '../host/game-access.ts';
 import type { CharacterSections, GameAction, ItemSourcesInput } from '../host/game-access.ts';
+import { interruptAfter, toolError } from './tool.ts';
 import type { ToolContext } from './tool.ts';
 
 export const readCharacter = (ctx: ToolContext, sections: CharacterSections, refresh?: boolean) =>
-  runGame(ctx, (game) => game.readCharacter(ctx.session.id, sections, refresh));
+  runGame((game) => game.readCharacter(ctx.session.id, sections, refresh));
 
 export const readItemSources = (ctx: ToolContext, input: ItemSourcesInput) =>
-  runGame(ctx, (game) => game.itemSources(ctx.session.id, input), 60_000);
+  runGame((game) => game.itemSources(ctx.session.id, input), 60_000);
 
 export const runGameAction = (ctx: ToolContext, action: GameAction) =>
-  runGame(ctx, (game) => game.runGameAction(ctx.session.id, action));
+  runGame((game) => game.runGameAction(ctx.session.id, action));
 
-export function runGame<A>(
-  ctx: ToolContext,
-  call: (game: NonNullable<ToolContext['gameAccess']>) => Effect.Effect<A, Error>,
+/**
+ * A call to the game for a tool: its failure is the model's to read, and a
+ * call still running after `timeout` milliseconds is interrupted.
+ */
+export const runGame = <A>(
+  call: (game: Game['Service']) => Effect.Effect<A, Error>,
   timeout = 35_000,
-) {
-  const { gameAccess, runEffect } = ctx;
-  if (!gameAccess || !runEffect) throw Error('No active connection for this character');
-  return runEffect(
-    Effect.suspend(() => call(gameAccess)),
-    {
-      signal: AbortSignal.any([ctx.abortSignal, AbortSignal.timeout(timeout)]),
-    },
-  );
-}
+) => Effect.flatMap(Game, call).pipe(Effect.mapError(toolError), interruptAfter(timeout));

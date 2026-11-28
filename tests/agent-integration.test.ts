@@ -1,8 +1,9 @@
 import { test, expect } from 'vitest';
-import { Effect, Layer, Logger } from 'effect';
+import { ConfigProvider, Effect, Layer, Logger } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
+import * as AgentConfig from '@wisp/agent/agent-config';
 import * as Capabilities from '@wisp/agent/capabilities';
 import * as Mcp from '@wisp/agent/mcp-tools';
 import * as Everloot from '@wisp/agent/everloot';
@@ -13,14 +14,14 @@ import path from 'node:path';
 import { setAgentHost } from '@wisp/agent/agent-host';
 import { make, layer as agentLayer, EngineConfig, SessionHistory } from '@wisp/agent/engine';
 import type { TurnInput } from '@wisp/agent/engine';
-import { MemoryHistory } from '@wisp/agent/memory-history';
+import * as MemoryHistory from '@wisp/agent/memory-history';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';
-import { ReplyProjection } from '@wisp/server/reply-stream';
+import { ReplyProjection } from '@wisp/server/reply-projection';
 import { turnInput } from '@wisp/server/context';
 import { rebuildHistory } from '../apps/server/src/chat/history.ts';
-import { replyContent } from '../apps/server/src/reply/reply-content.ts';
+import { replyContent } from '../apps/server/src/chat/replies/content.ts';
 
 type Item = Record<string, unknown>;
 
@@ -69,10 +70,8 @@ test(
       if (req.url === '/present') {
         try {
           const data = JSON.parse(body) as { callId: string; presentation: unknown };
-          const accepted = await activeProjection!.acceptPresentation(
-            data.callId,
-            data.presentation,
-            AbortSignal.timeout(10000),
+          const accepted = await Effect.runPromise(
+            activeProjection!.acceptPresentation(data.callId, data.presentation),
           );
           res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(accepted));
         } catch (error) {
@@ -197,7 +196,7 @@ test(
     await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
     const origin = 'http://127.0.0.1:' + (model.address() as { port: number }).port;
     setAgentHost({ origin, token: 'offline-token' });
-    const history = new MemoryHistory();
+    const history = Effect.runSync(MemoryHistory.make);
     const gameAccess = Game.Service.of({
       ...Game.unavailableGameAccess,
       readSettings: (agentSession, args) =>
@@ -224,7 +223,11 @@ test(
     });
     const engine = make(
       agentLayer.pipe(
-        Layer.provide(SessionHistory.layer(history)),
+        Layer.provide(
+          SessionHistory.layer.pipe(
+            Layer.provide(Layer.succeed(SessionHistory.HistoryStore, history)),
+          ),
+        ),
         Layer.provide(Layer.succeed(Game.Service, gameAccess)),
         Layer.provide(
           Layer.succeed(Memory.Service, {
@@ -238,6 +241,12 @@ test(
         ),
         Layer.provide(Mcp.layer([Everloot.profile])),
         Layer.provide(Capabilities.layerFromFile(() => flags)),
+        Layer.provide(
+          AgentConfig.layer.pipe(
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Layer.orDie,
+          ),
+        ),
         Layer.provide(NodeFileSystem.layer),
         Layer.provideMerge(Logger.layer([])),
       ),
@@ -452,7 +461,7 @@ test(
         },
       });
       // Every turn's model history persists for the next one.
-      expect(JSON.stringify(history.entries(session))).toContain(text);
+      expect(JSON.stringify(await Effect.runPromise(history.entries(session)))).toContain(text);
     } catch (error) {
       throw new Error(
         'Offline agent integration failed: ' +

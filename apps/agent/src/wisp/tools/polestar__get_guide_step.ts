@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -14,6 +15,6 @@ export default enabledTool(
       layout: 'zod',
     }),
     label: { start: () => 'Reading Polestar guide', complete: () => 'Read Polestar guide' },
-    execute: (args, ctx) => runGame(ctx, (game) => game.readPolestarGuide(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.readPolestarGuide(ctx.session.id, args)),
   }),
 );

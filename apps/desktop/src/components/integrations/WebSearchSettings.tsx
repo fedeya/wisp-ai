@@ -1,5 +1,8 @@
 import { useForm, useSelector } from '@tanstack/react-form';
-import { bridge, call, desktop, type Status } from '../../api';
+import { Effect } from 'effect';
+import { searchSetup } from '@wisp/protocol/search';
+import { bridge, desktop, type Status } from '../../api';
+import { entered } from '../../api/calls';
 import { ActionProgress } from '../ui/ActionProgress';
 import { Button, Card, Input, Select } from '../ui/Controls';
 import { desktopLocked } from '../../desktop-controller';
@@ -43,7 +46,12 @@ export default function WebSearchSettings() {
     onSubmit: async ({ value, formApi }) => {
       const saved = await work(
         'Saving search settings',
-        () => call(bridge.search.save.$post({ json: searchInput(value, savedProvider) })),
+        () =>
+          bridge((client) =>
+            Effect.flatMap(entered(searchSetup, searchInput(value, savedProvider)), (payload) =>
+              client.search.save({ payload }),
+            ),
+          ),
         'Search settings saved.',
         'search',
       );
@@ -126,10 +134,11 @@ export default function WebSearchSettings() {
               work(
                 'Testing Exa',
                 () =>
-                  call(
-                    bridge.search.test.$post({
-                      json: searchInput(form.state.values, savedProvider),
-                    }),
+                  bridge((client) =>
+                    Effect.flatMap(
+                      entered(searchSetup, searchInput(form.state.values, savedProvider)),
+                      (payload) => client.search.test({ payload }),
+                    ),
                   ),
                 'Exa accepted the test search. Results depend on source coverage.',
                 'search',
@@ -153,7 +162,7 @@ export default function WebSearchSettings() {
                   run: () =>
                     work(
                       'Removing Exa key',
-                      () => call(bridge.search['remove-exa'].$post({ json: {} })),
+                      () => bridge((client) => client.search.removeExa({ payload: {} })),
                       'Exa key removed.',
                       'search',
                     ),

@@ -1,22 +1,26 @@
-import { Schema } from 'effect';
-import { desktopRoutes, type DesktopRoute } from '@wisp/protocol/desktop-routes';
+import { HttpApi } from 'effect/http-api';
+import { DesktopWebviewApi } from '@wisp/protocol/desktop-api';
 import { desktop } from './desktop';
-const isRoute = (route: string): route is DesktopRoute => Object.hasOwn(desktopRoutes, route);
+
+/** Each route the webview may call, with its method, from the Desktop API. */
+const methods = new Map<string, string>();
+HttpApi.reflect(DesktopWebviewApi, {
+  onGroup: () => {},
+  onEndpoint: ({ endpoint }) => {
+    methods.set(endpoint.path, endpoint.method);
+  },
+});
+
 /**
- * The untyped transport under the typed `bridge` client. The webview never
+ * The untyped transport under the typed `Bridge` client. The webview never
  * speaks HTTP: Rust holds the bridge token and forwards the call, so failures
- * reject with the bridge's message. Inputs are decoded before crossing IPC and
- * every reply is decoded with its contract schema.
+ * reject with the bridge's message. `body` is the request's JSON body, if it
+ * has one; only the webview's routes of the Desktop API cross IPC.
  */
-export async function bridgeRequest(route: string, body?: unknown): Promise<unknown> {
-  if (!isRoute(route)) {
-    throw Error('Unsupported desktop operation.');
+export function bridgeRequest(route: string, body?: unknown): Promise<unknown> {
+  const method = methods.get(route);
+  if (method === undefined) {
+    return Promise.reject(Error('Unsupported desktop operation.'));
   }
-  const contract = desktopRoutes[route];
-  const result = await desktop<unknown>('bridge_request', {
-    method: contract.method.toUpperCase(),
-    route,
-    body: 'input' in contract ? await Schema.decodeUnknownPromise(contract.input)(body) : null,
-  });
-  return Schema.decodeUnknownPromise(contract.output)(result);
+  return desktop('bridge_request', { method, route, body: body ?? null });
 }
