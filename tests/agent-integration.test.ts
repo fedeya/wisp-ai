@@ -17,7 +17,7 @@ import { MemoryHistory } from '@wisp/agent/memory-history';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';
-import { ReplyProjection } from '@wisp/server/reply-stream';
+import { ReplyProjection } from '@wisp/server/reply-projection';
 import { turnInput } from '@wisp/server/context';
 import { rebuildHistory } from '../apps/server/src/chat/history.ts';
 import { replyContent } from '../apps/server/src/chat/replies/content.ts';
@@ -69,10 +69,8 @@ test(
       if (req.url === '/present') {
         try {
           const data = JSON.parse(body) as { callId: string; presentation: unknown };
-          const accepted = await activeProjection!.acceptPresentation(
-            data.callId,
-            data.presentation,
-            AbortSignal.timeout(10000),
+          const accepted = await Effect.runPromise(
+            activeProjection!.acceptPresentation(data.callId, data.presentation),
           );
           res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(accepted));
         } catch (error) {
