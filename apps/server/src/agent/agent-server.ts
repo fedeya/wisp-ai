@@ -15,7 +15,7 @@ import { wowheadQuery, type WebSearchQuery } from '@wisp/protocol/search';
 import type { Chat } from '../chat/events.ts';
 import type { TurnRunner } from '#/turns';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
-import type { RoutineStore } from '../routines/routine-store.ts';
+import type { RoutineRepository } from '../routines/repo.ts';
 import type { PanelStore } from '../panels/panel-store.ts';
 import type { TheWoWDB } from '../integrations/thewowdb/index.ts';
 import type { Simulator } from '../integrations/simulation/simulator.ts';
@@ -39,7 +39,7 @@ interface AgentDependencies {
   modelFailures?: ModelFailures;
   webSearch: WowheadSearch;
   capabilitySettings: { enabled: (id: string) => boolean };
-  routineStore: RoutineStore;
+  routineRepository: RoutineRepository['Service'];
   panelStore: PanelStore;
   database: TheWoWDB['Service'];
   simulator: Simulator['Service'];
@@ -78,7 +78,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     connections,
     webSearch,
     capabilitySettings,
-    routineStore,
+    routineRepository,
     panelStore,
     database,
     simulator,
@@ -305,8 +305,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     }
     const { input } = data;
     const routines = ['save', 'pause', 'resume', 'remove'].includes(input.operation)
-      ? await routineStore.mutate(chat.characterKey, input, chat.id)
-      : routineStore.list(chat.characterKey);
+      ? await runPromise(routineRepository.mutate(chat.characterKey, input, chat.id))
+      : await runPromise(routineRepository.list(chat.characterKey));
     await runPromise(snapshot.invalidate);
     return input.operation === 'catalog'
       ? {
@@ -319,11 +319,13 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       : input.operation === 'get'
         ? {
             routine: routines.find((r) => r.id === input.id) || null,
-            runs: routineStore.history({
-              characterKey: chat.characterKey,
-              routineId: input.id,
-              limit: 20,
-            }),
+            runs: await runPromise(
+              routineRepository.history({
+                characterKey: chat.characterKey,
+                routineId: input.id,
+                limit: 20,
+              }),
+            ),
           }
         : { routines };
   });

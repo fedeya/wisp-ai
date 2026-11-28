@@ -14,7 +14,6 @@
   },
   "exports": {
     "./package.json": "./package.json",
-    "./routines": "./src/routines/routine-store.ts",
     "./agent-process": "./src/agent/agent-process.ts",
     "./agent-session": "./src/agent/agent-session.ts",
     "./capability-settings": "./src/capabilities/index.ts",

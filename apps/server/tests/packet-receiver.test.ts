@@ -16,12 +16,29 @@ import * as Turns from '#/turns';
 import type { TurnRequest } from '#/turns';
 import { current, sessionState } from './session-fixture.ts';
 import { unsavedCapabilities } from './capabilities/fixture.ts';
-import { RoutineStore } from '../src/routines/routine-store.ts';
+import { RoutineRepository } from '../src/routines/repo.ts';
 import { ApplicationDatabase } from '../src/application-database.ts';
 import { PanelStore } from '../src/panels/panel-store.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { gameEvent } from './game-event-fixture.ts';
 import type { AccountModel } from '../src/chat/chat-model.ts';
+
+const unused = () => Effect.die(new Error('The packet receiver test does not expect this call'));
+
+/** A routine repository with the operations a test gives; the others die if called. */
+const routinesWith = (operations: Partial<RoutineRepository['Service']>) =>
+  RoutineRepository.of({
+    list: unused,
+    history: unused,
+    getRun: unused,
+    mutate: unused,
+    observe: unused,
+    claim: unused,
+    finish: unused,
+    skip: unused,
+    defer: unused,
+    ...operations,
+  });
 
 function fixture(
   overrides: Partial<Parameters<typeof createPacketReceiver>[0]> = {},
@@ -49,7 +66,7 @@ function fixture(
       integrationState: capabilities.integrations,
       engine: { end },
       models: { models: Effect.promise(() => models()) },
-      routineStore: new RoutineStore(database),
+      routineRepository: routinesWith({}),
       panelStore: new PanelStore(database),
       memoryRepository: { read: () => Effect.succeed([]), update: () => Effect.succeed([]) },
       catalog: { refresh: Effect.void },
@@ -349,11 +366,11 @@ test('a packet waits for character adoption before handling its routine event', 
       calls.push('adopt');
     }),
   );
-  const observe = vi.fn(async () => void calls.push('observe'));
+  const observe = vi.fn(() => Effect.sync(() => void calls.push('observe')));
   // Routines are on in the default catalog.
   const f = fixture({
     adoptCharacter,
-    routineStore: { observe } as unknown as RoutineStore,
+    routineRepository: routinesWith({ observe }),
   });
   const character = {
     status: 'available',

@@ -5,19 +5,26 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { inspect as inspectError, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import type { ApplicationDatabase } from '../src/application-database.ts';
 import { databaseScope } from './database-fixture.ts';
-import { RoutineStore } from '../src/routines/routine-store.ts';
+import { RoutineRepository } from '../src/routines/repo.ts';
+import { storage } from './storage-fixture.ts';
 import { PanelStore } from '../src/panels/panel-store.ts';
 import { ChatStore } from '../src/chat/chat-store.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { Schema } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine } from '@wisp/protocol/routines';
 
 const decodeSavedRoutine = Schema.decodeUnknownSync(savedRoutine, rejectUnknownKeys);
+
+/** Runs `work` on a routine repository with its own connection to `file`, then closes it. */
+const withRoutines = <A, E>(
+  file: string,
+  work: (routines: RoutineRepository['Service']) => Effect.Effect<A, E>,
+) => Effect.runPromise(Effect.flatMap(RoutineRepository, work).pipe(Effect.provide(storage(file))));
 
 const routine = decodeSavedRoutine({
   id: 'review',
@@ -119,12 +126,13 @@ test('imports all product data into the same database as chats, retaining exact 
       await chats.close();
     }
     await openDb(file).initializeProducts();
-    const routines = new RoutineStore(openDb(file));
-    await routines.load();
+    const [listed, history] = await withRoutines(file, (routines) =>
+      Effect.all([routines.list(), routines.history()]),
+    );
     const panels = new PanelStore(openDb(file));
     await panels.load();
-    expect(routines.list()).toEqual([routine]);
-    expect(routines.history()).toEqual([run]);
+    expect(listed).toEqual([routine]);
+    expect(history).toEqual([run]);
     expect(panels.panels).toEqual([panel]);
     expect(await openMemory(openDb(file)).read('character', 'mage')).toEqual(memory.entries);
     for (const [name, original] of sources) {
@@ -254,19 +262,20 @@ test('a failed memory insert rolls back the product import and leaves it retryab
 test('deletions remain authoritative after restart even when legacy files are stale or invalid', async () =>
   fixture(async (root, file, openDb, openMemory) => {
     await legacy(root);
-    const routines = new RoutineStore(openDb(file));
-    await routines.load();
-    await routines.mutate('mage', { operation: 'remove', id: routine.id });
+    await withRoutines(file, (routines) =>
+      routines.mutate('mage', { operation: 'remove', id: routine.id }),
+    );
     const panels = new PanelStore(openDb(file));
     await panels.load();
     await panels.mutate('mage', { operation: 'remove', id: panel.id });
     await openMemory(openDb(file)).update('character', 'mage', 'guide');
     await writeFile(path.join(root, 'routines.json'), 'invalid stale JSON');
     await writeFile(path.join(root, 'memory', memoryName), 'invalid stale JSON');
-    const reopened = new RoutineStore(openDb(file));
-    await reopened.load();
-    expect(reopened.list()).toEqual([]);
-    expect(reopened.history()).toEqual([run]);
+    const [listed, history] = await withRoutines(file, (routines) =>
+      Effect.all([routines.list(), routines.history()]),
+    );
+    expect(listed).toEqual([]);
+    expect(history).toEqual([run]);
     const reopenedPanels = new PanelStore(openDb(file));
     await reopenedPanels.load();
     expect(reopenedPanels.panels).toEqual([]);
@@ -275,16 +284,21 @@ test('deletions remain authoritative after restart even when legacy files are st
 
 test('independent stores preserve concurrent edits and a routine can only be claimed once', async () =>
   fixture(async (_root, file, openDb, openMemory) => {
-    const first = new RoutineStore(openDb(file)),
-      second = new RoutineStore(openDb(file));
-    await Promise.all([first.load(), second.load()]);
-    await Promise.all([
-      first.mutate('mage', { operation: 'save', routine }, undefined, 0),
-      second.mutate('warrior', { operation: 'save', routine }, undefined, 0),
+    // Each store has its own connection; the routine's pending event makes it due at once.
+    const [first, second] = await Promise.all([
+      withRoutines(file, (routines) =>
+        routines
+          .mutate('mage', { operation: 'save', routine })
+          .pipe(Effect.andThen(routines.claim('mage'))),
+      ),
+      withRoutines(file, (routines) =>
+        routines
+          .mutate('warrior', { operation: 'save', routine })
+          .pipe(Effect.andThen(routines.claim('mage'))),
+      ),
     ]);
-    const claims = await Promise.all([first.claim('mage', 1000000), second.claim('mage', 1000000)]);
-    expect(claims.filter(Boolean)).toHaveLength(1);
-    expect(second.list()).toHaveLength(2);
+    expect([first, second].filter(Option.isSome)).toHaveLength(1);
+    expect(await withRoutines(file, (routines) => routines.list())).toHaveLength(2);
     const p1 = new PanelStore(openDb(file)),
       p2 = new PanelStore(openDb(file));
     await Promise.all([
@@ -379,20 +393,24 @@ test('memory rolls back a deletion if reordering the remaining entries fails', a
 
 test('a failed SQL mutation rolls back records and the next valid mutation still works', async () =>
   fixture(async (_root, file, openDb) => {
-    const routines = new RoutineStore(openDb(file));
-    await routines.mutate('mage', { operation: 'save', routine }, undefined, 0);
+    const saved = await withRoutines(file, (routines) =>
+      routines.mutate('mage', { operation: 'save', routine }),
+    );
+    const nextAt = saved[0]?.nextAt;
     inspect(file, (db) =>
       db.exec(
         "CREATE TRIGGER reject_run BEFORE INSERT ON routine_runs BEGIN SELECT RAISE(ABORT, 'disk write rejected'); END",
       ),
     );
-    await expect(routines.claim('mage', 1000000)).rejects.toMatchObject({
-      cause: { message: 'disk write rejected' },
-    });
+    const failed = await withRoutines(file, (routines) => routines.claim('mage').pipe(Effect.flip));
+    expect(failed).toMatchObject({ _tag: 'RoutineStorageError', operation: 'write' });
+    expect(inspectError(failed, { depth: 10 })).toContain('disk write rejected');
     inspect(file, (db) => {
       expect(db.prepare('SELECT count(*) AS n FROM routine_runs').get()!.n).toBe(0);
-      expect(db.prepare('SELECT next_at FROM routines').get()!.next_at).toBe(60000);
+      expect(db.prepare('SELECT next_at FROM routines').get()!.next_at).toBe(nextAt);
       db.exec('DROP TRIGGER reject_run');
     });
-    expect(await routines.claim('mage', 1000000)).not.toBeNull();
+    expect(Option.isSome(await withRoutines(file, (routines) => routines.claim('mage')))).toBe(
+      true,
+    );
   }));

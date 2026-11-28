@@ -58,7 +58,7 @@ import * as Everloot from '@wisp/agent/everloot';
 import * as SecretVault from './platform/secret-vault.ts';
 import { startDesktopServer } from './api/desktop-server.ts';
 import { listenOnLoopback } from './loopback-server.ts';
-import { RoutineStore } from './routines/routine-store.ts';
+import * as Routines from './routines/repo.ts';
 import * as ModelConnections from './models/connections.ts';
 import * as ModelCatalog from './models/catalog.ts';
 import { resolveDefaultModel } from './chat/chat-model.ts';
@@ -116,6 +116,8 @@ const sqlLayer = Layer.unwrap(
     return Sql.layer(applicationDatabaseFile(paths.runtime));
   }),
 ).pipe(Layer.provide([AppConfig.layer, wowPlatform]));
+// The repositories run the legacy JSON import before they use their tables.
+const productImportLayer = ProductImport.layer.pipe(Layer.provide(sqlLayer));
 const modelConnectionsLayer = ModelConnections.layer.pipe(
   Layer.provide([
     AppConfig.layer,
@@ -151,9 +153,10 @@ export const ServerServices = Layer.mergeAll(
   capabilitySettingsLayer,
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
-  ProductImport.layer.pipe(Layer.provide(sqlLayer)),
+  productImportLayer,
   MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
   CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
+  Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
 );
 
 /** The migrated services; `main.ts` and `startServer` provide it. */
@@ -325,8 +328,7 @@ export const makeServer = Effect.fn('Server.make')(
     });
     const panelStore = new PanelStore(applicationDatabase);
     yield* startup(() => panelStore.load());
-    const routineStore = new RoutineStore(applicationDatabase);
-    yield* startup(() => routineStore.load());
+    const routineRepository = yield* Routines.RoutineRepository;
     const simulatorAvailable = yield* simulator.available;
     yield* capabilitySettings.setAvailability({
       'integration:wowsims': {
@@ -383,7 +385,8 @@ export const makeServer = Effect.fn('Server.make')(
     let appUpdateVersion: string | null = null;
     const publisher = yield* SnapshotPublisher.make({
       transport: Effect.sync(() => Option.fromNullishOr(transport.current())),
-      inputs: Effect.sync(() => {
+      // A routine read that fails is a defect here, as its throw was before.
+      inputs: Effect.gen(function* () {
         const { currentCharacterKey: character, modelCatalog: catalog } = session();
         return {
           connected: engineReady.isOpen(),
@@ -393,9 +396,15 @@ export const makeServer = Effect.fn('Server.make')(
           contextWindowTokens: catalog.find((m) => m.slug === defaultModel())?.contextWindow,
           defaultModel: defaultModel(),
           panels: character ? panelStore.list(character) : [],
-          routines: character ? routineStore.list(character) : [],
+          routines: character ? yield* Effect.orDie(routineRepository.list(character)) : [],
           routineRuns: character
-            ? routineStore.history({ characterKey: character, includeSilent: false, limit: 50 })
+            ? yield* Effect.orDie(
+                routineRepository.history({
+                  characterKey: character,
+                  includeSilent: false,
+                  limit: 50,
+                }),
+              )
             : [],
           routinesAllowed: !!character && capabilityReads.enabled('tool:manage_routine'),
           capabilities: capabilityReads.snapshot(),
@@ -502,9 +511,7 @@ export const makeServer = Effect.fn('Server.make')(
       isCustomMcpConnection: (name) => Object.hasOwn(mcpManager.servers, name.replace(/-/g, '_')),
     }).pipe(Effect.provideService(SnapshotPublisher.SnapshotPublisher, publisher));
     // Closing stops the ticks once a routine that is running has finished.
-    yield* RoutineScheduler.start(routineStore).pipe(
-      Effect.provideService(Turns.TurnRunner, turns),
-    );
+    yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
     const adoptCharacter = yield* createCharacterAdoption({ panelStore });
     const receivePacket = yield* createPacketReceiver({
       telemetry,
@@ -513,7 +520,7 @@ export const makeServer = Effect.fn('Server.make')(
       integrationState,
       capabilitySettings,
       models: modelConnections,
-      routineStore,
+      routineRepository,
       panelStore,
       memoryRepository,
       catalog: modelCatalog,
@@ -558,7 +565,7 @@ export const makeServer = Effect.fn('Server.make')(
         connections,
         webSearch,
         capabilitySettings: capabilityReads,
-        routineStore,
+        routineRepository,
         panelStore,
         database,
         simulator,
@@ -638,8 +645,8 @@ export const makeServer = Effect.fn('Server.make')(
           ...p,
           character: characterLabel(p.characterKey, characters, ' - '),
         })),
-        routines: routineStore.list(),
-        routineRuns: routineStore.history({ includeSilent: false, limit: 200 }),
+        routines: yield* routineRepository.list(),
+        routineRuns: yield* routineRepository.history({ includeSilent: false, limit: 200 }),
         characters,
         appUpdate: appUpdateVersion,
         features: yield* features.state,
@@ -655,7 +662,7 @@ export const makeServer = Effect.fn('Server.make')(
       capabilitySettings,
       mcpManager,
       panelStore,
-      routineStore,
+      routineRepository,
       accountOperation: accounts.run,
       readSimulationCharacter,
       setCapability: mcpCapabilities.setCapability,

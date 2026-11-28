@@ -1,21 +1,19 @@
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import { describe, expect, it } from '@effect/vitest';
 import { vi } from 'vitest';
-import { Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect';
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } from 'effect';
 import { TestClock } from 'effect/testing';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { routineDefinition } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState, type RoutinePresence, type Session } from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
-import { ApplicationDatabase } from '../../src/application-database.ts';
 import type { Chat } from '../../src/chat/events.ts';
 import { bridgeLogging } from '../../src/logger.ts';
-import { RoutineStore } from '../../src/routines/routine-store.ts';
+import { RoutineRepository } from '../../src/routines/repo.ts';
 import { start } from '../../src/routines/scheduler.ts';
 import { logged } from '../logged.ts';
 import { current, sessionState } from '../session-fixture.ts';
+import { storage, temporaryDatabase } from '../storage-fixture.ts';
 
 const decodeDefinition = Schema.decodeUnknownSync(routineDefinition);
 
@@ -28,22 +26,14 @@ function signal() {
   return { promise, resolve };
 }
 
-/** A routine store on a database in a temporary folder, removed with the scope. */
-const temporaryStore = Effect.acquireRelease(
-  Effect.promise(async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'wisp-routine-scheduler-'));
-    const database = new ApplicationDatabase(path.join(root, 'wisp.sqlite'));
-    return { root, database, store: new RoutineStore(database) };
-  }),
-  ({ root, database }) =>
-    Effect.promise(async () => {
-      await database.close();
-      await rm(root, { recursive: true, force: true });
-    }),
-).pipe(Effect.map(({ store }) => store));
+/** The routine repository on a database in a temporary folder, closed and removed with the scope. */
+const temporaryRoutines = Effect.gen(function* () {
+  const file = yield* temporaryDatabase;
+  return Context.get(yield* Layer.build(storage(file)), RoutineRepository);
+}).pipe(Effect.provide(NodeServices.layer));
 
 interface SchedulerOptions {
-  readonly store: RoutineStore;
+  readonly routines: RoutineRepository['Service'];
   readonly session: SessionState['Service'];
   readonly run: (turn: TurnRequest) => Effect.Effect<void>;
   /** Whether a finished routine chat failed on a usage limit. */
@@ -53,10 +43,11 @@ interface SchedulerOptions {
 /** Starts the scheduler in a scope of its own; `stop` closes it. */
 const startScheduler = Effect.fnUntraced(function* (options: SchedulerOptions) {
   const scope = yield* Scope.make();
-  yield* start(options.store).pipe(
+  yield* start().pipe(
     Scope.provide(scope),
     Effect.provide(
       Layer.mergeAll(
+        Layer.succeed(RoutineRepository, options.routines),
         Layer.succeed(SessionState, options.session),
         Layer.mock(CapabilitySettings, {
           agentFile: 'agent-capabilities.json',
@@ -84,39 +75,38 @@ const presenceAt = (at: number, context: unknown = { character: 'mage' }): Routi
 describe('RoutineScheduler', () => {
   it.effect('pausing while claim awaits dispatch blocks a run even with the same updatedAt', () =>
     Effect.gen(function* () {
-      const store = yield* temporaryStore;
+      const routines = yield* temporaryRoutines;
       const start = 1_000_000;
-      yield* Effect.promise(() =>
-        store.mutate(
-          'mage',
-          {
-            operation: 'save',
-            routine: decodeDefinition({
-              id: 'review',
-              title: 'Review',
-              instruction: 'Review current state.',
-              triggers: [{ kind: 'event', event: 'bags_changed' }],
-              cooldownSeconds: 60,
-            }),
-          },
-          undefined,
-          start,
-        ),
-      );
-      yield* Effect.promise(() =>
-        store.observe('mage', { event: 'bags_changed', values: {} }, start),
-      );
-      const claim = store.claim.bind(store);
-      const claimed = signal();
-      const releaseClaim = signal();
-      const claimSpy = vi.spyOn(store, 'claim').mockImplementationOnce(async (...args) => {
-        const result = await claim(...args);
-        expect(result?.routine.updatedAt).toBe(start);
-        expect(result?.routine.enabled).toBe(true);
-        claimed.resolve();
-        await releaseClaim.promise;
-        return result;
+      yield* TestClock.setTime(start);
+      yield* routines.mutate('mage', {
+        operation: 'save',
+        routine: decodeDefinition({
+          id: 'review',
+          title: 'Review',
+          instruction: 'Review current state.',
+          triggers: [{ kind: 'event', event: 'bags_changed' }],
+          cooldownSeconds: 60,
+        }),
       });
+      yield* routines.observe('mage', { event: 'bags_changed', values: {} });
+      const claimed = yield* Deferred.make<void>();
+      const releaseClaim = yield* Deferred.make<void>();
+      let claims = 0;
+      // The first claim waits after claiming, so the routine can be paused meanwhile.
+      const claiming = {
+        ...routines,
+        claim: (characterKey: string) =>
+          Effect.gen(function* () {
+            const result = yield* routines.claim(characterKey);
+            if (++claims === 1) {
+              expect(Option.getOrUndefined(result)?.routine.updatedAt).toBe(start);
+              expect(Option.getOrUndefined(result)?.routine.enabled).toBe(true);
+              yield* Deferred.succeed(claimed, undefined);
+              yield* Deferred.await(releaseClaim);
+            }
+            return result;
+          }),
+      };
       let settled = signal();
       // The scheduler commits once a dispatch settles.
       const session = sessionState(
@@ -137,74 +127,63 @@ describe('RoutineScheduler', () => {
       // Start one tick before the mutation timestamp, so save, claim and pause
       // all happen in the same millisecond.
       yield* TestClock.setTime(start - 3000);
-      const { stop } = yield* startScheduler({ store, session, run });
+      const { stop } = yield* startScheduler({ routines: claiming, session, run });
       yield* TestClock.adjust('3 seconds');
-      yield* Effect.promise(() => claimed.promise);
-      expect(store.history()).toHaveLength(1);
-      expect(store.history()[0]?.status).toBe('running');
-      yield* Effect.promise(() =>
-        store.mutate('mage', { operation: 'pause', id: 'review' }, undefined, start),
-      );
-      expect(store.list('mage')[0]).toMatchObject({ enabled: false, updatedAt: start });
-      releaseClaim.resolve();
+      yield* Deferred.await(claimed);
+      expect(yield* routines.history()).toHaveLength(1);
+      expect((yield* routines.history())[0]?.status).toBe('running');
+      // The clock is at `start`: the pause keeps the routine's `updatedAt`.
+      yield* routines.mutate('mage', { operation: 'pause', id: 'review' });
+      expect((yield* routines.list('mage'))[0]).toMatchObject({ enabled: false, updatedAt: start });
+      yield* Deferred.succeed(releaseClaim, undefined);
       yield* Effect.promise(() => settled.promise);
       expect(run).not.toHaveBeenCalled();
       expect(state().chats).toEqual([]);
-      expect(store.history()).toEqual([]);
-      expect(store.list('mage')[0]?.enabled).toBe(false);
+      expect(yield* routines.history()).toEqual([]);
+      expect((yield* routines.list('mage'))[0]?.enabled).toBe(false);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
-      expect(claimSpy).toHaveBeenCalledTimes(1);
+      expect(claims).toBe(1);
 
       settled = signal();
       yield* TestClock.adjust('3 seconds');
       yield* Effect.promise(() => settled.promise);
       expect(run).not.toHaveBeenCalled();
-      expect(store.history()).toEqual([]);
+      expect(yield* routines.history()).toEqual([]);
       expect(state().chats).toEqual([]);
-      expect(store.list('mage')[0]?.enabled).toBe(false);
+      expect((yield* routines.list('mage'))[0]?.enabled).toBe(false);
 
-      const now = start + 3000;
-      yield* Effect.promise(() =>
-        store.mutate('mage', { operation: 'resume', id: 'review' }, undefined, now),
-      );
-      yield* Effect.promise(() =>
-        store.observe('mage', { event: 'bags_changed', values: {} }, now),
-      );
+      // The clock is at `start + 3000` now.
+      yield* routines.mutate('mage', { operation: 'resume', id: 'review' });
+      yield* routines.observe('mage', { event: 'bags_changed', values: {} });
       settled = signal();
       yield* TestClock.adjust('3 seconds');
       yield* Effect.promise(() => settled.promise);
       yield* stop;
       expect(run).toHaveBeenCalledTimes(1);
       expect(state().chats).toHaveLength(1);
-      expect(store.history()).toHaveLength(1);
-      expect(store.history()[0]?.status).toBe('done');
-      expect(store.list('mage')[0]?.enabled).toBe(true);
+      expect(yield* routines.history()).toHaveLength(1);
+      expect((yield* routines.history())[0]?.status).toBe('done');
+      expect((yield* routines.list('mage'))[0]?.enabled).toBe(true);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
     }).pipe(Effect.provide(bridgeLogging)),
   );
 
   it.effect('a 65-second automatic turn yields to the next routine without overlapping turns', () =>
     Effect.gen(function* () {
-      const store = yield* temporaryStore;
+      const routines = yield* temporaryRoutines;
       const start = 1_000_000;
+      yield* TestClock.setTime(start);
       for (const id of ['a', 'b']) {
-        yield* Effect.promise(() =>
-          store.mutate(
-            'mage',
-            {
-              operation: 'save',
-              routine: decodeDefinition({
-                id,
-                title: id,
-                instruction: 'Review current state.',
-                triggers: [{ kind: 'interval', seconds: 60 }],
-                cooldownSeconds: 60,
-              }),
-            },
-            undefined,
-            start,
-          ),
-        );
+        yield* routines.mutate('mage', {
+          operation: 'save',
+          routine: decodeDefinition({
+            id: id,
+            title: id,
+            instruction: 'Review current state.',
+            triggers: [{ kind: 'interval', seconds: 60 }],
+            cooldownSeconds: 60,
+          }),
+        });
       }
       yield* TestClock.setTime(start + 57000);
       const presence = presenceAt(start + 57000);
@@ -242,11 +221,11 @@ describe('RoutineScheduler', () => {
           chat.status = 'done';
           active--;
         });
-      const { stop } = yield* startScheduler({ store, session, run });
+      const { stop } = yield* startScheduler({ routines, session, run });
       yield* TestClock.adjust('3 seconds');
       yield* Effect.promise(() => startedA.promise);
       expect(selected).toEqual(['a']);
-      expect(store.history()[0]?.startedAt).toBe(start + 60000);
+      expect((yield* routines.history())[0]?.startedAt).toBe(start + 60000);
 
       // The running routine holds the ticks: none starts another turn.
       yield* TestClock.adjust('65 seconds');
@@ -257,7 +236,7 @@ describe('RoutineScheduler', () => {
       yield* session.stage((state) => ({ ...state, routinePresence: { ...presence, at } }));
       releaseA.resolve();
       yield* Effect.promise(() => settled.promise);
-      expect(store.history()[0]?.finishedAt).toBe(start + 125000);
+      expect((yield* routines.history())[0]?.finishedAt).toBe(start + 125000);
 
       // The next tick comes on the next 3-second window, a second later.
       settled = signal();
@@ -268,37 +247,31 @@ describe('RoutineScheduler', () => {
       expect(selected).toEqual(['a', 'b']);
       expect(active).toBe(1);
       expect(maxActive).toBe(1);
-      expect(store.history().map((entry) => entry.routineId)).toEqual(['a', 'b']);
-      expect(store.history()[1]?.startedAt).toBe(start + 126000);
+      expect((yield* routines.history()).map((entry) => entry.routineId)).toEqual(['a', 'b']);
+      expect((yield* routines.history())[1]?.startedAt).toBe(start + 126000);
       releaseB.resolve();
       yield* Effect.promise(() => settled.promise);
       yield* stop;
-      expect(store.history().map((entry) => entry.status)).toEqual(['done', 'done']);
+      expect((yield* routines.history()).map((entry) => entry.status)).toEqual(['done', 'done']);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
     }).pipe(Effect.provide(bridgeLogging)),
   );
 
   it.effect('closing the scope waits for the routine that is running', () =>
     Effect.gen(function* () {
-      const store = yield* temporaryStore;
+      const routines = yield* temporaryRoutines;
       const start = 1_000_000;
-      yield* Effect.promise(() =>
-        store.mutate(
-          'mage',
-          {
-            operation: 'save',
-            routine: decodeDefinition({
-              id: 'review',
-              title: 'Review',
-              instruction: 'Review current state.',
-              triggers: [{ kind: 'interval', seconds: 60 }],
-              cooldownSeconds: 60,
-            }),
-          },
-          undefined,
-          start,
-        ),
-      );
+      yield* TestClock.setTime(start);
+      yield* routines.mutate('mage', {
+        operation: 'save',
+        routine: decodeDefinition({
+          id: 'review',
+          title: 'Review',
+          instruction: 'Review current state.',
+          triggers: [{ kind: 'interval', seconds: 60 }],
+          cooldownSeconds: 60,
+        }),
+      });
       yield* TestClock.setTime(start + 57000);
       const session = sessionState({
         ...initialSession(),
@@ -314,7 +287,7 @@ describe('RoutineScheduler', () => {
           await release.promise;
           chat.status = 'interrupted';
         });
-      const { stop } = yield* startScheduler({ store, session, run });
+      const { stop } = yield* startScheduler({ routines, session, run });
       yield* TestClock.adjust('3 seconds');
       yield* Effect.promise(() => started.promise);
       const stopped = yield* Effect.forkChild(stop);
@@ -323,34 +296,28 @@ describe('RoutineScheduler', () => {
       release.resolve();
       yield* Fiber.await(stopped);
       // The run is recorded as it ended, not left running.
-      expect(store.history().map((entry) => entry.status)).toEqual(['interrupted']);
+      expect((yield* routines.history()).map((entry) => entry.status)).toEqual(['interrupted']);
     }).pipe(Effect.provide(bridgeLogging)),
   );
 
   it.effect('the scheduler skips unchanged quiet intervals and stops after a usage limit', () =>
     Effect.gen(function* () {
-      const store = yield* temporaryStore;
-      const save = (instruction: string, now: number) =>
-        Effect.promise(() =>
-          store.mutate(
-            'mage',
-            {
-              operation: 'save',
-              routine: decodeDefinition({
-                id: 'xp',
-                title: 'XP',
-                instruction,
-                triggers: [{ kind: 'interval', seconds: 60 }],
-                cooldownSeconds: 60,
-              }),
-            },
-            undefined,
-            now,
-          ),
-        );
+      const routines = yield* temporaryRoutines;
+      // Saved at the clock's time, which the test keeps in `now`.
+      const save = (instruction: string) =>
+        routines.mutate('mage', {
+          operation: 'save',
+          routine: decodeDefinition({
+            id: 'xp',
+            title: 'XP',
+            instruction,
+            triggers: [{ kind: 'interval', seconds: 60 }],
+            cooldownSeconds: 60,
+          }),
+        });
       let now = 1_000_000;
       yield* TestClock.setTime(now);
-      yield* save('Tell me when I can level up.', now);
+      yield* save('Tell me when I can level up.');
       let settled = signal();
       const session = sessionState(
         {
@@ -383,8 +350,12 @@ describe('RoutineScheduler', () => {
       const outcomes: Array<'quiet' | 'limit'> = ['quiet', 'quiet', 'quiet', 'limit'];
       const limited = new Set<Chat>();
       let runs = 0;
+      let claims = 0;
       const { stop } = yield* startScheduler({
-        store,
+        routines: {
+          ...routines,
+          claim: (characterKey) => Effect.suspend(() => (claims++, routines.claim(characterKey))),
+        },
         session,
         // The turn runner classifies limits from error codes; the text may not say so.
         usageLimited: (chat) => limited.has(chat),
@@ -420,10 +391,10 @@ describe('RoutineScheduler', () => {
       // Same XP, zone and quests: the next interval is dropped without a model turn.
       yield* minute();
       expect(runs).toBe(1);
-      expect(store.history()).toHaveLength(1);
+      expect(yield* routines.history()).toHaveLength(1);
 
       // Editing the routine evaluates the new instruction even with the same state.
-      yield* save('Tell me when I am close to leveling up.', now);
+      yield* save('Tell me when I am close to leveling up.');
       yield* minute();
       expect(runs).toBe(2);
 
@@ -435,17 +406,17 @@ describe('RoutineScheduler', () => {
       yield* nextQuests;
       yield* minute(400);
       expect(runs).toBe(4);
-      expect(store.history().at(-1)?.status).toBe('error');
+      expect((yield* routines.history()).at(-1)?.status).toBe('error');
 
       // Further intervals wait out the 30-minute pause: no tick dispatches.
-      const claims = vi.spyOn(store, 'claim');
+      const claimsBefore = claims;
       for (let i = 0; i < 5; i++) {
         yield* nextQuests;
         yield* present(100, now);
         yield* TestClock.adjust('60 seconds');
         now += 60_000;
       }
-      expect(claims).not.toHaveBeenCalled();
+      expect(claims).toBe(claimsBefore);
       expect(runs).toBe(4);
       yield* stop;
     }).pipe(Effect.provide(bridgeLogging)),
