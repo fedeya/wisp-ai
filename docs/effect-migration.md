@@ -390,7 +390,7 @@ merges.
       host uses (`desktop.json`, the bearer token, `/addon/transport`). The root
       `json-file.ts` goes with it.
 - [ ] Desktop client: `HttpApiClient` over an `HttpClient` that sends requests
-      through Tauri's `bridge_request`; removes `hono` from Desktop.
+      through Tauri's `server_request`; removes `hono` from Desktop.
       `desktop-routes.ts` types Desktop's Hono client, so this item and the
       previous one land together, or the client keeps the Hono types until it
       moves.
@@ -481,7 +481,7 @@ Independent of the other phases; these PRs can run in parallel.
 - [x] Build and staging scripts [#359](https://github.com/fedeya/wisp-ai/pull/359). `.github/actions/setup-simulator` runs
       `node scripts/simulator/verify.ts`, and `build-desktop` interrupts the
       other half when the engine build or the native compile fails.
-- [x] Verify and smoke scripts [#361](https://github.com/fedeya/wisp-ai/pull/361). `verify-installer` notices a bridge
+- [x] Verify and smoke scripts [#361](https://github.com/fedeya/wisp-ai/pull/361). `verify-installer` notices a server
       killed by a signal, and the release workflow's publish job installs the
       release tools in `.release-tools`. `scripts/` now has no scoreboard
       pattern but two allowed ones: `engine/content.ts`'s `Effect.run*` for the
@@ -515,11 +515,11 @@ usage errors print `effect/cli`'s help.
       `desktop-controller.ts` polls every 3 seconds. `AtomHttpApi` needs the
       Desktop API's `HttpApi`, and a prototype added 19 kB gzip and made
       `App.test.tsx` need asynchronous queries and a per-test registry. Until
-      then React and Zustand stay; the bridge calls, `work()` and the status
+      then React and Zustand stay; the server calls, `work()` and the status
       poll move onto Effect at the store's boundary, with the poll as a
       scheduled fiber the store owns. After phase 4, spike again with the real
       `AtomHttpApi`, starting with a per-test `RegistryProvider` helper.
-- [x] The interim step of that decision: the store's bridge and native calls,
+- [x] The interim step of that decision: the store's server and native calls,
       `work()`, the 3 s status poll and the `desktop-error` listener run as
       Effects on one runtime the store owns [#381](https://github.com/fedeya/wisp-ai/pull/381), and `Updates` and the
       updater window run their polls, checks and `update-progress` listener as
@@ -529,7 +529,7 @@ usage errors print `effect/cli`'s help.
       and copy-feedback timers, the components' own async calls
       (`StartupSettings`, `TelemetrySettings`, `ConnectionEditor`, `McpForm`,
       `native-shell.ts`, `onboarding-telemetry.ts`) and the Promise transports
-      under them (`api/index.ts`, `api/bridge-request.ts`, `api/desktop.ts`),
+      under them (`api/index.ts`, `api/server-request.ts`, `api/desktop.ts`),
       which phase 4 replaces.
 
 ### 9. Deferred behavior changes
