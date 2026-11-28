@@ -169,6 +169,19 @@ test('name checks read panel text line by line, after the reply', () => {
               columns: [{ label: 'Item' }, { label: 'Note' }],
               rows: [['Azure Silk Belt', 'Skip: requires Tailoring']],
             },
+            {
+              id: 'e',
+              kind: 'comparison',
+              items: [
+                {
+                  id: 'cap',
+                  label: 'Spider Silk Hood',
+                  value: 3,
+                  detail: 'Skip: requires Tailoring',
+                },
+              ],
+            },
+            { id: 'f', kind: 'stat', label: 'Spidersilk Boots', value: '+5 sp', detail: 'Avoid' },
             // A button shows its label; its prompt is the player's next question.
             {
               id: 'd',
@@ -185,9 +198,9 @@ test('name checks read panel text line by line, after the reply', () => {
   expect(text.startsWith(turn.reply)).toBe(true);
   expect(text).toContain('Other options?');
   expect(text).not.toContain('Can I get');
-  expect(recommendedByName(text, /Azure Silk (Hood|Belt)|Spidersilk Boots/i)).toEqual([
-    'Buy Azure Silk Hood',
-  ]);
+  expect(
+    recommendedByName(text, /Azure Silk (Hood|Belt)|Spidersilk Boots|Spider Silk Hood/i),
+  ).toEqual(['Buy Azure Silk Hood']);
 });
 
 test('linked items count only where the answer does not turn them down', () => {

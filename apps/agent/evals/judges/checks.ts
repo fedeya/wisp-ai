@@ -116,11 +116,15 @@ function displayed(node: PanelNode, refs: Record<string, Reference>): string[] {
       texts.push(...(node.rows ?? []).map((row) => row.join(' | ')));
       break;
     case 'comparison':
-      texts.push(...(node.items ?? []).flatMap((item) => [item.label, item.detail]));
+      // Each item stays one line, like a table row, so a detail that turns
+      // the item down still applies to its label.
+      texts.push(
+        ...(node.items ?? []).map((item) => [item.label, item.detail].filter(Boolean).join(' | ')),
+      );
       texts.push(node.winnerLabel);
       break;
     case 'stat':
-      texts.push(node.label, String(node.value ?? ''), node.detail);
+      texts.push([node.label, String(node.value ?? ''), node.detail].filter(Boolean).join(' | '));
       break;
     case 'reference':
       texts.push(node.reference ? refs[node.reference]?.label : undefined);
