@@ -30,6 +30,12 @@ import * as Everloot from '../src/integrations/everloot.ts';
 import * as McpConnection from '../src/integrations/mcp-connection.ts';
 import * as McpManager from '../src/integrations/mcp-manager.ts';
 import * as Mcp from '../src/integrations/mcp-tools.ts';
+import { at, defined } from './support.ts';
+
+// The saved file as the tests read it back: its servers are checked only as far as each test looks.
+const decodeSavedFile = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ servers: Schema.Record(Schema.String, Schema.Json) })),
+);
 
 const parseSetup = Schema.decodeUnknownSync(mcpSetup);
 
@@ -743,9 +749,7 @@ describe('McpManager settings', () => {
       const saved = yield* makeSaved(
         JSON.stringify({ servers: { first: valid, broken, last: valid } }),
       );
-      const written = Effect.map(Ref.get(saved.config), (text) =>
-        text === undefined ? undefined : JSON.parse(text),
-      );
+      const written = Effect.map(Ref.get(saved.config), (text) => decodeSavedFile(defined(text)));
       yield* Effect.gen(function* () {
         const manager = yield* McpManager.Service;
         yield* manager.load();
@@ -763,7 +767,7 @@ describe('McpManager settings', () => {
           'last',
           'added',
         ]);
-        assert.deepStrictEqual(afterSave.servers.broken, broken);
+        assert.deepStrictEqual(afterSave.servers['broken'], broken);
         assert.deepStrictEqual(
           (yield* manager.list()).map(({ name }) => name),
           ['first', 'last', 'added'],
@@ -772,15 +776,15 @@ describe('McpManager settings', () => {
         yield* manager.remove('last');
         const afterChanges = yield* written;
         assert.deepStrictEqual(Object.keys(afterChanges.servers), ['first', 'broken', 'added']);
-        assert.deepStrictEqual(afterChanges.servers.broken, broken);
+        assert.deepStrictEqual(afterChanges.servers['broken'], broken);
         // A server saved under the broken entry's name replaces it.
         yield* manager.save(
           parseSetup({ server: { name: 'broken', url: 'https://example.com/mcp' } }),
         );
         const afterReplace = yield* written;
         assert.deepStrictEqual(Object.keys(afterReplace.servers), ['first', 'broken', 'added']);
-        assert.strictEqual(afterReplace.servers.broken.url, 'https://example.com/mcp');
-        assert.strictEqual(afterReplace.servers.broken.extra, undefined);
+        assert.strictEqual(at(afterReplace.servers, 'broken', 'url'), 'https://example.com/mcp');
+        assert.strictEqual(at(afterReplace.servers, 'broken', 'extra'), undefined);
         // Removing by name removes a broken entry too.
         yield* Ref.set(saved.config, JSON.stringify({ servers: { first: valid, broken } }));
         yield* manager.load();

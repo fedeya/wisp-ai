@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from 'vitest';
-import { ConfigProvider, Effect, Layer, Logger, References } from 'effect';
+import { afterEach, assert, expect, test } from 'vitest';
+import { ConfigProvider, Effect, Layer, Logger, References, Schema } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as Game from '../src/host/game-access.ts';
 import * as Memory from '../src/host/memory.ts';
@@ -27,10 +27,20 @@ import {
 } from '../src/engine.ts';
 import * as MemoryHistory from '../src/session/memory-history.ts';
 import { gate } from './gate.ts';
+import { anyOf, defined, objectContaining } from './support.ts';
 
 afterEach(() => setAgentHost(undefined));
 
 type Item = Record<string, unknown>;
+const outputText = Schema.decodeUnknownSync(
+  Schema.Struct({ content: Schema.Array(Schema.Struct({ text: Schema.String })) }),
+);
+const decodeItem = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeTools = Schema.decodeUnknownSync(
+  Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+);
 const toolCall = (count: number, name: string, input: unknown): Item => ({
   id: 'tool-item-' + count,
   type: 'function_call',
@@ -64,7 +74,7 @@ function streamed(count: number, item: Item) {
             type: 'response.output_text.delta',
             item_id: item.id,
             output_index: 0,
-            delta: (item.content as { text: string }[])[0]!.text,
+            delta: defined(outputText(item).content[0]).text,
           },
         ];
   const response = { id: 'response-' + count, model: 'offline-test', created_at: 1 };
@@ -127,7 +137,7 @@ async function fixture(
     if (req.url?.startsWith('/session-model?')) {
       json({ model: 'offline-test', effort: 'provider-default', contextWindow });
     } else {
-      const request = JSON.parse(body) as Item;
+      const request = decodeItem(body);
       requests.push(request);
       const item = plan(requests.length, request);
       if (!item) {
@@ -151,7 +161,9 @@ async function fixture(
     }
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  const address = server.address();
+  assert(address !== null && typeof address === 'object', 'The server listens on a port');
+  const origin = 'http://127.0.0.1:' + address.port;
   setAgentHost({ origin, token: 'offline-token', capabilitiesFile: flags });
   // An in-memory log with the bridge store's rules: entries stay, compactions are entries.
   const memory = Effect.runSync(MemoryHistory.make);
@@ -261,7 +273,7 @@ const assistantEntry = (text: string): Entry => ({
   time: { created: 0 },
 });
 
-const toolNames = (request: Item) => (request.tools as { name: string }[]).map((tool) => tool.name);
+const toolNames = (request: Item) => decodeTools(request).tools.map((tool) => tool.name);
 
 test(
   'skills, deferred tools and history run through bridge events with a stable tool list',
@@ -288,19 +300,19 @@ test(
       expect(first.result).toEqual({ status: 'completed' });
 
       // Deferred tools stay behind tool_search/tool_call, so the list never changes.
-      const tools = toolNames(f.requests[0]!);
+      const tools = toolNames(defined(f.requests[0]));
       expect(tools).toEqual(
         expect.arrayContaining(['tool_search', 'tool_call', 'skill', 'wisp__present_ui']),
       );
       expect(tools).not.toContain('wow__get_settings');
       expect(f.requests.slice(0, 4).map(toolNames)).toEqual(Array(4).fill(tools));
-      expect(JSON.stringify(f.requests[1]!.input)).toContain('To change a setting');
-      expect(JSON.stringify(f.requests[2]!.input)).toContain('wow__get_settings');
+      expect(JSON.stringify(defined(f.requests[1]).input)).toContain('To change a setting');
+      expect(JSON.stringify(defined(f.requests[2]).input)).toContain('wow__get_settings');
       // The tool reached the bridge under this session, with schema defaults applied.
       expect(f.inspections).toEqual([
         expect.objectContaining({
           agentSession: session,
-          inspection: expect.objectContaining({ kind: 'settings' }),
+          inspection: objectContaining({ kind: 'settings' }),
         }),
       ]);
 
@@ -315,7 +327,7 @@ test(
       ]);
       expect(first.events).toContainEqual({
         type: 'call.settled',
-        data: expect.objectContaining({
+        data: objectContaining({
           callId: 'tool-call-3',
           outcome: 'completed',
           label: 'Read settings',
@@ -323,7 +335,7 @@ test(
       });
       expect(first.events).toContainEqual({
         type: 'content.completed',
-        data: expect.objectContaining({ kind: 'text', value: 'Offline integration passed.' }),
+        data: objectContaining({ kind: 'text', value: 'Offline integration passed.' }),
       });
       expect(first.events.filter((event) => event.type === 'usage.recorded')).toHaveLength(4);
       // The session belongs to its chat, and each model step's tokens add to its totals.
@@ -338,7 +350,7 @@ test(
       const second = await f.send(session, 'Any tip?');
       expect(second.result).toEqual({ status: 'completed' });
       expect(f.requests).toHaveLength(5);
-      const history = JSON.stringify(f.requests[4]!.input);
+      const history = JSON.stringify(defined(f.requests[4]).input);
       expect(history).toContain('Which addons do I have?');
       expect(history).toContain('tool-call-3');
       expect(history).toContain('Offline integration passed.');
@@ -352,7 +364,7 @@ test(
         'user',
         'assistant',
       ]);
-      expect(f.messagesOf(session)[3]!.entry).toMatchObject({
+      expect(defined(f.messagesOf(session)[3]).entry).toMatchObject({
         type: 'assistant',
         finish: 'tool-calls',
         tokens: { input: 20, output: 10 },
@@ -365,7 +377,7 @@ test(
           },
         ],
       });
-      expect(f.messagesOf(session).at(-1)!.entry).toMatchObject({
+      expect(defined(f.messagesOf(session).at(-1)).entry).toMatchObject({
         type: 'assistant',
         content: [{ type: 'tool', name: 'wisp__skip_tip', state: { status: 'completed' } }],
       });
@@ -400,7 +412,7 @@ test(
       expect(events.map((event) => event.type)).toEqual(
         expect.arrayContaining(['context.started', 'context.settled']),
       );
-      expect(events.find((event) => event.type === 'context.settled')!.data).toEqual({
+      expect(defined(events.find((event) => event.type === 'context.settled')).data).toEqual({
         kind: 'compaction',
         outcome: 'completed',
       });
@@ -408,16 +420,16 @@ test(
       expect(f.compactionsOf(session)).toEqual([
         {
           entry: { type: 'compaction', keptFrom: 4, summary: 'Summary of the quest plan.' },
-          model: expect.any(String),
+          model: anyOf(String),
         },
       ]);
       const stored = f.messagesOf(session);
       expect(stored).toHaveLength(14);
-      expect(f.history.entries(session)[12]!.entry.type).toBe('compaction');
+      expect(defined(f.history.entries(session)[12]).entry.type).toBe('compaction');
       expect(JSON.stringify(stored)).toContain('Question 1 ');
       expect(JSON.stringify(stored.at(-1))).toContain('Answer after compaction.');
       // The model reads the summary, then the four most recent turns.
-      const sent = JSON.stringify(f.requests.at(-1)!.input);
+      const sent = JSON.stringify(defined(f.requests.at(-1)).input);
       expect(sent).toContain('<conversation_summary>');
       expect(sent).toContain('Summary of the quest plan.');
       expect(sent).toContain('Question 2');
@@ -483,7 +495,7 @@ test(
       expect(f.inspections).toHaveLength(1);
       // The next turn's model sees the settings it already read.
       expect(f.messagesOf(session).map(({ entry }) => entry.type)).toEqual(['user', 'assistant']);
-      expect(f.messagesOf(session).at(-1)!.entry).toMatchObject({
+      expect(defined(f.messagesOf(session).at(-1)).entry).toMatchObject({
         type: 'assistant',
         content: [{ type: 'tool', id: 'tool-call-1', state: { status: 'completed' } }],
       });
@@ -556,7 +568,7 @@ test(
       expect(turn.events.filter((event) => event.type === 'call.requested')).toHaveLength(1);
       expect(f.requests).toHaveLength(1);
       // The step it stopped is logged, its call as still running.
-      expect(f.messagesOf(session).at(-1)!.entry).toMatchObject({
+      expect(defined(f.messagesOf(session).at(-1)).entry).toMatchObject({
         type: 'assistant',
         finish: 'interrupted',
         content: [
@@ -625,12 +637,12 @@ test(
           .messagesOf(session)
           .map(({ entry }) => (entry.type === 'synthetic' ? entry.kind : entry.type)),
       ).toEqual(['context', 'history', 'user', 'assistant', 'context', 'user', 'assistant']);
-      expect(f.messagesOf(session)[2]!.entry).toEqual({
+      expect(defined(f.messagesOf(session)[2]).entry).toEqual({
         type: 'user',
         content: [{ type: 'text', text: 'Where am I?' }],
       });
       // The model reads each turn as the one tagged message the bridge used to send.
-      expect(JSON.stringify(f.requests[1]!.input)).toContain(
+      expect(JSON.stringify(defined(f.requests[1]).input)).toContain(
         JSON.stringify(
           '<game_context>\n{"zone":"Orgrimmar"}\n</game_context>\n\n<user_message>\n"And now?"\n</user_message>',
         ).slice(1, -1),
