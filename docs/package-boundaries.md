@@ -66,13 +66,13 @@ active WoW session, mutations to shared player state, or access mediated by
 host-managed credentials. The host checks session ownership and permissions and
 provides the operation the tool needs. The tool decides how to use the result.
 
-[`Game.Service`](../apps/agent/src/host/game-access.ts) already lets the server or
-an eval supply live game access. Other calls through
-[`agent-rpc.ts`](../apps/agent/src/host/agent-rpc.ts) still discover a loopback
-host through global or environment configuration. Use supplied capabilities for
-in-process operations that really need the host, and keep RPC where a separate
-process needs it. Before replacing an RPC with a capability, check whether the
-work belongs in the agent in the first place.
+The agent asks through ports, services its host provides:
+[`Game.Service`](../apps/agent/src/host/game-access.ts) for live game access, and
+the [tool ports](../apps/agent/src/contract/tool-ports.ts) in `contract/` for
+panels, routines, simulations, the game database, web search, presentations
+and titles. The server implements them in process, and an eval supplies its
+own. Before adding a port, check whether the work belongs in the agent in the
+first place.
 
 - [`wow__dungeon_loot`](../apps/agent/src/wisp/tools/wow__dungeon_loot.ts)
   already does this: the agent selects drops from its bundled AtlasLoot data
@@ -86,7 +86,7 @@ work belongs in the agent in the first place.
 
 ### Give each application operation one owner
 
-The [agent handler](../apps/server/src/agent/agent-server.ts) and
+The [agent's memory port](../apps/server/src/memory/agent-access.ts) and
 [addon handler](../apps/server/src/game/packet-receiver.ts) can resolve identity
 and permissions differently. Both should delegate memory edits to the same
 host operation. That operation owns whose memory changes, the quota, and the

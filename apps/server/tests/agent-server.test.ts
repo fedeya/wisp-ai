@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import type { GameCall } from '@wisp/wow-bridge';
 import { createServer } from 'node:http';
 import { createAgentHandler } from '../src/agent/agent-server.ts';
-import { initialSession, layer as SessionStateLayer, SessionState } from '#/session';
+import { initialSession, SessionState } from '#/session';
 import { sessionState } from './session-fixture.ts';
 import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
 import { make as makeMemoryAccess } from '../src/memory/agent-access.ts';
@@ -15,13 +15,9 @@ async function serve(deps: Partial<Parameters<typeof createAgentHandler>[0]>) {
     runBridgeEffect(
       createAgentHandler({
         token: 'test',
-        currentTransport: () => 'addon',
         capabilitySettings: { enabled: () => true },
-        snapshot: { invalidate: Effect.void },
         ...deps,
-      } as unknown as Parameters<typeof createAgentHandler>[0]).pipe(
-        Effect.provide(SessionStateLayer),
-      ),
+      } as unknown as Parameters<typeof createAgentHandler>[0]),
     ),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -52,7 +48,7 @@ const workingChat = (proactive = false) => ({
   proactive,
 });
 
-test('agent server rejects bad tokens, unknown routes and oversized bodies', async () => {
+test('agent server rejects bad tokens and unknown routes, the tool routes included', async () => {
   const chat = workingChat();
   const server = await serve({ getChats: () => [chat] });
   try {
@@ -64,18 +60,25 @@ test('agent server rejects bad tokens, unknown routes and oversized bodies', asy
     expect(forbidden.status).toBe(403);
     expect(await forbidden.text()).toBe('Forbidden');
     expect((await server.post('/unknown', {})).status).toBe(404);
-    for (const route of ['/state', '/inspect', '/action', '/identity', '/memory']) {
+    for (const route of [
+      '/state',
+      '/inspect',
+      '/action',
+      '/identity',
+      '/memory',
+      '/title',
+      '/present',
+      '/panels',
+      '/routines',
+      '/simulate',
+      '/database',
+      '/wowhead',
+    ]) {
       expect((await server.post(route, {})).status).toBe(404);
     }
     expect(
       (await fetch(server.origin + '/title', { headers: { authorization: 'Bearer test' } })).status,
     ).toBe(404);
-    const large = await server.post('/title', { agentSession: 'eve', pad: 'x'.repeat(40000) });
-    expect(large.status).toBe(503);
-    expect(await large.text()).toBe('Request is too large');
-    const title = await server.post('/title', { agentSession: 'eve', title: 'Plan' });
-    expect(title.status).toBe(200);
-    expect(await title.json()).toEqual({ title: 'Plan' });
   } finally {
     await server.close();
   }
@@ -279,88 +282,5 @@ test('interrupting an in-process inspection aborts the pending game request', as
   } finally {
     client.abort();
     await reply;
-  }
-});
-
-test('web search reports its depth, provider and outcome without the query', async () => {
-  const chat = workingChat();
-  const search = vi
-    .fn()
-    .mockReturnValueOnce(
-      Effect.succeed({
-        status: 'available',
-        source: 'Web',
-        version: 'unspecified',
-        query: 'private query',
-        provider: 'Exa',
-        sources: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }],
-      }),
-    )
-    .mockReturnValueOnce(Effect.die(Error('Private provider failure')))
-    .mockReturnValueOnce(Effect.never);
-  const telemetry = { webSearch: vi.fn() };
-  const server = await serve({
-    getChats: () => [chat],
-    defaultModel: () => 'model',
-    telemetry,
-    webSearch: {
-      search,
-      provider: () => Effect.succeed('Exa'),
-      state: Effect.never,
-      save: () => Effect.never,
-      removeExa: Effect.never,
-      test: () => Effect.never,
-    },
-  });
-  try {
-    const found = await server.post('/wowhead', {
-      agentSession: 'eve',
-      query: 'private query',
-      depth: 'deep',
-    });
-    expect(found.status).toBe(200);
-    expect(telemetry.webSearch).toHaveBeenLastCalledWith({
-      depth: 'deep',
-      provider: 'Exa',
-      outcome: 'available',
-      duration: expect.any(Number),
-      resultCount: 2,
-    });
-    expect(
-      (await server.post('/wowhead', { agentSession: 'eve', query: 'private query' })).status,
-    ).toBe(503);
-    expect(telemetry.webSearch).toHaveBeenLastCalledWith({
-      depth: 'standard',
-      provider: undefined,
-      outcome: 'failed',
-      duration: expect.any(Number),
-      resultCount: 0,
-    });
-    // A hang-up cancels the search, which counts as unavailable from its provider.
-    const client = new AbortController();
-    const cancelled = server
-      .post(
-        '/wowhead',
-        { agentSession: 'eve', query: 'private query', depth: 'quick' },
-        {
-          signal: client.signal,
-        },
-      )
-      .catch(() => undefined);
-    await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(3));
-    client.abort();
-    await cancelled;
-    await vi.waitFor(() =>
-      expect(telemetry.webSearch).toHaveBeenLastCalledWith({
-        depth: 'quick',
-        provider: 'Exa',
-        outcome: 'unavailable',
-        duration: expect.any(Number),
-        resultCount: 0,
-      }),
-    );
-    expect(JSON.stringify(telemetry.webSearch.mock.calls)).not.toContain('private');
-  } finally {
-    await server.close();
   }
 });

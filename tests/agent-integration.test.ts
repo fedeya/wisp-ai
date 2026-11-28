@@ -12,7 +12,15 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setAgentHost } from '@wisp/agent/agent-host';
-import { make, layer as agentLayer, EngineConfig, SessionHistory } from '@wisp/agent/engine';
+import {
+  make,
+  layer as agentLayer,
+  EngineConfig,
+  HostError,
+  SessionHistory,
+} from '@wisp/agent/engine';
+import * as ReplyPresentation from '@wisp/agent/contract/reply-presentation';
+import * as ToolPorts from '@wisp/agent/contract/tool-ports';
 import type { TurnInput } from '@wisp/agent/engine';
 import * as MemoryHistory from '@wisp/agent/memory-history';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
@@ -65,18 +73,6 @@ test(
       }
       if (req.headers.authorization !== 'Bearer offline-token') {
         res.writeHead(401).end();
-        return;
-      }
-      if (req.url === '/present') {
-        try {
-          const data = JSON.parse(body) as { callId: string; presentation: unknown };
-          const accepted = await Effect.runPromise(
-            activeProjection!.acceptPresentation(data.callId, data.presentation),
-          );
-          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(accepted));
-        } catch (error) {
-          res.writeHead(503).end((error as Error).message);
-        }
         return;
       }
       requests.push(JSON.parse(body));
@@ -238,6 +234,23 @@ test(
         ),
         Layer.provide(
           Layer.succeed(EngineConfig, { origin: () => origin, token: 'offline-token' }),
+        ),
+        // Presentations reach the reply of the running turn, as the bridge's do.
+        Layer.provide(
+          Layer.succeed(
+            ReplyPresentation.Service,
+            ReplyPresentation.Service.of({
+              present: (_session, callId, presentation) =>
+                Effect.suspend(() =>
+                  activeProjection
+                    ? activeProjection.acceptPresentation(callId, presentation)
+                    : Effect.die('No turn is running'),
+                ).pipe(Effect.mapError((cause) => new HostError({ cause }))),
+            }),
+          ),
+        ),
+        Layer.provide(
+          ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
         ),
         Layer.provide(Mcp.layer([Everloot.profile])),
         Layer.provide(Capabilities.layerFromFile(() => flags)),

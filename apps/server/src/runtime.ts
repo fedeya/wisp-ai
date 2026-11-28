@@ -94,6 +94,17 @@ import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
 import * as AgentGameAccess from './game/agent-game-access.ts';
+import * as AgentTitle from '@wisp/agent/contract/conversation-title';
+import * as AgentDatabase from '@wisp/agent/contract/database';
+import * as AgentPanels from '@wisp/agent/contract/panels';
+import * as AgentPresentation from '@wisp/agent/contract/reply-presentation';
+import * as AgentRoutines from '@wisp/agent/contract/routines';
+import * as AgentSimulation from '@wisp/agent/contract/simulation';
+import * as AgentWebSearch from '@wisp/agent/contract/web-search';
+import * as TitleAccess from './chat/agent-access.ts';
+import * as PanelsAccess from './panels/agent-access.ts';
+import * as RoutinesAccess from './routines/agent-access.ts';
+import * as SimulationAccess from './integrations/simulation/agent-access.ts';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -282,11 +293,6 @@ export const makeServer = Effect.fn('Server.make')(
       connected: (model: string) => runSync(modelConnections.connected(model)),
     };
     const telemetry = yield* UsageTelemetry.UsageTelemetry;
-    const searchTelemetry = {
-      webSearch: (search: UsageTelemetry.WebSearchTelemetry) => {
-        runFork(telemetry.webSearch(search));
-      },
-    };
     const features = yield* Features.Features;
     const capabilitySettings = yield* Capabilities.CapabilitySettings;
     const integrationState = yield* Capabilities.IntegrationState;
@@ -310,7 +316,6 @@ export const makeServer = Effect.fn('Server.make')(
     const modelFailures = new ModelFailures();
     const webSearch = yield* WebSearch.WebSearch;
     yield* Effect.addFinalizer(() => chatgpt.cancel);
-    const database = yield* TheWoWDB.TheWoWDB;
     const memoryRepository = yield* MemoryRepository.MemoryRepository;
     const memorySnapshot = Effect.fn('Memory.snapshot')(function* (identity: string | undefined) {
       const preferences = yield* memoryRepository.read({
@@ -434,10 +439,35 @@ export const makeServer = Effect.fn('Server.make')(
       capabilitySettings: capabilityReads,
       mcpManager,
     });
+    // The agent changed routines or panels the addon snapshot shows.
+    const changed = { invalidate: Effect.suspend(() => publisher.invalidate) };
     const agentConfig = Agent.EngineConfig.of({
       origin: () => agentOrigin,
       token,
     });
+    // What the agent's tools ask of the server, besides the game and memory.
+    const agentPorts = Context.make(AgentPanels.Service, yield* PanelsAccess.make(changed)).pipe(
+      Context.add(AgentRoutines.Service, yield* RoutinesAccess.make(changed)),
+      Context.add(AgentTitle.Service, yield* TitleAccess.make()),
+      Context.add(AgentDatabase.Service, yield* TheWoWDB.makeAgentAccess()),
+      Context.add(
+        AgentWebSearch.Service,
+        yield* WebSearch.makeAgentAccess({ defaultModel: Effect.sync(defaultModel) }),
+      ),
+      Context.add(
+        AgentSimulation.Service,
+        yield* SimulationAccess.make({
+          readCharacter: (chat) => readCharacter(chat).pipe(Effect.mapError((e) => e.cause)),
+        }),
+      ),
+      Context.add(
+        AgentPresentation.Service,
+        // The turn runner starts the engine's turns, so it is made after the engine.
+        yield* Turns.makeAgentPresentation((chat, callId, presentation) =>
+          turns.present(chat, callId, presentation),
+        ),
+      ),
+    );
     const agentMcp = AgentMcp.layerWithPolicy({
       allowed: (server, tool) =>
         capabilityReads.enabled('mcp:' + server) &&
@@ -464,6 +494,7 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provide(Layer.succeed(AgentConfig.AgentConfig, yield* AgentConfig.AgentConfig)),
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),
+      Layer.provide(Layer.succeedContext(agentPorts)),
       Layer.provideMerge(bridgeLogging),
       // Turns run in the engine's own runtime: give it the server's configuration so
       // its environment reads match what the MCP manager saw when it was tested.
@@ -483,9 +514,6 @@ export const makeServer = Effect.fn('Server.make')(
         })
         .pipe(Effect.mapError(hostFailure));
     });
-    // For the agent server: rejects with what the read failed with, as before.
-    const readSimulationCharacter = (chat = 'desktop-simulation'): Promise<unknown> =>
-      runPromise(readCharacter(chat).pipe(Effect.mapError((error) => error.cause)));
     // A saved override changed a flag: the agent reads it on its next turn, the
     // addon on its next snapshot and the desktop on its next status poll. The
     // capabilities read the flags from `Features`, so they only need publishing.
@@ -563,23 +591,13 @@ export const makeServer = Effect.fn('Server.make')(
     yield* Effect.addFinalizer(() => transport.serialize(transport.disconnect));
     const server = createServer(
       yield* createAgentHandler({
-        telemetry: searchTelemetry,
         modelFailures,
         token,
         auth,
         connections,
         webSearch,
         capabilitySettings: capabilityReads,
-        routineRepository,
-        panelRepository,
-        database,
-        simulator,
         getChats: () => session().chats,
-        currentTransport: () => session().activeTransport,
-        defaultModel,
-        readSimulationCharacter,
-        presentReply: turns.present,
-        snapshot: publisher,
       }),
     );
     yield* releaseRuntimeResource(() => closeServer(server));
@@ -803,6 +821,8 @@ export const makeServer = Effect.fn('Server.make')(
     yield* Fiber.join(transportStartup);
     return {
       session: sessionState,
+      /** The ports the server gives the in-process agent's tools. */
+      agentPorts,
       receive: (packet: Parameters<typeof receive>[0]) => runPromise(receive(packet)),
     };
   },
