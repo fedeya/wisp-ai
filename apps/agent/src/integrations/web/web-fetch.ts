@@ -4,6 +4,7 @@ import * as NodeDns from '@effect/platform-node/NodeDns';
 import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
 import { Context, Effect, Layer, Option, Schema, SchemaGetter, Stream } from 'effect';
+import { Described } from '../../contract/tool-inputs.ts';
 import { errorText } from '../../execution/engine-errors.ts';
 import * as Impit from './impit-client.ts';
 import * as Tunnel from './public-web-tunnel.ts';
@@ -14,12 +15,12 @@ import * as Pages from './web-fetch-pages.ts';
  * decoded trimmed and without the tabs and newlines the parser drops.
  */
 const UrlString = (description: string) =>
-  Schema.String.check(
-    Schema.makeFilter((value: string) => URL.canParse(value.trim()) || 'Invalid URL', {
-      toJsonSchema: () => ({ format: 'uri' }),
-    }),
-  )
-    .annotate({ description })
+  Described(Schema.String, description)
+    .check(
+      Schema.makeFilter((value: string) => URL.canParse(value.trim()) || 'Invalid URL', {
+        toJsonSchema: () => ({ format: 'uri' }),
+      }),
+    )
     .pipe(
       Schema.decode({
         decode: SchemaGetter.transform((value: string) => value.trim().replaceAll(/[\t\n\r]/g, '')),
