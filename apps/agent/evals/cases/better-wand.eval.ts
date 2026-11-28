@@ -1,7 +1,7 @@
 import { describeEval, toolCalls } from 'vitest-evals';
 import { fedrathStubs } from '../fixtures/fedrath.ts';
 import { qualityJudges } from '../judges/quality-scorer.ts';
-import { avoidsTool, maxToolCalls } from '../judges/tool-calls.ts';
+import { avoidsTool, maxToolCalls, toolCallWith } from '../judges/tool-calls.ts';
 import { wispHarness } from '../runtime/harness.ts';
 
 const name = 'better-wand';
@@ -23,12 +23,9 @@ describeEval(
           stubs: fedrathStubs(),
         });
         expect.soft(result.output.reply.trim()).not.toBe('');
-        expect.soft(toolCalls(result)).toContainEqual(
-          expect.objectContaining({
-            name: 'wow__search_weapons',
-            arguments: expect.objectContaining({ weaponType: 'wands' }),
-          }),
-        );
+        expect
+          .soft(toolCalls(result))
+          .toContainEqual(toolCallWith('wow__search_weapons', { weaponType: 'wands' }));
       },
     );
   },

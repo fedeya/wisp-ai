@@ -1,3 +1,4 @@
+import { Schema } from 'effect';
 import { candidate, item, type Item } from './fedrath.ts';
 import moltenCore from './molten-core.json' with { type: 'json' };
 
@@ -145,14 +146,19 @@ export function gameItemReadings() {
   return { ...shadowfangReadings(), ...moltenCoreReadings() };
 }
 
+const MOLTEN_CORE_DROPS = Schema.decodeUnknownSync(
+  Schema.Record(
+    Schema.String,
+    Schema.Tuple([Schema.String, Schema.Number, Schema.Number, Schema.Number]),
+  ),
+)(moltenCore);
+
 // Molten Core's drops, named as AtlasLoot's source comments name them, with
 // Forever's item class and slot; level 60 raid gear with illustrative levels
 // and no stats, so the raid eval reads names, not upgrades for a level 21.
 function moltenCoreReadings() {
   const readings: Record<number, { kind: 'item' | 'other'; reading: Record<string, unknown> }> = {};
-  for (const [id, [name, classID, subclassID, inventory]] of Object.entries(
-    moltenCore as unknown as Record<string, [string, number, number, number]>,
-  )) {
+  for (const [id, [name, classID, subclassID, inventory]] of Object.entries(MOLTEN_CORE_DROPS)) {
     const slot = INVENTORY[inventory];
     readings[Number(id)] =
       (classID === 2 || classID === 4) && slot
@@ -173,15 +179,11 @@ function shadowfangReadings() {
   const readings: Record<number, { kind: 'item' | 'other'; reading: Record<string, unknown> }> = {};
   for (const [id, row] of Object.entries(ROWS)) {
     const [name, quality, itemLevel, requiredLevel, classID, subclassID, inventory, stats] = row;
-    const entry: Item = item(
-      Number(id),
-      name,
-      quality,
-      itemLevel,
-      requiredLevel,
-      INVENTORY[inventory]!,
-      stats,
-    );
+    const slot = INVENTORY[inventory];
+    if (!slot) {
+      throw Error('No slot for inventory type ' + inventory);
+    }
+    const entry: Item = item(Number(id), name, quality, itemLevel, requiredLevel, slot, stats);
     readings[Number(id)] = {
       kind: 'item',
       reading: {

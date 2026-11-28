@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Effect, Layer, Logger, Schema } from 'effect';
+import { Effect, Layer, Logger, Predicate, Schema } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import { inspectionResults, unavailableGameAccess } from '../../src/host/game-access.ts';
 import * as Game from '../../src/host/game-access.ts';
@@ -38,11 +38,14 @@ export interface WispInput {
   stubs: ToolStub[];
 }
 
+const decodeCapability = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String }));
+const decodeFailure = Schema.decodeUnknownSync(Schema.Struct({ message: Schema.String }));
+
 function matches(stub: ToolStub, tool: string, input: unknown) {
   if (stub.tool !== tool) {
     return false;
   }
-  const fields = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const fields = Predicate.isObject(input) ? input : {};
   return Object.entries(stub.match ?? {}).every(([key, rule]) => {
     const value = fields[key];
     return rule instanceof RegExp
@@ -139,7 +142,7 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
           events.push({
             type: 'tool_call',
             id: String(data.callId),
-            name: (data.capability as { name: string }).name,
+            name: decodeCapability(data.capability).name,
             arguments: args && typeof args === 'object' && !Array.isArray(args) ? args : undefined,
           });
         } else if (type === 'call.settled') {
@@ -147,7 +150,7 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
             type: 'tool_result',
             toolCallId: String(data.callId),
             content: toJsonValue(data.output),
-            error: data.outcome === 'failed' ? (data.error as { message: string }) : undefined,
+            error: data.outcome === 'failed' ? decodeFailure(data.error) : undefined,
           });
         } else if (type === 'usage.recorded') {
           steps++;

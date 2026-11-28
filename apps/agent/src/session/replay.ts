@@ -1,11 +1,6 @@
 import { createHash } from 'node:crypto';
-import type {
-  AssistantContent,
-  JSONValue,
-  ModelMessage,
-  ToolResultPart,
-  UserModelMessage,
-} from 'ai';
+import type { AssistantContent, ModelMessage, ToolResultPart, UserModelMessage } from 'ai';
+import { isJSONObject, isJSONValue } from '@ai-sdk/provider';
 import type { Message, Native, StoredMessage, Synthetic, Tool } from './session-message.ts';
 
 /** A compaction's summary, as the first exchange the model reads. */
@@ -98,8 +93,22 @@ function syntheticText(message: Synthetic) {
 export const INTERRUPTED_TOOL =
   'The turn stopped before this tool finished; its result is unknown.';
 
-const nativeOptions = (native: Native | undefined, own: boolean) =>
-  own && native ? { providerOptions: native as ProviderOptions } : {};
+/** The stored provider-native data as provider options, or nothing if it is not their shape. */
+function providerOptionsOf(native: Native): ProviderOptions | undefined {
+  const options: ProviderOptions = {};
+  for (const [provider, value] of Object.entries(native)) {
+    if (!isJSONObject(value)) {
+      return undefined;
+    }
+    options[provider] = value;
+  }
+  return options;
+}
+
+const nativeOptions = (native: Native | undefined, own: boolean) => {
+  const providerOptions = own && native ? providerOptionsOf(native) : undefined;
+  return providerOptions ? { providerOptions } : {};
+};
 
 function toolOutput(state: Tool['state']): ToolResultPart['output'] {
   switch (state.status) {
@@ -112,7 +121,9 @@ function toolOutput(state: Tool['state']): ToolResultPart['output'] {
         case 'text':
           return { type: 'text', value: state.output.text };
         case 'json':
-          return { type: 'json', value: state.output.value as JSONValue };
+          return isJSONValue(state.output.value)
+            ? { type: 'json', value: state.output.value }
+            : { type: 'error-text', value: 'The stored tool result is not valid JSON.' };
         case 'content':
           return { type: 'content', value: state.output.value as ContentOutput['value'] };
       }

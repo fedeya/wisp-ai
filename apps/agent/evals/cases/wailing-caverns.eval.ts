@@ -2,7 +2,7 @@ import { createJudge, describeEval, toolCalls } from 'vitest-evals';
 import { fedrathStubs } from '../fixtures/fedrath.ts';
 import { dungeonStubs, noLookupStubs } from '../fixtures/world.ts';
 import { qualityJudges } from '../judges/quality-scorer.ts';
-import { avoidsTool, maxToolCalls, presentedText } from '../judges/tool-calls.ts';
+import { avoidsTool, maxToolCalls, presentedText, toolCallWith } from '../judges/tool-calls.ts';
 import { wispHarness } from '../runtime/harness.ts';
 import type { WispInput } from '../runtime/harness.ts';
 
@@ -32,12 +32,9 @@ describeEval(
         });
         const presented = presentedText(result);
         expect.soft(result.output.reply.trim()).not.toBe('');
-        expect.soft(toolCalls(result), 'reads Wailing Caverns loot by its map ID').toContainEqual(
-          expect.objectContaining({
-            name: 'wow__dungeon_loot',
-            arguments: expect.objectContaining({ instanceMapId: 43 }),
-          }),
-        );
+        expect
+          .soft(toolCalls(result), 'reads Wailing Caverns loot by its map ID')
+          .toContainEqual(toolCallWith('wow__dungeon_loot', { instanceMapId: 43 }));
         expect
           .soft(presented, 'names drops that fill empty slots')
           .toMatch(

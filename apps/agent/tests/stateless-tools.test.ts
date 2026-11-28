@@ -1,4 +1,5 @@
 import { test } from 'vitest';
+import { Schema } from 'effect';
 import assert from 'node:assert/strict';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText, tool, stepCountIs } from 'ai';
@@ -6,13 +7,20 @@ import { effectToolInput } from '../src/tools/tool.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { subscriptionCallOptions } from '../src/models/model-tools.ts';
 
+const ModelRequest = Schema.Struct({
+  store: Schema.optionalKey(Schema.Boolean),
+  include: Schema.optionalKey(Schema.Array(Schema.String)),
+  input: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+});
+const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(ModelRequest));
+
 test('a stateless tool round trip resends encrypted reasoning instead of referencing unpersisted items', async () => {
-  const requests: { store?: boolean; include?: string[]; input: Record<string, unknown>[] }[] = [];
+  const requests: (typeof ModelRequest.Type)[] = [];
   let toolCalls = 0;
   const provider = createOpenAI({
     apiKey: 'test',
     fetch: async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)));
+      requests.push(decodeRequest(String(init?.body)));
       return Response.json({
         id: `response-${requests.length}`,
         created_at: 1,

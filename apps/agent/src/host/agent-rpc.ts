@@ -39,6 +39,10 @@ const post = (endpoint: RpcEndpoint, body: string, signal: AbortSignal): Promise
 
 const hostError = (cause: unknown) => new HostError({ cause });
 
+// Each endpoint's parser typed by its own output, so a generic `K` picks one without a cast.
+const rpcParsers: { [K in RpcEndpoint]: { parse: (input: unknown) => RpcOutput<K> } } =
+  rpcResponses;
+
 /**
  * Asks the bridge at `endpoint`. It fails when the request or the answer does
  * not match its schema, when the bridge answers with an error (`cause` is an
@@ -61,7 +65,7 @@ export const agentRPC = Effect.fn('agentRPC')(function* <K extends RpcEndpoint>(
     return yield* hostError(new Error(answer.text));
   }
   return yield* Effect.try({
-    try: () => rpcResponses[endpoint].parse(answer.json) as RpcOutput<K>,
+    try: () => rpcParsers[endpoint].parse(answer.json),
     catch: hostError,
   });
 });

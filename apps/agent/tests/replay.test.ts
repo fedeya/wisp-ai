@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
+import { Schema } from 'effect';
 import type { ModelMessage } from 'ai';
 import {
   INTERRUPTED_TOOL,
@@ -6,8 +7,10 @@ import {
   replayMessages,
   toolCallIdFor,
 } from '../src/session/replay.ts';
+import { Assistant as AssistantSchema } from '../src/session/session-message.ts';
 import type { Assistant, StoredMessage, Synthetic } from '../src/session/session-message.ts';
 import { stepMessage } from '../src/session/session-step.ts';
+import { defined } from './support.ts';
 
 const anthropicCall = 'toolu_01ABC.def';
 const user = (text: string, model: string): StoredMessage => ({
@@ -35,7 +38,10 @@ const turn = (model: string, id = 'call_abc123'): StoredMessage[] => [
   { message: step(id), model },
 ];
 
-const parts = (message: ModelMessage) => message.content as Record<string, unknown>[];
+const parts = (message: ModelMessage) => {
+  assert(typeof message.content !== 'string', 'Expected content parts');
+  return message.content;
+};
 
 test('the model that wrote a step reads it back as its own messages', () => {
   expect(replayMessages(turn('gpt-5'), { model: 'gpt-5' })).toEqual([
@@ -127,7 +133,9 @@ test('a step logged from the AI SDK replays as the messages it came from', () =>
   ]);
   expect(logged.content[3]).toMatchObject({ state: { status: 'error', error: 'Not connected' } });
   // The log is plain JSON that does not depend on the AI SDK's shapes.
-  const stored = JSON.parse(JSON.stringify(logged)) as Assistant;
+  const stored = Schema.decodeUnknownSync(Schema.fromJsonString(AssistantSchema))(
+    JSON.stringify(logged),
+  );
   expect(replayMessages([{ message: stored, model: 'm' }], { model: 'm' })).toEqual(response);
 });
 
@@ -137,7 +145,7 @@ test('another model reads no provider-native data and no reasoning', () => {
     provider: 'anthropic',
     modelId: 'claude-sonnet',
   });
-  const assistant = parts(replayed[1]!);
+  const assistant = parts(defined(replayed[1]));
   expect(assistant.map((part) => part.type)).toEqual(['text', 'tool-call']);
   expect(assistant.every((part) => !('providerOptions' in part))).toBe(true);
   // A step left with nothing readable is skipped.
@@ -211,12 +219,12 @@ test('a tool the turn stopped replays as interrupted; a provider tool answers in
     time: { created: 0 },
   };
   const [assistant, tool] = replayMessages([{ message: stopped, model: 'm' }], { model: 'm' });
-  expect(parts(assistant!).map((part) => part.type)).toEqual([
+  expect(parts(defined(assistant)).map((part) => part.type)).toEqual([
     'tool-call',
     'tool-call',
     'tool-result',
   ]);
-  expect(parts(tool!)).toEqual([
+  expect(parts(defined(tool))).toEqual([
     {
       type: 'tool-result',
       toolCallId: 'c1',
@@ -231,9 +239,7 @@ test('tool call IDs follow the target API, matching between call and result', ()
     replayMessages(turn('gpt-5', id), target).flatMap((message) =>
       typeof message.content === 'string'
         ? []
-        : parts(message)
-            .filter((part) => typeof part.toolCallId === 'string')
-            .map((part) => part.toolCallId),
+        : parts(message).flatMap((part) => ('toolCallId' in part ? [part.toolCallId] : [])),
     );
   const [claudeCall, claudeResult] = ids({ model: 'c', provider: 'anthropic' }, anthropicCall);
   expect(claudeCall).toBe('toolu_01ABC_def');

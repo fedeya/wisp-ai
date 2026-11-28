@@ -11,7 +11,7 @@ const platform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 /** Writes `content` to a file in a temporary directory removed with the test's scope. */
 const capabilities = Effect.fn('capabilities')(function* (
   content: unknown,
-  name = 'agent-capabilities.json',
+  name: string = 'agent-capabilities.json',
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

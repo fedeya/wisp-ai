@@ -1,7 +1,5 @@
-import { test, expect } from 'vitest';
+import { assert, test, expect } from 'vitest';
 import { Result } from 'effect';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { crc32 } from 'node:zlib';
 import {
   DOWNLINK_HELPERS,
@@ -12,19 +10,12 @@ import {
   encodeFrame,
   decodeFrame,
 } from '@wisp/wow-bridge/mailbox';
-
-const require = createRequire(import.meta.url);
-const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+import { createLuaRuntime, publishFrame } from './lua-runtime.ts';
 
 function transportHarness(start = true, beforeLoad = '') {
-  const L = lauxlib.luaL_newstate();
-  lualib.luaL_openlibs(L);
-  const run = (source: string) => {
-    if (lauxlib.luaL_dostring(L, to_luastring(source)) !== lua.LUA_OK) {
-      throw Error(to_jsstring(lua.lua_tolstring(L, -1)));
-    }
-  };
-  run(readFileSync('addon/tests/fixtures/transport.lua', 'utf8'));
+  const runtime = createLuaRuntime();
+  const { run } = runtime;
+  runtime.runFile('addon/tests/fixtures/transport.lua');
   run(`
 bit={bxor=function(a,b)return a~b end,band=function(a,b)return a&b end,rshift=function(a,b)return a>>b end}
 playerGuid=nil
@@ -69,9 +60,7 @@ ns.Core.Log=function(text)logs[#logs+1]=tostring(text)end
 `);
   run(beforeLoad);
   for (const name of ['Namespace.lua', 'Shared/Numbers.lua', 'Transport/Transport.lua']) {
-    run(
-      `assert(load(${JSON.stringify(readFileSync('addon/WispAI/' + name, 'utf8'))}))('WispAI',ns)`,
-    );
+    runtime.loadAddonFile(name);
   }
   const activate = () =>
     run(
@@ -95,19 +84,15 @@ ns.Core.Log=function(text)logs[#logs+1]=tostring(text)end
         }),
       );
       mutate?.(frame);
-      run(
-        `decodeMap[${JSON.stringify(payload)}]=${revision};` +
-          DOWNLINK_HELPERS.map(
-            (name, index) =>
-              `disk['${name}']=${Boolean(frame.readUInt8(index >> 3) & (1 << (index % 8)))}`,
-          ).join(';'),
-      );
+      runtime.globalTable('decodeMap').set(payload, revision);
+      publishFrame(runtime, frame, DOWNLINK_HELPERS);
     },
-    saved: () => {
-      lua.lua_getglobal(L, to_luastring('lastSavedUplink'));
-      const result = Buffer.from(lua.lua_tolstring(L, -1));
-      lua.lua_pop(L, 1);
-      return result;
+    saved: () => runtime.getGlobalBytes('lastSavedUplink'),
+    /** The uplink frame the game last saved. */
+    savedFrame: () => {
+      const frame = decodeFrame(runtime.getGlobalBytes('lastSavedUplink'));
+      assert(frame, 'the last saved uplink must be a valid frame');
+      return frame;
     },
   };
 }
@@ -354,16 +339,16 @@ assert(packets[2].context.characterRevision==12 and packets[2].context.questRevi
 assert(packets[3].type=='say' and packets[3].seq==packets[1].seq)
 assert(packets[3].messageId=='retry-me' and packets[3].session==packets[1].session)
 `);
-  const original = decodeFrame(h.saved())!;
+  const original = h.savedFrame();
   expect(original.payload.toString()).toBe('say');
   h.run('now=6.04;timers[.04]();assert(#logs==0)');
-  const handshake = decodeFrame(h.saved())!;
+  const handshake = h.savedFrame();
   expect(handshake.payload.toString()).toBe('hello');
   h.run('now=6.08;timers[.04]();assert(#logs==0)');
-  expect(decodeFrame(h.saved())!.payload.toString()).toBe('hello');
+  expect(h.savedFrame().payload.toString()).toBe('hello');
   // The retry waits for the read window after the handshake.
   h.run('now=6.34;timers[.04]();assert(#logs==0)');
-  const retry = decodeFrame(h.saved())!;
+  const retry = h.savedFrame();
   expect(retry.payload.toString()).toBe('say');
   expect(retry.sequence).not.toBe(original.sequence);
   expect(handshake.sequence).not.toBe(retry.sequence);

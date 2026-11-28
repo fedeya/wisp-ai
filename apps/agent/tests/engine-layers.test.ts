@@ -1,7 +1,7 @@
 import { expect, it } from '@effect/vitest';
 import { APICallError, RetryError, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { Effect, Layer, Stream } from 'effect';
+import { Effect, Layer, Schema, Stream } from 'effect';
 import {
   AgentEngine,
   EngineConfig,
@@ -15,6 +15,10 @@ import * as MemoryHistory from '../src/session/memory-history.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { defineTool, effectToolInput, type TurnTool } from '../src/tools/tool.ts';
 import type { DeferredTool } from '../src/tools/turn-tools.ts';
+
+const decodeText = Schema.decodeUnknownSync(
+  Schema.Struct({ partId: Schema.String, value: Schema.String }),
+);
 
 const apiError = (statusCode: number) =>
   new APICallError({
@@ -121,7 +125,7 @@ it.effect('text parts a provider reuses an ID for in a later step stream as sepa
     const engine = yield* AgentEngine;
     const events = yield* Stream.runCollect(engine.send('s', 'chat', { text: 'Where?' }));
     const texts = Array.from(events).flatMap((event) =>
-      event.type === 'content.completed' ? [event.data as { partId: string; value: string }] : [],
+      event.type === 'content.completed' ? [decodeText(event.data)] : [],
     );
     // The AI SDK gives a reused provider ID a new one, so the bridge never merges the two.
     expect(texts.map((text) => text.value)).toEqual(['Looking.', 'Found it.']);
