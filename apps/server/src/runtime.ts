@@ -29,7 +29,6 @@ import { readCharacterNames } from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
 import { createDesktopApp } from './api/desktop-handler.ts';
 import type { Status } from '@wisp/protocol/desktop';
-import { writeJson } from './json-file.ts';
 import { createAgentHandler } from './agent/agent-server.ts';
 import * as WowBridge from '@wisp/wow-bridge';
 import { createServer } from 'node:http';
@@ -53,9 +52,8 @@ import { createMcpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
 import * as SnapshotPublisher from './game/snapshot-publisher.ts';
 import { PanelStore } from './panels/panel-store.ts';
-import * as McpConnection from '@wisp/agent/mcp-connection';
-import { McpManager } from '@wisp/agent/mcp-manager';
-import * as Everloot from '@wisp/agent/everloot';
+import * as McpManager from '@wisp/agent/mcp-manager';
+import * as ServerMcp from './integrations/mcp/manager.ts';
 import * as SecretVault from './platform/secret-vault.ts';
 import { startDesktopServer } from './api/desktop-server.ts';
 import { listenOnLoopback } from './loopback-server.ts';
@@ -127,7 +125,15 @@ const modelConnectionsLayer = ModelConnections.layer.pipe(
 export const ServerServices = Layer.mergeAll(
   AppConfig.layer,
   AgentConfig.layer,
-  McpConnection.layer.pipe(Layer.provide(AgentConfig.layer)),
+  ServerMcp.layer.pipe(
+    Layer.provide([
+      AppConfig.layer,
+      AgentConfig.layer,
+      settingsLayer,
+      wowPlatform,
+      NodeCrypto.layerSecureRandom,
+    ]),
+  ),
   wowPlatform,
   Simulation.layer.pipe(
     Layer.provide(NodeChildProcessSpawner.layer.pipe(Layer.provide(wowPlatform))),
@@ -233,11 +239,6 @@ export const makeServer = Effect.fn('Server.make')(
           Effect.catchTag('PlatformError', (error) => Effect.fail(error.cause ?? error)),
         ),
       );
-    const secretVault = yield* SecretVault.SecretVault;
-    const vault: SecretVault.PromiseSecretVault = {
-      read: (key) => runPromise(secretVault.read(key).pipe(Effect.map(Redacted.value))),
-      write: (key, value) => runPromise(secretVault.write(key, Redacted.make(value))),
-    };
     const chatgpt = yield* ChatGPTAuth.ChatGPTAuth;
     const auth = promiseChatGPTAuth(chatgpt, context);
     const modelConnections = yield* ModelConnections.ModelConnections;
@@ -278,28 +279,8 @@ export const makeServer = Effect.fn('Server.make')(
     // For the unmigrated consumers that check whether Wisp is stopping.
     const isStopping = () => stopping.isOpen();
     // End of adapters.
-    const { mcpConfig } = yield* settings.get;
-    const mcpFile = mcpConfig
-      ? path.resolve(paths.dataRoot, mcpConfig)
-      : path.join(runtime, 'mcp.json');
-    const mcpManager = yield* McpManager.make(
-      ROOT,
-      {
-        async readConfig() {
-          try {
-            return await readFile(mcpFile, 'utf8');
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-            return undefined;
-          }
-        },
-        writeConfig: (servers) => writeJson(mcpFile, { servers }),
-        readSecret: (key) => vault.read(key),
-        writeSecret: (key, value) => vault.write(key, value),
-      },
-      [Everloot.profile],
-    );
-    yield* Effect.addFinalizer(() => mcpManager.close());
+    // Migrated: its connections close with `ServerLayer`, after everything here.
+    const mcpManager = yield* McpManager.Service;
     yield* mcpManager.load();
     const modelFailures = new ModelFailures();
     const webSearch = yield* WebSearch.WebSearch;
@@ -443,7 +424,7 @@ export const makeServer = Effect.fn('Server.make')(
       origin: () => agentOrigin,
       token,
     });
-    const agentMcp = AgentMcp.layerFromManager(mcpManager, {
+    const agentMcp = AgentMcp.layerWithPolicy({
       allowed: (server, tool) =>
         capabilityReads.enabled('mcp:' + server) &&
         (!tool || capabilityReads.enabled('mcp_tool:' + server + ':' + tool)),
@@ -455,6 +436,7 @@ export const makeServer = Effect.fn('Server.make')(
     });
     const agentLayer = Agent.layer.pipe(
       Layer.provide(agentMcp),
+      Layer.provide(Layer.succeed(McpManager.Service, mcpManager)),
       Layer.provide(AgentCapabilities.layerFromFile(() => capabilitySettings.agentFile)),
       Layer.provide(NodeFileSystem.layer),
       Layer.provide(
@@ -509,7 +491,8 @@ export const makeServer = Effect.fn('Server.make')(
       accountBusy: Effect.sync(accounts.busy),
       modelFailures,
       // Tools of the MCP connections the player added stay generic.
-      isCustomMcpConnection: (name) => Object.hasOwn(mcpManager.servers, name.replace(/-/g, '_')),
+      isCustomMcpConnection: (name) =>
+        runSync(mcpManager.list()).some((server) => server.name === name.replace(/-/g, '_')),
     }).pipe(Effect.provideService(SnapshotPublisher.SnapshotPublisher, publisher));
     // Closing stops the ticks once a routine that is running has finished.
     yield* RoutineScheduler.start(routineStore).pipe(
@@ -639,7 +622,7 @@ export const makeServer = Effect.fn('Server.make')(
         model: defaultModel(),
         activeTurns: session().chats.filter((c) => c.status === 'working').length,
         integrations: capabilityReads.snapshot(),
-        mcps: mcpManager.list().map((s) => ({
+        mcps: runSync(mcpManager.list()).map((s) => ({
           ...s,
           enabled: s.enabled && capabilityReads.enabled('mcp:' + s.name),
         })),

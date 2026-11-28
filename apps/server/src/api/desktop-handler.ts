@@ -8,7 +8,7 @@ import {
   type DesktopRouteReply,
 } from '@wisp/protocol/desktop-routes';
 import type { Status } from '@wisp/protocol/desktop';
-import type { McpManager } from '@wisp/agent/mcp-manager';
+import type * as McpManager from '@wisp/agent/mcp-manager';
 import type { ModelConnections } from '../models/connections.ts';
 import type { WebSearch } from '#/integrations/search';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
@@ -32,7 +32,7 @@ interface DesktopDependencies {
   connections: ModelConnections['Service'];
   webSearch: WebSearch['Service'];
   capabilitySettings: Pick<CapabilitySettings['Service'], 'set' | 'publish'>;
-  mcpManager: McpManager;
+  mcpManager: McpManager.Interface;
   panelStore: PanelStore;
   routineStore: RoutineStore;
   accountOperation: <T>(operation: () => Promise<T>) => Promise<T>;
