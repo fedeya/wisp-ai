@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { LegacyReplyStream as ReplyStream } from '../src/reply/legacy-reply.ts';
+import { LegacyReplyStream as ReplyStream } from '../src/chat/replies/legacy.ts';
 import { ReplyProjection } from '../src/reply/reply-stream.ts';
 import { applyEvent, type Chat } from '../src/chat/events.ts';
 import { migrateReplies } from '../src/migrations/replies.ts';

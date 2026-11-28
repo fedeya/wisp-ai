@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { LegacyReplyStream as ReplyStream } from '../src/reply/legacy-reply.ts';
+import { LegacyReplyStream as ReplyStream } from '../../../src/chat/replies/legacy.ts';
 
 test('a no-tip response carries no visible content or malformed JSON', () => {
   const reply = new ReplyStream();

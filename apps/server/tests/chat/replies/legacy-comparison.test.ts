@@ -1,7 +1,7 @@
 import { test, expect } from 'vitest';
 import { Schema } from 'effect';
 import { nodeError, uiNode } from '@wisp/agent/contract/ui-schema';
-import { LegacyReplyStream as ReplyStream } from '../src/reply/legacy-reply.ts';
+import { LegacyReplyStream as ReplyStream } from '../../../src/chat/replies/legacy.ts';
 const sample = {
   id: 'sim',
   kind: 'comparison',
