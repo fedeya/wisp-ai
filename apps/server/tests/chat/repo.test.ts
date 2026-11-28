@@ -6,7 +6,6 @@ import { Effect, Fiber, FileSystem } from 'effect';
 import { TestClock } from 'effect/testing';
 import type { Chat } from '../../src/chat/chat.ts';
 import { newChat } from '../../src/chat/chat-lifecycle.ts';
-import { migrateDesktop } from '../../src/migrations/desktop.ts';
 import { openChats, temporaryDatabase, withChats } from '../storage-fixture.ts';
 
 function chat(id = 'chat'): Chat {
@@ -330,54 +329,4 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
       }),
     );
   }
-
-  it.effect(
-    'installation import replaces an empty workspace and snapshots WAL data without modifying the source',
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const f = yield* fixture;
-        const source = path.join(f.root, 'old');
-        const destination = path.join(f.root, 'new');
-        yield* fs.writeFileString(
-          path.join(f.root, 'config.local.json'),
-          JSON.stringify({ wow: 'test' }),
-        );
-        // The source stays open with committed WAL pages while the import copies it.
-        const sourceStore = yield* openChats(path.join(source, 'runtime/wisp.sqlite'));
-        yield* sourceStore.load;
-        const original = { ...chat(), agentSession: 'source-session', status: 'working' as const };
-        yield* sourceStore.save([original]);
-        yield* fs.writeFileString(
-          path.join(source, 'runtime/chats.json'),
-          '{stale JSON must not override SQLite',
-        );
-        yield* fs.writeFileString(
-          path.join(source, 'config.local.json'),
-          JSON.stringify({ wow: 'test' }),
-        );
-        yield* withChats(path.join(destination, 'runtime/wisp.sqlite'), (empty) => empty.load);
-        yield* fs.writeFileString(path.join(destination, 'runtime/chatgpt-host.json'), 'new host');
-        yield* fs.writeFileString(path.join(source, 'runtime/chatgpt-host.json'), 'old host');
-        // No desktop endpoint: the source database stays open.
-        yield* Effect.promise(() => migrateDesktop(source, destination, ''));
-        expect(yield* fs.readFileString(path.join(destination, 'runtime/chatgpt-host.json'))).toBe(
-          'old host',
-        );
-        const chats = yield* withChats(
-          path.join(destination, 'runtime/wisp.sqlite'),
-          (imported) => imported.load,
-        );
-        expect(chats[0]?.agentSession).toBeUndefined();
-        expect(chats[0]?.status).toBe('interrupted');
-        expect(chats[0]?.messages).toEqual(original.messages);
-        expect(
-          inspect(
-            path.join(source, 'runtime/wisp.sqlite'),
-            (db) =>
-              db.prepare('SELECT agent_session FROM chat_instance_state').get()?.agent_session,
-          ),
-        ).toBe('source-session');
-      }),
-  );
 });

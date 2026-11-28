@@ -62,7 +62,7 @@ import * as ModelConnections from './models/connections.ts';
 import * as ModelCatalog from './models/catalog.ts';
 import { resolveDefaultModel } from './chat/chat-model.ts';
 import { createAccountOperations } from './account-operations.ts';
-import { WebSearch } from './integrations/search/web-search.ts';
+import * as WebSearch from './integrations/search/index.ts';
 import * as ChatGPTAuth from './auth/index.ts';
 import * as Settings from './settings/index.ts';
 import * as TheWoWDB from './integrations/thewowdb/index.ts';
@@ -94,8 +94,8 @@ const featuresLayer = Features.layer.pipe(
 const capabilitySettingsLayer = Capabilities.settingsLayer.pipe(
   Layer.provide([AppConfig.layer, wowPlatform, featuresLayer, NodeCrypto.layerSecureRandom]),
 );
-// One ChatGPTAuth for the server and the model connections that use it.
-const chatgptLayer = ChatGPTAuth.layer.pipe(
+// One ChatGPTAuth for the server and the services that sign requests with it.
+const chatGPTAuth = ChatGPTAuth.layer.pipe(
   Layer.provide([
     AppConfig.layer,
     wowPlatform,
@@ -125,7 +125,7 @@ const modelConnectionsLayer = ModelConnections.layer.pipe(
     wowPlatform,
     HttpClient.layer,
     NodeCrypto.layerSecureRandom,
-    chatgptLayer,
+    chatGPTAuth,
   ]),
 );
 
@@ -142,7 +142,16 @@ export const ServerServices = Layer.mergeAll(
     Layer.provide([AppConfig.layer, wowPlatform, NodeCrypto.layerDigest]),
   ),
   TheWoWDB.layer.pipe(Layer.provide(HttpClient.layer)),
-  chatgptLayer,
+  chatGPTAuth,
+  WebSearch.layer.pipe(
+    Layer.provide([
+      AppConfig.layer,
+      wowPlatform,
+      HttpClient.layer,
+      NodeCrypto.layerSecureRandom,
+      chatGPTAuth,
+    ]),
+  ),
   modelConnectionsLayer,
   ModelCatalog.layer.pipe(Layer.provide(modelConnectionsLayer)),
   settingsLayer,
@@ -315,8 +324,7 @@ export const makeServer = Effect.fn('Server.make')(
     yield* Effect.addFinalizer(() => mcpManager.close());
     yield* mcpManager.load();
     const modelFailures = new ModelFailures();
-    const webSearch = new WebSearch(path.join(runtime, 'search.json'), vault, auth);
-    yield* startup(() => webSearch.load());
+    const webSearch = yield* WebSearch.WebSearch;
     yield* Effect.addFinalizer(() => chatgpt.cancel);
     const database = yield* TheWoWDB.TheWoWDB;
     const memoryRepository = yield* MemoryRepository.MemoryRepository;
@@ -626,13 +634,14 @@ export const makeServer = Effect.fn('Server.make')(
     const characterKeys = yield* CharacterKeys.CharacterKeys;
     const desktopStatus = Effect.gen(function* () {
       const characters = yield* characterKeys.names;
+      const search = yield* webSearch.state;
       const status: Status = {
         ready: engineReady.isOpen(),
         gameConnected: yield* transport.gameConnected,
         auth: auth.state(),
         connections: connectionReads.list(),
         modelConnected: connectionReads.connected(defaultModel()),
-        search: webSearch.state(),
+        search,
         model: defaultModel(),
         activeTurns: session().chats.filter((c) => c.status === 'working').length,
         integrations: capabilityReads.snapshot(),

@@ -2,10 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { layer } from '@effect/vitest';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { panelContent } from '@wisp/agent/contract/panels';
 import { PanelRepository } from '../src/panels/repo.ts';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
+
+const decodePanel = Schema.decodeUnknownSync(panelContent);
 const example = {
   id: 'materials',
   title: 'Materials',
@@ -26,14 +28,14 @@ layer(NodeServices.layer)('PanelRepository', (it) => {
           file,
           Effect.gen(function* () {
             const store = yield* PanelRepository;
-            yield* store.mutate('mage', { operation: 'save', panel: panelContent.parse(example) });
+            yield* store.mutate('mage', { operation: 'save', panel: decodePanel(example) });
             yield* store.mutate('warrior', {
               operation: 'save',
-              panel: panelContent.parse({ ...example, title: 'Other character' }),
+              panel: decodePanel({ ...example, title: 'Other character' }),
             });
             yield* store.mutate('mage', {
               operation: 'save',
-              panel: panelContent.parse({ ...example, title: 'Updated materials' }),
+              panel: decodePanel({ ...example, title: 'Updated materials' }),
             });
           }),
         );
@@ -59,16 +61,16 @@ layer(NodeServices.layer)('PanelRepository', (it) => {
 });
 test('panel schema validates parents, bindings, IDs and excludes stale settings actions', () => {
   assert.throws(() =>
-    panelContent.parse({
+    decodePanel({
       ...example,
       bindings: [{ nodeId: 'missing', source: 'item_count', itemId: 1 }],
     }),
   );
   assert.throws(() =>
-    panelContent.parse({ ...example, bindings: [{ nodeId: 'count', source: 'item_count' }] }),
+    decodePanel({ ...example, bindings: [{ nodeId: 'count', source: 'item_count' }] }),
   );
   assert.throws(() =>
-    panelContent.parse({
+    decodePanel({
       ...example,
       ui: [
         {
@@ -81,7 +83,7 @@ test('panel schema validates parents, bindings, IDs and excludes stale settings 
     }),
   );
   assert.throws(() =>
-    panelContent.parse({
+    decodePanel({
       ...example,
       ui: [{ id: 'count', kind: 'stat', parent: 'missing', label: 'x', value: 'x' }],
     }),

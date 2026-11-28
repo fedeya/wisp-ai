@@ -1,7 +1,7 @@
 // @effect-migrated
 import { and, eq } from 'drizzle-orm';
 import { Clock, Context, Effect, Layer, Ref, Schema, Semaphore } from 'effect';
-import { panelContent, type Panel, type panelInput } from '@wisp/agent/contract/panels';
+import { panelContent, type Panel, type PanelInput } from '@wisp/agent/contract/panels';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { panels } from '@wisp/db/schema';
@@ -11,7 +11,7 @@ import type { ProductImportError } from '../migrations/product-json.ts';
 import { errorMessage } from '../errors.ts';
 import { decodePanel, encodePanel, type PanelRow } from './panel-record.ts';
 
-type PanelInput = ReturnType<typeof panelInput.parse>;
+const decodePanelContent = Schema.decodeUnknownEffect(panelContent);
 
 /** A panel change Wisp does not make: over the limit, or a panel that does not validate. */
 export class PanelRejected extends Schema.TaggedError<PanelRejected>()('PanelRejected', {
@@ -131,10 +131,9 @@ const make = Effect.gen(function* () {
                     message: 'Keep at most 12 panels per character',
                   });
                 }
-                const content = yield* Effect.try({
-                  try: () => panelContent.parse(input.panel),
-                  catch: (cause) => new PanelRejected({ message: errorMessage(cause) }),
-                });
+                const content = yield* decodePanelContent(input.panel).pipe(
+                  Effect.mapError((cause) => new PanelRejected({ message: errorMessage(cause) })),
+                );
                 // Edits keep the key an adopted panel came from, so the addon can
                 // still move its saved layout if it has not applied the move yet.
                 const formerKey = previous?.formerKey;

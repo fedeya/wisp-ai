@@ -10,7 +10,7 @@ import {
 import type { Status } from '@wisp/protocol/desktop';
 import type { McpManager } from '@wisp/agent/mcp-manager';
 import type { ModelConnections } from '../models/connections.ts';
-import type { WebSearch } from '../integrations/search/web-search.ts';
+import type { WebSearch } from '#/integrations/search';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { CapabilitySettings } from '#/capabilities';
 import type { PanelRepository } from '../panels/repo.ts';
@@ -30,7 +30,7 @@ export const wowTransportInput = Schema.Union([
 interface DesktopDependencies {
   auth: PromiseChatGPTAuth;
   connections: ModelConnections['Service'];
-  webSearch: WebSearch;
+  webSearch: WebSearch['Service'];
   capabilitySettings: Pick<CapabilitySettings['Service'], 'set' | 'publish'>;
   mcpManager: McpManager;
   panelRepository: PanelRepository['Service'];
@@ -120,14 +120,14 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       return c.json(ok);
     })
     .post('/search/save', json(routes['/search/save'].input), async (c) =>
-      c.json(await accountOperation(() => webSearch.save(c.req.valid('json')))),
+      c.json(await accountOperation(() => runPromise(webSearch.save(c.req.valid('json'))))),
     )
     .post('/search/test', json(routes['/search/test'].input), async (c) => {
-      await accountOperation(() => webSearch.test(c.req.valid('json')));
+      await accountOperation(() => runPromise(webSearch.test(c.req.valid('json'))));
       return c.json(ok);
     })
     .post('/search/remove-exa', json(routes['/search/remove-exa'].input), async (c) =>
-      c.json(await accountOperation(() => webSearch.removeExa())),
+      c.json(await accountOperation(() => runPromise(webSearch.removeExa))),
     )
     .post('/integrations/set', json(routes['/integrations/set'].input), async (c) => {
       const { id, enabled } = c.req.valid('json');
