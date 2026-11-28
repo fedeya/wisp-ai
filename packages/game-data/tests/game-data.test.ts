@@ -7,6 +7,7 @@ import {
   latestBuild,
   luaModule,
   luaValue,
+  LuaWriteError,
   mapPosition,
   readPinned,
   render,
@@ -236,16 +237,29 @@ describe('latest build', () => {
 });
 
 describe('output', () => {
-  it('writes sorted, escaped Lua tables and breaks lines at StyLua width', () => {
-    expect(luaValue({ b: 'say "hi"\n', a: [1, true], end: 2, '7': 'x' })).toBe(
-      '{ [7] = "x", a = { 1, true }, b = "say \\"hi\\"\\n", ["end"] = 2 }',
-    );
-    expect(luaValue({ items: Array.from({ length: 30 }, (_, i) => i) }).split('\n')[0]).toBe('{');
-    expect(luaModule('Sample', ['Generated.'], { a: 1 })).toBe(
-      '-- Generated.\nlocal _, ns = ...\n\nns.Data.Sample = { a = 1 }\n',
-    );
-    expect(() => luaValue({ a: Number.NaN })).toThrow();
-  });
+  it.effect('writes sorted, escaped Lua tables and breaks lines at StyLua width', () =>
+    Effect.gen(function* () {
+      expect(yield* luaValue({ b: 'say "hi"\n', a: [1, true], end: 2, '7': 'x' })).toBe(
+        '{ [7] = "x", a = { 1, true }, b = "say \\"hi\\"\\n", ["end"] = 2 }',
+      );
+      const wide = yield* luaValue({ items: Array.from({ length: 30 }, (_, i) => i) });
+      expect(wide.split('\n')[0]).toBe('{');
+      expect(yield* luaModule('Sample', ['Generated.'], { a: 1 })).toBe(
+        '-- Generated.\nlocal _, ns = ...\n\nns.Data.Sample = { a = 1 }\n',
+      );
+    }),
+  );
+
+  it.effect('fails with a LuaWriteError for a number Lua cannot hold or a bad data name', () =>
+    Effect.gen(function* () {
+      const number = yield* luaValue({ a: Number.NaN }).pipe(Effect.flip);
+      expect(number).toBeInstanceOf(LuaWriteError);
+      expect(number.message).toBe('Cannot write NaN to Lua');
+      const name = yield* luaModule('1bad', [], {}).pipe(Effect.flip);
+      expect(name).toBeInstanceOf(LuaWriteError);
+      expect(name.message).toBe('Invalid data name 1bad');
+    }),
+  );
 
   it.effect('renders Lua for the addon and sorted JSON for the bridge, both naming the build', () =>
     Effect.gen(function* () {
@@ -257,9 +271,9 @@ describe('output', () => {
       };
       const lua: Dataset = { ...base, output: { format: 'lua', path: 'a.lua', name: 'Sample' } };
       const json: Dataset = { ...base, output: { format: 'json', path: 'a.json' } };
-      expect(render(lua, { a: 1 }, '1.2')).toContain('build 1.2 game tables (Map)');
+      expect(yield* render(lua, { a: 1 }, '1.2')).toContain('build 1.2 game tables (Map)');
       const parsed = yield* decodeJsonOutput(
-        render(json, { b: 1, a: { d: 2, c: undefined } }, '1.2'),
+        yield* render(json, { b: 1, a: { d: 2, c: undefined } }, '1.2'),
       );
       expect(parsed.generated).toMatchObject({ dataset: 'sample', build: '1.2', tables: ['Map'] });
       expect(JSON.stringify(parsed.data)).toBe('{"a":{"d":2},"b":1}');
