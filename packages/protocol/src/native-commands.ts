@@ -38,13 +38,13 @@ export const installerStatusSchema = Schema.Struct({
 export type InstallerStatus = typeof installerStatusSchema.Type;
 
 export const nativeCommands = {
-  // The bridge's reply, which the caller decodes with the route's own contract.
-  bridge_request: Schema.Unknown,
+  // The server's reply, which the caller decodes with the route's own contract.
+  server_request: Schema.Unknown,
   desktop_info: desktopInfoSchema,
   /** Null when no addon update was pending. */
   auto_update_addon: Schema.NullOr(addonUpdateSchema),
   detect_game_folders: Schema.Array(Schema.String),
-  start_bridge: nothing,
+  start_server: nothing,
   /** Null when the player closed the picker. */
   pick_folder: Schema.NullOr(Schema.String),
   install_addon: Schema.String,

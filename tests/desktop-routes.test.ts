@@ -35,7 +35,7 @@ const isNative = (
   { method, path }: { method: string; path: string },
 ) => (method === 'GET' || method === 'POST') && native[method].has(path);
 
-// The native host forwards webview bridge calls only for routes in `permitted()`;
+// The native host forwards webview server calls only for routes in `permitted()`;
 // a webview route missing there fails in the installed app but not in UI tests.
 test('the native host forwards every webview route of the Desktop API with its method', () => {
   const native = nativeRoutes();

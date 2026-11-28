@@ -154,7 +154,7 @@ export const connectionConfig = Schema.Struct({
 export const connectionSetup = connectionConfig.mapFields(
   Struct.assign({
     id: Schema.optional(connectionId),
-    // Optional: the bridge names a new connection after its provider.
+    // Optional: the server names a new connection after its provider.
     name: Schema.optional(connectionName),
     apiKey: Schema.optional(TrimmedString({ maxLength: 4096 })),
   }),

@@ -3,7 +3,7 @@ import { useForm, useSelector } from '@tanstack/react-form';
 import { useId, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import { Effect } from 'effect';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
-import { bridge, type Mcp } from '../../../api';
+import { callServer, type Mcp } from '../../../api';
 import { entered } from '../../../api/calls';
 import Icon from '../../ui/Icon';
 import { button } from '../../ui/Controls/styles';
@@ -136,7 +136,7 @@ export default function McpForm({
       setNotice({ kind: 'pending', text: save ? 'Saving connection…' : 'Testing connection…' });
       try {
         const input = payloadFor(value);
-        const result = await bridge((client) =>
+        const result = await callServer((client) =>
           Effect.flatMap(entered(mcpSetup, input), (payload) =>
             save ? client.mcps.save({ payload }) : client.mcps.test({ payload }),
           ),
