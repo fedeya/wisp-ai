@@ -40,8 +40,10 @@ test('workspace sources declare their direct package imports', () => {
               continue;
             }
             const specifier = node.moduleSpecifier.text;
+            // `#` specifiers are the package's own subpath imports, not dependencies.
             if (
               specifier.startsWith('.') ||
+              specifier.startsWith('#') ||
               specifier.startsWith('node:') ||
               builtins.has(specifier)
             ) {
@@ -49,7 +51,7 @@ test('workspace sources declare their direct package imports', () => {
             }
             const dependency = specifier.startsWith('@')
               ? specifier.split('/').slice(0, 2).join('/')
-              : specifier.split('/')[0];
+              : specifier.replace(/\/.*$/s, '');
             if (!declared.has(dependency)) {
               missing.push(`${file}: ${dependency}`);
             }

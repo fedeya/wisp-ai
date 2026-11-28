@@ -5,50 +5,46 @@ import { bodyLimit } from 'hono/body-limit';
 import { getRequestListener, type HttpBindings } from '@hono/node-server';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { rpcRequests } from '@wisp/agent/contract/agent-rpc';
-import { routineInput, routineEvents } from '@wisp/protocol/routines';
-import { panelInput } from '@wisp/agent/contract/panels';
-import { simulationInput, simulationNeedsLiveState } from '@wisp/agent/contract/simulation';
+import { Cause, Effect, Exit, Schema } from 'effect';
+import { rejectUnknownKeys } from '@wisp/protocol/checks';
+import { routineEvents } from '@wisp/protocol/routines';
+import { simulationNeedsLiveState } from '@wisp/agent/contract/simulation';
 import { databaseRequest } from '@wisp/agent/contract/database';
-import { wowheadQuery } from '@wisp/protocol/search';
+import { KeyedRecord } from '@wisp/agent/contract/tool-inputs';
+import { wowheadQuery, type WebSearchQuery } from '@wisp/protocol/search';
 import type { Chat } from '../chat/events.ts';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
-import type { ChatGPTAuth } from '../auth/chatgpt-auth.ts';
+import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { CapabilitySettings } from '../integrations/capabilities.ts';
 import type { RoutineStore } from '../routines/routine-store.ts';
 import type { PanelStore } from '../panels/panel-store.ts';
-import type { MemoryStore } from './memory-store.ts';
-import type { TheWoWDB } from '../integrations/thewowdb.ts';
+import type { TheWoWDB } from '../integrations/thewowdb/index.ts';
 import type { Simulator } from '../integrations/simulation/simulator.ts';
 import type { ModelConnections } from '../models/model-connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
 import { proxyConnectionModel } from '../models/model-proxy.ts';
 import { createModelProxy } from '../models/model-proxy.ts';
-import { Effect } from 'effect';
-import type { WowheadSearch } from '../integrations/search/web-search.ts';
+import type { WebSearch } from '#/integrations/search';
 import type { UsageTelemetry } from '../telemetry.ts';
 import { chooseChatModel } from '../chat/chat-model.ts';
 import { characterIdentity, conversationTitle } from '../chat/context.ts';
-import type { MemoryView } from '../session-state.ts';
 interface AgentDependencies {
   telemetry?: Pick<UsageTelemetry, 'webSearch'>;
   token: string;
-  auth: ChatGPTAuth;
+  auth: PromiseChatGPTAuth;
   connections: ModelConnections;
   /** Records why model requests failed, for chat telemetry. */
   modelFailures?: ModelFailures;
-  webSearch: WowheadSearch;
+  webSearch: WebSearch['Service'];
   capabilitySettings: CapabilitySettings;
   routineStore: RoutineStore;
   panelStore: PanelStore;
-  memoryStore: MemoryStore;
-  database: TheWoWDB;
-  simulator: Simulator;
+  database: TheWoWDB['Service'];
+  simulator: Simulator['Service'];
   getChats: () => Chat[];
   currentTransport: () => string;
   defaultModel: () => string;
   readSimulationCharacter: (chat?: string) => Promise<unknown>;
-  memorySnapshot: (identity: string | undefined) => Promise<MemoryView>;
-  setMemoryView: (view: MemoryView) => void;
   changed: () => void;
   presentReply: (
     chat: Chat,
@@ -58,6 +54,17 @@ interface AgentDependencies {
   ) => Promise<ReplyPresentation>;
 }
 type AgentContext = Context<{ Bindings: HttpBindings }>;
+// Web search requests are strict, like the protocol schema they use.
+const decodeWebSearch = Schema.decodeUnknownSync(wowheadQuery, rejectUnknownKeys);
+// Database requests are strict, like their contract.
+const decodeDatabase = Schema.decodeUnknownSync(databaseRequest, rejectUnknownKeys);
+// A knowledge request: its operation, if any, and every other key as sent but an
+// own `__proto__`, which zod's `passthrough` dropped.
+const decodeKnowledge = Schema.decodeUnknownSync(
+  Schema.StructWithRest(Schema.Struct({ operation: Schema.optionalKey(Schema.String) }), [
+    KeyedRecord(Schema.String, Schema.Unknown),
+  ]),
+);
 // The agent shows these messages to the model, so they are passed through unsanitized.
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // Aborts the game, simulator or search work when the agent hangs up before the reply is written.
@@ -72,6 +79,8 @@ function abortOnHangUp(c: AgentContext) {
   return abort.signal;
 }
 export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependencies) {
+  // Runs migrated services from the Hono handlers; a hang-up interrupts the run.
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const proxyChatGPT = yield* createModelProxy(deps.auth, deps.modelFailures);
   const {
     token,
@@ -80,15 +89,12 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     capabilitySettings,
     routineStore,
     panelStore,
-    memoryStore,
     database,
     simulator,
     getChats,
     currentTransport,
     defaultModel,
     readSimulationCharacter,
-    memorySnapshot,
-    setMemoryView,
     changed,
   } = deps;
   const expected = Buffer.from('Bearer ' + token);
@@ -100,6 +106,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       return c.text('Forbidden', 403);
     }
     await next();
+    return undefined;
   });
 
   // Model proxies stream on the raw Node request and response.
@@ -148,7 +155,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
         ...selected,
         ...(await connections.selection(selected.model)),
         webSearchAvailable:
-          capabilitySettings.enabled('tool:web_search') && webSearch.available(selected.model),
+          capabilitySettings.enabled('tool:web_search') &&
+          (await runPromise(webSearch.provider(selected.model))) !== undefined,
         contextWindow: models.find((m) => m.slug === selected.model)?.contextWindow,
       });
     } catch (error) {
@@ -163,7 +171,6 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     signal: () => AbortSignal;
   }
   const operationShape = z.object({
-    operation: z.string().optional(),
     input: z.object({ operation: z.string().optional() }).optional(),
   });
   function tool(
@@ -197,7 +204,6 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
             chat.proactive &&
             ((route === '/routines' &&
               !['catalog', 'list', 'get'].includes(operation.input?.operation || '')) ||
-              (route === '/memory' && operation.operation !== 'list') ||
               (route === '/panels' &&
                 ['save', 'remove'].includes(operation.input?.operation || '')))
           ) {
@@ -230,8 +236,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       if (chat.proactive || !capabilitySettings.enabled('tool:simulate_dps')) {
         throw Error('DPS simulation is disabled or not allowed for automatic suggestions.');
       }
-      const { agentSession: _session, ...args } = data;
-      const input = simulationInput.parse(args);
+      // The request decodes the simulation's own schema, defaults included.
+      const { agentSession: _session, ...input } = data;
       const abort = signal();
       const needsLiveState = simulationNeedsLiveState(input);
       const snapshot = needsLiveState ? await readSimulationCharacter(chat.id) : undefined;
@@ -242,14 +248,14 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       ) {
         throw Error('The character changed. Request a new simulation.');
       }
-      return simulator.run(snapshot, input, abort);
+      return runPromise(simulator.run(snapshot, input), { signal: abort });
     },
     1024 * 1024,
   );
 
   const knowledge = (route: '/database' | '/wowhead') =>
     tool(route, async ({ raw, chat, signal }) => {
-      const data = z.object({ operation: z.string().optional() }).passthrough().parse(raw);
+      const data = decodeKnowledge(raw);
       const name =
         route === '/wowhead'
           ? 'web_search'
@@ -262,40 +268,43 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
       const abort = signal();
       const { agentSession: _session, ...args } = data;
       return route === '/database'
-        ? database.query(databaseRequest.parse(args), abort)
+        ? // Hanging up interrupts the lookup, which cancels its request.
+          runPromise(database.query(decodeDatabase(args)), { signal: abort })
         : measuredWebSearch(
-            wowheadQuery.parse(args),
+            decodeWebSearch(args),
             chat.modelSettings?.model || defaultModel(),
             abort,
           );
     });
   // Web search is the slowest tool, so record its budget and outcome to tune depth defaults.
-  async function measuredWebSearch(
-    query: z.output<typeof wowheadQuery>,
-    model: string,
-    abort: AbortSignal,
-  ) {
+  // A hang-up interrupts the search, which cancels its requests.
+  function measuredWebSearch(query: WebSearchQuery, model: string, abort: AbortSignal) {
     const started = performance.now();
-    try {
-      const result = await webSearch.search(query, model, abort);
-      deps.telemetry?.webSearch({
-        depth: query.depth,
-        provider: result.provider,
-        outcome: result.status,
-        duration: performance.now() - started,
-        resultCount: result.sources.length,
-      });
-      return result;
-    } catch (error) {
-      deps.telemetry?.webSearch({
-        depth: query.depth,
-        provider: undefined,
-        outcome: 'failed',
-        duration: performance.now() - started,
-        resultCount: 0,
-      });
-      throw error;
-    }
+    const record = (outcome: string, provider: string | undefined, resultCount: number) =>
+      Effect.sync(() =>
+        deps.telemetry?.webSearch({
+          depth: query.depth,
+          provider,
+          outcome,
+          duration: performance.now() - started,
+          resultCount,
+        }),
+      );
+    return runPromise(
+      webSearch.search(query, model).pipe(
+        Effect.onExit((exit) =>
+          Exit.isSuccess(exit)
+            ? record(exit.value.status, exit.value.provider, exit.value.sources.length)
+            : Cause.hasInterruptsOnly(exit.cause)
+              ? // A cancelled search counts as unavailable from the provider it chose.
+                Effect.flatMap(webSearch.provider(model), (provider) =>
+                  record('unavailable', provider, 0),
+                )
+              : record('failed', undefined, 0),
+        ),
+      ),
+      { signal: abort },
+    );
   }
   knowledge('/database');
   knowledge('/wowhead');
@@ -308,7 +317,7 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     if (!chat.characterKey) {
       throw Error('A fresh character identity is required');
     }
-    const input = routineInput.parse(data.input);
+    const { input } = data;
     const routines = ['save', 'pause', 'resume', 'remove'].includes(input.operation)
       ? await routineStore.mutate(chat.characterKey, input, chat.id)
       : routineStore.list(chat.characterKey);
@@ -341,7 +350,8 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
     if (!chat.characterKey) {
       throw Error('A fresh character identity is required');
     }
-    const input = panelInput.parse(data.input);
+    // The request decodes the panel input's own schema.
+    const { input } = data;
     const panels =
       input.operation === 'save' || input.operation === 'remove'
         ? await panelStore.mutate(chat.characterKey, input)
@@ -359,47 +369,6 @@ export const createAgentApp = Effect.fnUntraced(function* (deps: AgentDependenci
             })),
           }
         : { panels };
-  });
-
-  tool('/identity', async ({ chat }) => ({ characterKey: chat.characterKey || null }));
-
-  tool('/memory', async ({ raw, chat }) => {
-    const data = rpcRequests.memory.parse(raw);
-    if (data.slot !== 'preferences' && data.slot !== 'character') {
-      throw new Error('Invalid memory scope');
-    }
-    if (!capabilitySettings.enabled('memory:' + data.slot)) {
-      throw new Error('This memory capability is disabled in Settings');
-    }
-    const owner = data.slot === 'preferences' ? 'local-player' : chat.characterKey;
-    if (!owner) {
-      throw new Error('No fresh character identity for this memory');
-    }
-    let entries;
-    if (data.operation === 'list') {
-      entries = await memoryStore.read(data.slot, owner);
-    } else if (data.operation === 'save' || data.operation === 'remove') {
-      if (
-        typeof data.key !== 'string' ||
-        (data.operation === 'save' && typeof data.text !== 'string')
-      ) {
-        throw new Error('Invalid memory entry');
-      }
-      entries = await memoryStore.update(
-        data.slot,
-        owner,
-        data.key,
-        data.operation === 'save' ? data.text : undefined,
-      );
-      const snapshot = await memorySnapshot(chat.characterKey);
-      if (chat.owner === currentTransport()) {
-        setMemoryView(snapshot);
-      }
-      changed();
-    } else {
-      throw new Error('Invalid memory operation');
-    }
-    return { entries };
   });
 
   tool('/title', async ({ raw, chat }) => {

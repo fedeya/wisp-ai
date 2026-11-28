@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
-import { Effect } from 'effect';
-import { z } from 'zod';
+import { validator } from 'hono/validator';
+import { Effect, Schema } from 'effect';
 import {
   desktopRoutes as routes,
   type DesktopRoute,
@@ -11,8 +10,8 @@ import {
 import type { Status } from '@wisp/protocol/desktop';
 import type { McpManager } from '@wisp/agent/mcp-manager';
 import type { ModelConnections } from '../models/model-connections.ts';
-import type { WebSearch } from '../integrations/search/web-search.ts';
-import type { ChatGPTAuth } from '../auth/chatgpt-auth.ts';
+import type { WebSearch } from '#/integrations/search';
+import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { CapabilitySettings } from '../integrations/capabilities.ts';
 import type { PanelStore } from '../panels/panel-store.ts';
 import type { RoutineStore } from '../routines/routine-store.ts';
@@ -21,41 +20,43 @@ import { openChat, isWorking } from '../chat/chat-lifecycle.ts';
 import { errorMessage } from '../errors.ts';
 import type { PanelCommand } from '../session-state.ts';
 // Called by the Rust host around addon installs; not part of the webview contract.
-export const wowTransportInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('pause') }),
-  z.object({ action: z.literal('resume'), wow: z.string().min(1).optional() }),
+export const wowTransportInput = Schema.Union([
+  Schema.Struct({ action: Schema.Literal('pause') }),
+  Schema.Struct({
+    action: Schema.Literal('resume'),
+    wow: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
+  }),
 ]);
 interface DesktopDependencies {
-  auth: ChatGPTAuth;
+  auth: PromiseChatGPTAuth;
   connections: ModelConnections;
-  webSearch: WebSearch;
+  webSearch: WebSearch['Service'];
   capabilitySettings: CapabilitySettings;
   mcpManager: McpManager;
   panelStore: PanelStore;
   routineStore: RoutineStore;
   accountOperation: <T>(operation: () => Promise<T>) => Promise<T>;
   updateModel: (model: string) => Promise<void>;
-  getStatus: () => Status;
+  getStatus: Effect.Effect<Status>;
   getChats: () => Chat[];
   currentCharacterKey: () => string | undefined;
   sendPanelCommand: (command: PanelCommand) => void;
   openRoutine: (id: string) => void;
   readSimulationCharacter: () => Promise<unknown>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
-  setWowTransport: (input: z.infer<typeof wowTransportInput>) => Effect.Effect<void, unknown>;
+  setWowTransport: (input: typeof wowTransportInput.Type) => Effect.Effect<void, unknown>;
   setAppUpdate: (version: string | null) => void;
   setFeature: (id: string, enabled: boolean | null) => Promise<void>;
   refreshMcpCatalog: () => void;
   requestStop: () => void;
   changed: () => void;
 }
-// Validation failures throw so onError reports them like any other failure.
-const json = <T extends z.ZodType>(schema: T) =>
-  zValidator('json', schema, (result) => {
-    if (!result.success) {
-      throw result.error;
-    }
-  });
+// Decodes the JSON body. A failure throws, so onError answers 400 with its
+// message like any other failure.
+const json = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
+  const decode = Schema.decodeUnknownSync(schema);
+  return validator('json', (body): S['Type'] => decode(body));
+};
 const ok = { ok: true } as const;
 export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDependencies) {
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -77,7 +78,7 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       await next();
       c.header('cache-control', 'no-store');
     })
-    .get('/status', (c) => c.json(deps.getStatus()))
+    .get('/status', async (c) => c.json(await runPromise(deps.getStatus)))
     .get('/auth/models', async (c) =>
       c.json(await accountOperation(async () => ({ models: await connections.models() }))),
     )
@@ -118,14 +119,14 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       return c.json(ok);
     })
     .post('/search/save', json(routes['/search/save'].input), async (c) =>
-      c.json(await accountOperation(() => webSearch.save(c.req.valid('json')))),
+      c.json(await accountOperation(() => runPromise(webSearch.save(c.req.valid('json'))))),
     )
     .post('/search/test', json(routes['/search/test'].input), async (c) => {
-      await accountOperation(() => webSearch.test(c.req.valid('json')));
+      await accountOperation(() => runPromise(webSearch.test(c.req.valid('json'))));
       return c.json(ok);
     })
     .post('/search/remove-exa', json(routes['/search/remove-exa'].input), async (c) =>
-      c.json(await accountOperation(() => webSearch.removeExa())),
+      c.json(await accountOperation(() => runPromise(webSearch.removeExa))),
     )
     .post('/integrations/set', json(routes['/integrations/set'].input), async (c) => {
       const { id, enabled } = c.req.valid('json');

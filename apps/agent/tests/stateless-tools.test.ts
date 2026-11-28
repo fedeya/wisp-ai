@@ -2,7 +2,8 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText, tool, stepCountIs } from 'ai';
-import { z } from 'zod';
+import { effectToolInput } from '../src/tools/tool.ts';
+import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { subscriptionCallOptions } from '../src/models/model-tools.ts';
 
 test('a stateless tool round trip resends encrypted reasoning instead of referencing unpersisted items', async () => {
@@ -49,7 +50,7 @@ test('a stateless tool round trip resends encrypted reasoning instead of referen
     stopWhen: stepCountIs(2),
     tools: {
       lookup: tool({
-        inputSchema: z.object({}),
+        inputSchema: effectToolInput(NoArgs),
         execute: async () => {
           toolCalls++;
           return { answer: 'Ready' };
@@ -61,15 +62,17 @@ test('a stateless tool round trip resends encrypted reasoning instead of referen
   assert.equal(toolCalls, 1);
   assert.equal(requests.length, 2);
   assert.ok(requests.every((request) => request.store === false));
-  assert.ok(requests[0].include?.includes('reasoning.encrypted_content'));
-  assert.ok(!requests[1].input.some((item) => item.type === 'item_reference'));
+  const [first, second] = requests;
+  assert.ok(first && second);
+  assert.ok(first.include?.includes('reasoning.encrypted_content'));
+  assert.ok(!second.input.some((item) => item.type === 'item_reference'));
   assert.ok(
-    requests[1].input.some(
+    second.input.some(
       (item) => item.type === 'reasoning' && item.encrypted_content === 'opaque-test',
     ),
   );
   assert.ok(
-    requests[1].input.some(
+    second.input.some(
       (item) => item.type === 'function_call_output' && item.call_id === 'call-test',
     ),
   );

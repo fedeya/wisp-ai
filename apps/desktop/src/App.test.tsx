@@ -1,4 +1,5 @@
 import { test, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Types } from 'effect';
 import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 
 import App, { createDesktopRouter } from './App';
@@ -13,7 +14,8 @@ vi.mock('./api/bridge-request', () => ({ bridgeRequest: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {}),
 }));
-let status: Status;
+// A fixture the tests change in place, so it is not the decoded status's readonly type.
+let status: Types.DeepMutable<Status>;
 const routers: ReturnType<typeof createDesktopRouter>[] = [];
 
 function renderApp(reactStrictMode = false) {
@@ -853,11 +855,15 @@ test('routines replace suggestion toggles and expose run history with character-
       once: false,
     },
   ];
+  const routine = status.routines[0];
+  if (!routine) {
+    throw new Error('Expected the routine fixture');
+  }
   status.routineRuns = [
     {
       id: 'run-one',
       routineId: 'mage-review',
-      characterKey: status.routines[0].characterKey,
+      characterKey: routine.characterKey,
       title: 'Mage review',
       startedAt: 1000000,
       event: 'level_up',
@@ -874,7 +880,7 @@ test('routines replace suggestion toggles and expose run history with character-
   await fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/routines/action', {
-      characterKey: status.routines[0].characterKey,
+      characterKey: routine.characterKey,
       id: 'mage-review',
       operation: 'pause',
     }),

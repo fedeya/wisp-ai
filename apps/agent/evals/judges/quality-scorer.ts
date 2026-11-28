@@ -11,8 +11,9 @@ import { generateText, Output, wrapLanguageModel } from 'ai';
 import { inject } from 'vitest';
 import { createHarness, createJudge } from 'vitest-evals';
 import type { JudgeHarnessInput, ToolCall } from 'vitest-evals';
-import { z } from 'zod';
+import { Schema } from 'effect';
 import { connectionModel } from '../../src/models/connection-model.ts';
+import { effectToolInput } from '../../src/tools/tool.ts';
 import type { WispInput } from '../runtime/harness.ts';
 import { judges, type Judge, type JudgeName } from './binary-judges.ts';
 import { scenarios } from './quality-rubric.ts';
@@ -53,7 +54,13 @@ export function judgeInstructions(judge: Judge) {
 }
 
 // The critique comes first so the judge reasons before it decides.
-const verdict = z.object({ critique: z.string(), result: z.enum(['Pass', 'Fail']) });
+const verdict = Schema.Struct({
+  critique: Schema.String,
+  result: Schema.Literals(['Pass', 'Fail']),
+});
+// The judge's structured output, with the JSON Schema zod wrote for it.
+const verdictOutput = effectToolInput(verdict, { layout: 'zod' });
+const decodeVerdict = Schema.decodeUnknownSync(verdict);
 
 /** The judge: the eval model through the eval bridge, at the grading effort. */
 export function judgeModel(origin: string, token: string, model: string) {
@@ -101,13 +108,13 @@ export async function judgeAnswer(
     abortSignal: signal,
     instructions: system,
     prompt,
-    output: Output.object({ schema: verdict }),
+    output: Output.object({ schema: verdictOutput }),
     // The model proxy sometimes answers 5xx for one request.
     maxRetries: 2,
   });
 }
 
-const judgeHarness = createHarness<JudgeHarnessInput, z.infer<typeof verdict>>({
+const judgeHarness = createHarness<JudgeHarnessInput, typeof verdict.Type>({
   name: 'wisp-answer-judge-model',
   async run({ input: { system = INSTRUCTIONS, prompt }, signal }) {
     const { origin, token, model } = inject('evalBridge');
@@ -146,7 +153,7 @@ export function qualityJudges(name: string) {
         if (!runJudge) {
           throw new Error('Missing answer judge harness');
         }
-        const { critique, result } = verdict.parse(
+        const { critique, result } = decodeVerdict(
           await runJudge({
             system: judgeInstructions(judges[judge]),
             prompt: qualityPrompt(name, input.question, output.reply, toolCalls),
