@@ -4,7 +4,8 @@ import { HostError } from '@wisp/agent/engine';
 import { enabledTool, toolOffered } from '@wisp/agent/enabled-tool';
 import { localMemory } from '@wisp/agent/agent-memory';
 import * as Memory from '@wisp/agent/memory';
-import { z } from 'zod';
+import { effectToolInput } from '@wisp/agent/tool';
+import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { filterWebSearch } from '@wisp/agent/model-tools';
 import * as Everloot from '@wisp/agent/everloot';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
@@ -22,7 +23,7 @@ layer(platform)('capability settings', (it) => {
         const readCapabilities = agentReads(files.file);
         const tool = enabledTool('search_database', {
           description: 'target',
-          inputSchema: z.object({}),
+          inputSchema: effectToolInput(NoArgs),
           execute: () => Effect.succeed(null),
         });
         assert.equal(tool.capability, 'tool:search_database');
