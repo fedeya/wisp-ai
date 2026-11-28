@@ -10,6 +10,11 @@ import * as ProductImport from '../src/migrations/product-json.ts';
 import { decodePanel, encodePanel } from '../src/panels/panel-record.ts';
 import * as Panels from '../src/panels/repo.ts';
 import * as Routines from '../src/routines/repo.ts';
+import { AppVersion } from '../src/platform/app-version.ts';
+import * as Turns from '../src/turns/index.ts';
+
+/** The Wisp version the agent history stamps on its sessions. */
+export const testVersion = Layer.succeed(AppVersion, AppVersion.of({ version: '9.9.9' }));
 
 /** A database path in a temporary directory that the test's scope removes. */
 export const temporaryDatabase = Effect.gen(function* () {
@@ -23,10 +28,16 @@ export const temporaryDatabase = Effect.gen(function* () {
  * with the connection itself for tests that check or seed rows.
  */
 export const storage = (file: string) =>
-  Layer.mergeAll(Memory.layer, Routines.layer, Panels.layer, CharacterKeys.layer).pipe(
+  Layer.mergeAll(
+    Memory.layer,
+    Routines.layer,
+    Panels.layer,
+    CharacterKeys.layer,
+    Turns.agentHistoryLayer,
+  ).pipe(
     Layer.provideMerge(ProductImport.layer),
     Layer.provideMerge(Sql.layer(file)),
-    Layer.provide(NodeCrypto.layerSecureRandom),
+    Layer.provide([NodeCrypto.layerSecureRandom, testVersion]),
   );
 
 /** The services `storage` provides. */

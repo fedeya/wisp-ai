@@ -80,7 +80,7 @@ import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
 import * as AgentGameAccess from './game/agent-game-access.ts';
-import { AgentHistory } from './agent/agent-history.ts';
+import type { HistoryStore } from '@wisp/agent/session-history';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -157,6 +157,7 @@ export const ServerServices = Layer.mergeAll(
   CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
   Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
+  Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
 );
 
 /** The migrated services; `main.ts` and `startServer` provide it. */
@@ -279,6 +280,15 @@ export const makeServer = Effect.fn('Server.make')(
     const session = () => runSync(sessionState.get);
     // For the unmigrated consumers that check whether Wisp is stopping.
     const isStopping = () => stopping.isOpen();
+    // For the agent engine, whose session history takes a Promise store.
+    const agentHistory = yield* Turns.AgentHistory;
+    const historyStore: HistoryStore = {
+      begin: (session, start) => runPromise(agentHistory.begin(session, start)),
+      load: (session) => runPromise(agentHistory.load(session)),
+      append: (session, entries, model) => runPromise(agentHistory.append(session, entries, model)),
+      addUsage: (session, usage) => runPromise(agentHistory.addUsage(session, usage)),
+      delete: (session) => runPromise(agentHistory.delete(session)),
+    };
     // End of adapters.
     const { mcpConfig } = yield* settings.get;
     const mcpFile = mcpConfig
@@ -428,8 +438,6 @@ export const makeServer = Effect.fn('Server.make')(
       WowBridge.WowBridge,
     );
     const token = randomBytes(32).toString('hex');
-    // The agent runs in process; its model history lives next to the chats.
-    const agentHistory = new AgentHistory(applicationDatabase, { wispVersion: bridgeVersion });
     const memoryAccess = yield* AgentMemoryAccess.make({
       repository: memoryRepository,
       capabilities: capabilitySettings,
@@ -460,7 +468,8 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provide(agentMcp),
       Layer.provide(AgentCapabilities.layerFromFile(() => capabilitySettings.agentFile)),
       Layer.provide(NodeFileSystem.layer),
-      Layer.provide(Agent.SessionHistory.layer(agentHistory)),
+      // The agent runs in process; its model history lives next to the chats.
+      Layer.provide(Agent.SessionHistory.layer(historyStore)),
       Layer.provide(Layer.succeed(Agent.EngineConfig, agentConfig)),
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),
@@ -601,7 +610,7 @@ export const makeServer = Effect.fn('Server.make')(
       Effect.forkDetach,
     );
     // Histories no conversation refers to belong to deleted chats or reset sessions.
-    yield* startup(() => agentHistory.prune()).pipe(
+    yield* agentHistory.prune.pipe(
       Effect.catch((error) =>
         Effect.logWarning('Could not prune agent history').pipe(
           Effect.annotateLogs({
