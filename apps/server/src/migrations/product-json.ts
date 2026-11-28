@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { Effect, Schema } from 'effect';
+import { Context, Effect, Layer, Schema, Semaphore } from 'effect';
 import { z } from 'zod';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine, routineRun } from '@wisp/protocol/routines';
 import { panelContent } from '@wisp/agent/contract/panels';
 import { MemorySlot } from '@wisp/agent/contract/memory';
-import type { SqlOrm } from '@wisp/db/sql-database';
+import { SqlDatabase, type SqlOrm } from '@wisp/db/sql-database';
 import { writeMigrationBackup } from '@wisp/db/private-file';
 import {
   routines,
@@ -18,7 +18,7 @@ import {
   memoryEntries,
   metadata,
 } from '@wisp/db/schema';
-import { importMemory, StoredMemoryEntry } from '../memory/repository.ts';
+import { importMemory, StoredMemoryEntry } from '../memory/repo.ts';
 import { encodePanel } from '../panels/panel-record.ts';
 import { encodeRoutine, encodeRun } from '../routines/routine-record.ts';
 import { errorMessage } from '../errors.ts';
@@ -44,9 +44,11 @@ const decodeLegacyRoutines = Schema.decodeUnknownSync(
 const decodeSavedRoutines = Schema.decodeUnknownSync(Schema.Array(savedRoutine), rejectUnknownKeys);
 const decodeRuns = Schema.decodeUnknownSync(Schema.Array(routineRun));
 
-class ProductImportError extends Schema.TaggedError<ProductImportError>()('ProductImportError', {
-  message: Schema.String,
-}) {}
+/** The legacy JSON could not be imported; the files and the database were left as they were. */
+export class ProductImportError extends Schema.TaggedError<ProductImportError>()(
+  'ProductImportError',
+  { message: Schema.String },
+) {}
 
 async function readProductFiles(file: string) {
   const sources: { file: string; original: Buffer }[] = [];
@@ -123,10 +125,7 @@ async function readProductFiles(file: string) {
 const hasDuplicates = (keys: readonly string[]) => new Set(keys).size !== keys.length;
 
 /** Imports all product domains and their completion marker in one SQLite write transaction. */
-export const importProductData = Effect.fn('ProductImport.run')(function* (
-  file: string,
-  db: SqlOrm,
-) {
+const importProductData = Effect.fn('ProductImport.run')(function* (file: string, db: SqlOrm) {
   const hasMarker = () =>
     db.select().from(metadata).where(eq(metadata.key, productImportMarker)).get();
   if (yield* hasMarker()) return;
@@ -167,3 +166,34 @@ export const importProductData = Effect.fn('ProductImport.run')(function* (
     }),
   );
 });
+
+/**
+ * The one-time import of the routines, panels and memory that Wisp kept in
+ * JSON files next to the database before SQLite. The stores run it before
+ * they use their tables; it runs one call at a time, and the first call that
+ * finds no completion marker imports the files.
+ */
+export class ProductImport extends Context.Service<
+  ProductImport,
+  { readonly run: Effect.Effect<void, ProductImportError> }
+>()('@wisp/server/migrations/ProductImport') {}
+
+const failed = (cause: unknown) => new ProductImportError({ message: errorMessage(cause) });
+
+export const layer = Layer.effect(
+  ProductImport,
+  Effect.gen(function* () {
+    const { db, file } = yield* SqlDatabase;
+    const permit = yield* Semaphore.make(1);
+    return ProductImport.of({
+      run: permit.withPermit(
+        importProductData(file, db).pipe(
+          Effect.catchTags({
+            SqlError: (cause) => Effect.fail(failed(cause)),
+            EffectDrizzleQueryError: (cause) => Effect.fail(failed(cause)),
+          }),
+        ),
+      ),
+    });
+  }),
+);

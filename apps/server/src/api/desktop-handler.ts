@@ -37,7 +37,8 @@ interface DesktopDependencies {
   routineStore: RoutineStore;
   accountOperation: <T>(operation: () => Promise<T>) => Promise<T>;
   updateModel: (model: string) => Promise<void>;
-  getStatus: () => Status;
+  /** The status the desktop polls, read when it asks. */
+  status: Effect.Effect<Status, unknown>;
   readSimulationCharacter: () => Promise<unknown>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
   setWowTransport: (input: typeof wowTransportInput.Type) => Effect.Effect<void, unknown>;
@@ -76,7 +77,7 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       await next();
       c.header('cache-control', 'no-store');
     })
-    .get('/status', (c) => c.json(deps.getStatus()))
+    .get('/status', (c) => runPromise(deps.status).then((status) => c.json(status)))
     .get('/auth/models', async (c) =>
       c.json(
         await accountOperation(async () => ({ models: await runPromise(connections.models) })),

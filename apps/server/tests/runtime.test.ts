@@ -44,11 +44,11 @@ function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = 
     }),
   );
   return Effect.runPromise(
-    startServerEffect(options).pipe(
-      // The migrated services, ChatGPTAuth among them, use the fake vault.
-      Effect.provide(Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging)),
-      Effect.provideService(ConfigProvider.ConfigProvider, f.config),
-    ),
+    // The migrated services, ChatGPTAuth among them, use the fake vault.
+    startServerEffect(
+      Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging),
+      options,
+    ).pipe(Effect.provideService(ConfigProvider.ConfigProvider, f.config)),
   );
 }
 

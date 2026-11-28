@@ -44,7 +44,7 @@ function setup() {
       return operation();
     }),
     updateModel: vi.fn(async () => {}),
-    getStatus: () => status,
+    status: Effect.sync(() => status),
     setCapability: vi.fn(() => Effect.void),
     setWowTransport: vi.fn(() => Effect.void),
     setAppUpdate: vi.fn(),

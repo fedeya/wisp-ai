@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { Effect, ManagedRuntime, Schema } from 'effect';
+import { Effect, Layer, ManagedRuntime, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { SqlDatabase, layer as sqlLayer } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { savedRoutine } from '@wisp/protocol/routines';
 import { databaseScope } from './database-fixture.ts';
-import { adoptCharacterKey, readCharacterNames } from '../src/chat/character-keys.ts';
-import { importMemory } from '../src/memory/repository.ts';
+import * as CharacterKeys from '../src/chat/character-keys.ts';
+import { adoptCharacterKey } from '../src/chat/character-keys.ts';
+import { importMemory } from '../src/memory/repo.ts';
 import { readPanels, savePanels } from '../src/panels/panel-record.ts';
 import { encodeRoutine, encodeRun } from '../src/routines/routine-record.ts';
 import { chats, metadata, routineRuns, routines } from '@wisp/db/schema';
@@ -66,21 +67,27 @@ async function withDatabase(
     database: ReturnType<ReturnType<typeof databaseScope>['open']>,
     openMemory: ReturnType<typeof databaseScope>['memory'],
     sql: SqlOrm,
+    keys: ManagedRuntime.ManagedRuntime<CharacterKeys.CharacterKeys | SqlDatabase, unknown>,
   ) => Promise<void>,
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), 'wisp-character-keys-'));
   const scope = databaseScope();
   const database = scope.open(path.join(dir, 'wisp.sqlite'));
-  const sql = ManagedRuntime.make(sqlLayer(database.file));
+  const sql = ManagedRuntime.make(
+    CharacterKeys.layer.pipe(Layer.provideMerge(sqlLayer(database.file))),
+  );
   try {
     await database.initializeProducts();
-    await work(database, scope.memory, (await sql.runPromise(SqlDatabase)).db);
+    await work(database, scope.memory, (await sql.runPromise(SqlDatabase)).db, sql);
   } finally {
     await sql.dispose();
     await scope.close();
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+const names = (keys: ManagedRuntime.ManagedRuntime<CharacterKeys.CharacterKeys, unknown>) =>
+  keys.runPromise(Effect.flatMap(CharacterKeys.CharacterKeys, (service) => service.names));
 
 const adoptKey = (db: SqlOrm, character = fedrath) =>
   Effect.runPromise(db.$client.withTransaction(adoptCharacterKey(db, character.key, character)));
@@ -224,7 +231,7 @@ test('a name saved on several realms stays put, since the empty realm cannot pic
 });
 
 test('a failed memory move rolls back character adoption across domains', async () => {
-  await withDatabase(async (database, openMemory, sql) => {
+  await withDatabase(async (database, openMemory, _sql, keys) => {
     await database.transaction((db) => savePanels(db, [panel('farm', oldRealm)]));
     const repository = openMemory(database);
     await repository.update('character', oldRealm, 'guide', 'Keep this note');
@@ -232,13 +239,13 @@ test('a failed memory move rolls back character adoption across domains', async 
       CREATE TRIGGER reject_adoption BEFORE DELETE ON memory_scopes
       BEGIN SELECT RAISE(ABORT, 'memory move rejected'); END
     `);
-    const adopt = Effect.runSync(
-      createCharacterAdoption({ db: sql, panelStore: { refresh: () => {} } }).pipe(
+    const adopt = keys.runSync(
+      createCharacterAdoption({ panelStore: { refresh: () => {} } }).pipe(
         Effect.provideService(SessionState, sessionState()),
       ),
     );
     await Effect.runPromise(adopt(fedrath));
-    expect(readCharacterNames(database.orm)).toEqual({});
+    expect(await names(keys)).toEqual({});
     expect(readPanels(database.orm).map((entry) => entry.characterKey)).toEqual([oldRealm]);
     expect(await repository.read('character', current)).toEqual([]);
     expect(await repository.read('character', oldRealm)).toHaveLength(1);
@@ -250,7 +257,7 @@ test('a failed memory move rolls back character adoption across domains', async 
 });
 
 test('adoption saves the name, moves in-memory chats and runs once per character', async () => {
-  await withDatabase(async (database, _openMemory, sql) => {
+  await withDatabase(async (database, _openMemory, _sql, keys) => {
     await database.transaction((db) => savePanels(db, [panel('farm', oldRealm)]));
     const chat = { ...newChat('unsaved', 'addon'), characterKey: noRealm };
     const other = { ...newChat('other', 'addon'), characterKey: someoneElse };
@@ -258,9 +265,8 @@ test('adoption saves the name, moves in-memory chats and runs once per character
       changes = 0;
     // The chats are edited in place, then committed.
     const session = sessionState(initialSession([chat, other]), () => void changes++);
-    const adopt = Effect.runSync(
+    const adopt = keys.runSync(
       createCharacterAdoption({
-        db: sql,
         panelStore: { refresh: () => void refreshes++ },
       }).pipe(Effect.provideService(SessionState, session)),
     );
@@ -270,18 +276,18 @@ test('adoption saves the name, moves in-memory chats and runs once per character
     await Effect.runPromise(adopt(fedrath));
     expect([chat.characterKey, other.characterKey]).toEqual([current, someoneElse]);
     expect(readPanels(database.orm).map((p) => p.characterKey)).toEqual([current]);
-    expect(readCharacterNames(database.orm)).toEqual({
+    expect(await names(keys)).toEqual({
       [current]: { name: 'Fedrath', realm: '' },
     });
     expect([refreshes, changes]).toEqual([1, 1]);
 
     // A damaged name row is skipped instead of breaking every label.
     database.orm.insert(metadata).values({ key: 'character-name:broken', value: '{' }).run();
-    expect(Object.keys(readCharacterNames(database.orm))).toEqual([current]);
+    expect(Object.keys(await names(keys))).toEqual([current]);
 
     // A rename keeps the key and only updates the saved name.
     await Effect.runPromise(adopt({ ...fedrath, name: 'Fedrath Vorn' }));
-    expect(readCharacterNames(database.orm)[current]).toEqual({
+    expect((await names(keys))[current]).toEqual({
       name: 'Fedrath Vorn',
       realm: '',
     });

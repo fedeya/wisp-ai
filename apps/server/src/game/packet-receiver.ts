@@ -14,7 +14,7 @@ import type { ModelCatalog } from '../models/catalog.ts';
 import type { ModelConnections } from '../models/connections.ts';
 import type { RoutineStore } from '../routines/routine-store.ts';
 import type { PanelStore } from '../panels/panel-store.ts';
-import type { MemoryRepository } from '../memory/repository.ts';
+import type { MemoryRepository } from '../memory/repo.ts';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
   characterIdentity,

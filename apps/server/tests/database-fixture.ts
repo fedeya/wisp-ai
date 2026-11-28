@@ -1,7 +1,7 @@
 import { Effect, Layer, ManagedRuntime } from 'effect';
 import { layer as sqlLayer } from '@wisp/db/sql-database';
 import { ApplicationDatabase } from '../src/application-database.ts';
-import { layer as memoryLayer, MemoryRepository } from '../src/memory/repository.ts';
+import { layer as memoryLayer, MemoryRepository } from '../src/memory/repo.ts';
 
 type MemorySlot = Parameters<MemoryRepository['Service']['read']>[0]['slot'];
 
