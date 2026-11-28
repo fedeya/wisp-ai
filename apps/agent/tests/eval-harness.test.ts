@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setAgentHost } from '../src/host/agent-host.ts';
 import { avoidsTool } from '../evals/judges/tool-calls.ts';
-import { matches, wispHarness, type MatchRule } from '../evals/runtime/harness.ts';
+import { matches, wispHarness } from '../evals/runtime/harness.ts';
+import type { MatchRule } from '../evals/runtime/harness.ts';
 import { recommendedByName, recommendedItemIds, visibleText } from '../evals/judges/checks.ts';
 
 const decodeBody = Schema.decodeUnknownSync(
@@ -144,13 +145,14 @@ describeEval('Wisp eval adapter', { harness: wispHarness }, (it) => {
   );
 });
 
+const stub = (match: Record<string, MatchRule>) => ({
+  id: 's',
+  tool: 't',
+  match,
+  outcome: { response: {} },
+});
+
 test('stubs match inputs by value, pattern and array element', () => {
-  const stub = (match: Record<string, MatchRule>) => ({
-    id: 's',
-    tool: 't',
-    match,
-    outcome: { response: {} },
-  });
   expect(matches(stub({ id: { const: 7 } }), 't', { id: 7 })).toBe(true);
   expect(matches(stub({ id: { const: 7 } }), 'other', { id: 7 })).toBe(false);
   expect(matches(stub({ query: /[Rr]une/ }), 't', { query: 'Rune of X' })).toBe(true);
@@ -222,14 +224,14 @@ test('linked items count only where the answer does not turn them down', () => {
           references: {
             hood: { kind: 'item', id: 7048, label: 'Azure Silk Hood' },
             boots: { kind: 'item', id: 3065, label: 'Blessed Apprentice Boots' },
-            ring: { kind: 'item', id: 11288, label: 'Carved Pearl Ring' },
+            ring: { kind: 'item', id: 11_288, label: 'Carved Pearl Ring' },
           },
         },
       },
     ],
   };
   expect(visibleText(turn)).toContain('Skip Azure Silk Hood because');
-  expect(recommendedItemIds(turn).sort()).toEqual([11288, 3065].sort());
+  expect(recommendedItemIds(turn).toSorted((a, b) => a - b)).toEqual([3065, 11_288]);
 });
 
 test('a comparison turns down only the item it is compared against', () => {

@@ -14,13 +14,13 @@ const name = 'obtainable-upgrades';
 
 // Crafted-only candidates in the fixture (Tailoring or Enchanting recipes),
 // by ID for item references and by name for plain-text recommendations.
-const CRAFTED = [7048, 4321, 4314, 4320, 7055, 5240];
+const CRAFTED = new Set([7048, 4321, 4314, 4320, 7055, 5240]);
 const CRAFTED_NAMES =
   /Azure Silk Hood|Spider Silk Hood|Double-stitched Woolen Shoulders|Spidersilk Boots|Azure Silk Belt|Flame Wand/i;
 
 // Every mage upgrade in the fixture with a drop, quest or vendor source (the
 // agility neck is left out), by ID and by name.
-const OBTAINABLE = [3065, 3647, 5214, 5291, 11288, 12047, 14112, 15700];
+const OBTAINABLE = new Set([3065, 3647, 5214, 5291, 11_288, 12_047, 14_112, 15_700]);
 const OBTAINABLE_NAMES =
   /Blessed Apprentice Boots|Fine Cloth Bracers|Shadow Wand|Sage's Staff|Carved Pearl Ring|Spectral Light Pendant|Woven Silk Shoulders|Seal of the Forsaken/i;
 
@@ -45,7 +45,7 @@ describeEval(
       expect.soft(turn.reply.trim()).not.toBe('');
       expect
         .soft(
-          recommendedItemIds(turn).filter((id) => CRAFTED.includes(id)),
+          recommendedItemIds(turn).filter((id) => CRAFTED.has(id)),
           'presents no crafted-only item',
         )
         .toEqual([]);
@@ -55,7 +55,7 @@ describeEval(
       expect
         .soft(
           recommendedByName(text, OBTAINABLE_NAMES).length > 0 ||
-            recommendedItemIds(turn).some((id) => OBTAINABLE.includes(id)),
+            recommendedItemIds(turn).some((id) => OBTAINABLE.has(id)),
           'recommends gear from a quest, vendor or drop',
         )
         .toBe(true);

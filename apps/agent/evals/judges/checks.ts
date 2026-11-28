@@ -46,7 +46,7 @@ export function craftOnlyItems(turn: TurnView): Set<number> {
   const craftOnly = new Set<number>();
   for (const call of turn.toolCalls) {
     if (call.name !== 'wow__item_sources') continue;
-    const { items } = (call.output ?? {}) as { items?: Array<Record<string, unknown>> };
+    const { items } = (call.output ?? {}) as { items?: Record<string, unknown>[] };
     for (const item of items ?? []) {
       const otherSource = ['drops', 'vendors', 'quests'].some(
         (kind) => Array.isArray(item[kind]) && (item[kind] as unknown[]).length > 0,
@@ -77,31 +77,46 @@ type Reference = { kind?: string; id?: number; label?: string };
 
 // The references the turn registered with present_ui, by key.
 function references(turn: TurnView): Record<string, Reference> {
-  const all: Record<string, Reference> = {};
-  for (const call of turn.toolCalls) {
-    if (call.name === 'wisp__present_ui') {
-      Object.assign(all, (call.input as { references?: Record<string, Reference> }).references);
-    }
-  }
-  return all;
+  // A later panel's reference replaces an earlier one with the same key.
+  return Object.fromEntries(
+    turn.toolCalls
+      .filter((call) => call.name === 'wisp__present_ui')
+      .flatMap((call) =>
+        Object.entries((call.input as { references?: Record<string, Reference> }).references ?? {}),
+      ),
+  );
 }
 
 // The fields of a present_ui node (contract/ui-schema.ts) that the addon
 // displays. Hidden fields, such as a button's ask prompt or node IDs, are not
 // part of the answer.
 type PanelNode = {
-  kind?: string;
+  kind?:
+    | 'column'
+    | 'row'
+    | 'card'
+    | 'table'
+    | 'comparison'
+    | 'text'
+    | 'stat'
+    | 'reference'
+    | 'button'
+    | 'toggle'
+    | 'select'
+    | 'slider'
+    | 'progress'
+    | 'divider';
   title?: string;
   text?: string;
   label?: string;
-  value?: unknown;
+  value?: string | number | boolean;
   detail?: string;
   reference?: string;
   winnerLabel?: string;
-  columns?: Array<{ label?: string }>;
+  columns?: { label?: string }[];
   rows?: string[][];
-  items?: Array<{ label?: string; detail?: string }>;
-  options?: Array<{ value?: string; label?: string }>;
+  items?: { label?: string; detail?: string }[];
+  options?: { value?: string; label?: string }[];
 };
 function displayed(node: PanelNode, refs: Record<string, Reference>): string[] {
   const texts = [node.title];
@@ -110,18 +125,20 @@ function displayed(node: PanelNode, refs: Record<string, Reference>): string[] {
       texts.push(node.text);
       break;
     case 'table':
-      texts.push((node.columns ?? []).map((column) => column.label).join(' | '));
       // A table row stays one line, so a cell that turns an item down still
       // applies to the item named in another cell.
-      texts.push(...(node.rows ?? []).map((row) => row.join(' | ')));
+      texts.push(
+        (node.columns ?? []).map((column) => column.label).join(' | '),
+        ...(node.rows ?? []).map((row) => row.join(' | ')),
+      );
       break;
     case 'comparison':
       // Each item stays one line, like a table row, so a detail that turns
       // the item down still applies to its label.
       texts.push(
         ...(node.items ?? []).map((item) => [item.label, item.detail].filter(Boolean).join(' | ')),
+        node.winnerLabel,
       );
-      texts.push(node.winnerLabel);
       break;
     case 'stat':
       texts.push([node.label, String(node.value ?? ''), node.detail].filter(Boolean).join(' | '));
@@ -137,6 +154,13 @@ function displayed(node: PanelNode, refs: Record<string, Reference>): string[] {
     case 'slider':
     case 'progress':
       texts.push(node.label);
+      break;
+    case 'column':
+    case 'row':
+    case 'card':
+    case 'divider':
+    case undefined:
+      // A container or a divider shows only its title.
       break;
   }
   return texts.filter((text): text is string => Boolean(text));
@@ -160,10 +184,10 @@ export function visibleText(turn: TurnView): string {
   }
   return texts
     .join('\n')
-    .replace(/\[\[ref:([^\]]+)\]\]/g, (link, key: string) => refs[key]?.label ?? link);
+    .replaceAll(/\[\[ref:([^\]]+)\]\]/g, (link, key: string) => refs[key]?.label ?? link);
 }
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 /**
  * Item IDs the player is pointed to: linked or shown items whose label appears

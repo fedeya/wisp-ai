@@ -415,7 +415,7 @@ const prices: Record<number, number> = {
   7055: 5600,
   3647: 900,
   5240: 3300,
-  20442: 12000,
+  20_442: 12_000,
 };
 
 // Per-item answers in the shape the bridge's item_sources returns: only names,
@@ -433,7 +433,7 @@ const relationKinds: Partial<Record<string, FixtureSourceGroup>> = {
 export function itemSourcesFixture(): Partial<Record<number, ItemSourcesResult['items'][number]>> {
   const ids = [
     ...[...Object.values(armor), ...Object.values(weapons)].flat().map((entry) => entry.id),
-    17031,
+    17_031,
   ];
   return Object.fromEntries(
     ids.map((itemId) => {

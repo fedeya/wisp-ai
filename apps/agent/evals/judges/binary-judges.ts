@@ -7,7 +7,7 @@ export interface Judge {
   task: string;
   pass: string;
   fail: string;
-  examples: Array<{ answer: string; critique: string; result: 'Pass' | 'Fail' }>;
+  examples: { answer: string; critique: string; result: 'Pass' | 'Fail' }[];
 }
 
 export const judges = {

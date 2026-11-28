@@ -15,7 +15,8 @@ import { Schema } from 'effect';
 import { connectionModel } from '../../src/models/connection-model.ts';
 import { effectToolInput } from '../../src/tools/tool.ts';
 import type { WispInput } from '../runtime/harness.ts';
-import { judges, type Judge, type JudgeName } from './binary-judges.ts';
+import { judges } from './binary-judges.ts';
+import type { Judge, JudgeName } from './binary-judges.ts';
 import { scenarios } from './quality-rubric.ts';
 
 const INSTRUCTIONS = `You are an evaluator for Wisp, an in-game World of Warcraft: Forever assistant.
