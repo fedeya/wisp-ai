@@ -1,7 +1,5 @@
-import { test, expect } from 'vitest';
+import { assert, test, expect } from 'vitest';
 import { Result } from 'effect';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { prepareDownlink, parseDownlinkAck } from '@wisp/wow-bridge/downlink';
 import {
@@ -15,18 +13,17 @@ import {
   encodeMessage,
   inflateMessage,
 } from '@wisp/wow-bridge/mailbox';
+import { createLuaRuntime, parseJson, publishFrame } from './lua-runtime.ts';
+import type { LuaArguments, LuaValue } from './lua-runtime.ts';
 
-const require = createRequire(import.meta.url);
-const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
 const downlinkHelpers = Array.from({ length: 384 }, (_, index) =>
-  to_luastring(
-    index < 128
-      ? 'WispAI_B' + String(index + 1).padStart(3, '0')
-      : 'WispAI_S' + String(index - 127).padStart(4, '0'),
-  ),
+  index < 128
+    ? 'WispAI_B' + String(index + 1).padStart(3, '0')
+    : 'WispAI_S' + String(index - 127).padStart(4, '0'),
 );
-const uplinkHelpers = Array.from({ length: 768 }, (_, index) =>
-  to_luastring('WispAI_S' + String(index + 257).padStart(4, '0')),
+const uplinkHelpers = Array.from(
+  { length: 768 },
+  (_, index) => 'WispAI_S' + String(index + 257).padStart(4, '0'),
 );
 
 /** Reads a fixture element, failing the test when the fixture is shorter than expected. */
@@ -38,132 +35,59 @@ function at<T>(items: readonly T[], index: number): T {
   return item;
 }
 
+/** Reads the last element, failing the test when there is none. */
+function last<T>(items: readonly T[]): T {
+  const item = items.at(-1);
+  if (item === undefined) {
+    throw new Error('Expected at least one fixture element');
+  }
+  return item;
+}
+
+/** Decodes a frame the addon saved, failing the test when it is not a valid frame. */
+function framed(bytes: Uint8Array) {
+  const frame = decodeFrame(bytes);
+  assert(frame, 'expected a valid mailbox frame');
+  return frame;
+}
+
+/** Copies the first table's pairs into the second, as WoW's `ResetAddOns` and `SaveAddOns` do. */
+function copyStates(args: LuaArguments) {
+  args.table(1).copyTo(args.table(2));
+  return undefined;
+}
+
 // Native APIs are stubbed, but JSON/zlib bytes, frame CRCs, production Lua and
 // helper bit mapping are real. This is a correctness test, not native FPS data.
 function harness(compact = false) {
-  const L = lauxlib.luaL_newstate();
-  lualib.luaL_openlibs(L);
-  const run = (source: string) => {
-    if (lauxlib.luaL_dostring(L, to_luastring(source)) !== lua.LUA_OK) {
-      throw Error(to_jsstring(lua.lua_tolstring(L, -1)));
-    }
-  };
-  function push(state: unknown, value: unknown) {
-    if (value === null || value === undefined) {
-      lua.lua_pushnil(state);
-    } else if (typeof value === 'boolean') {
-      lua.lua_pushboolean(state, value);
-    } else if (typeof value === 'number') {
-      lua.lua_pushnumber(state, value);
-    } else if (typeof value === 'string') {
-      lua.lua_pushstring(state, to_luastring(value));
-    } else if (Array.isArray(value)) {
-      lua.lua_createtable(state, value.length, 0);
-      value.forEach((child, index) => {
-        push(state, child);
-        lua.lua_rawseti(state, -2, index + 1);
-      });
-    } else {
-      lua.lua_createtable(state, 0, Object.keys(value as object).length);
-      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-        push(state, child);
-        lua.lua_setfield(state, -2, to_luastring(key));
-      }
-    }
-  }
-  function read(state: unknown, at: number): unknown {
-    const type = lua.lua_type(state, at);
-    if (type === lua.LUA_TNIL) {
-      return null;
-    }
-    if (type === lua.LUA_TBOOLEAN) {
-      return lua.lua_toboolean(state, at);
-    }
-    if (type === lua.LUA_TNUMBER) {
-      return lua.lua_tonumber(state, at);
-    }
-    if (type === lua.LUA_TSTRING) {
-      return to_jsstring(lua.lua_tolstring(state, at));
-    }
-    if (type !== lua.LUA_TTABLE) {
-      throw Error('Not a JSON value');
-    }
-    const index = lua.lua_absindex(state, at);
-    const values: Record<string, unknown> = Object.create(null);
-    let array = true;
-    lua.lua_pushnil(state);
-    while (lua.lua_next(state, index)) {
-      const key = read(state, -2);
-      array &&= typeof key === 'number';
-      values[String(key)] = read(state, -1);
-      lua.lua_pop(state, 1);
-    }
-    if (array) {
-      return Array.from({ length: Object.keys(values).length }, (_, i) => values[String(i + 1)]);
-    }
-    return values;
-  }
-  function callback(name: string, fn: (state: unknown) => number) {
-    lua.lua_pushcfunction(L, (state: unknown) => {
-      try {
-        return fn(state);
-      } catch (error) {
-        return lauxlib.luaL_error(state, to_luastring(String(error)));
-      }
-    });
-    lua.lua_setglobal(L, to_luastring(name));
-  }
-  const snapshots: unknown[] = [];
+  const runtime = createLuaRuntime();
+  const { run } = runtime;
+  const snapshots: LuaValue[] = [];
   const saved: Buffer[] = [];
-  callback('nativeDeserialize', (state) => {
-    push(state, JSON.parse(to_jsstring(lua.lua_tolstring(state, 1))));
-    return 1;
-  });
-  callback('nativeSerialize', (state) => {
-    lua.lua_pushstring(state, to_luastring(JSON.stringify(read(state, 1))));
-    return 1;
-  });
-  callback('nativeCompress', (state) => {
-    const result = deflateSync(Buffer.from(lua.lua_tolstring(state, 1)));
-    lua.lua_pushlstring(state, result, result.length);
-    return 1;
-  });
-  callback('nativeDecompress', (state) => {
-    const result = inflateSync(Buffer.from(lua.lua_tolstring(state, 1)));
-    lua.lua_pushlstring(state, result, result.length);
-    return 1;
-  });
-  callback('nativeRecord', (state) => {
-    snapshots.push(read(state, 1));
-    return 0;
+  runtime.defineFunction('nativeDeserialize', (args) => parseJson(args.string(1)));
+  runtime.defineFunction('nativeSerialize', (args) => JSON.stringify(args.value(1)));
+  runtime.defineFunction('nativeCompress', (args) => deflateSync(args.bytes(1)));
+  runtime.defineFunction('nativeDecompress', (args) => inflateSync(args.bytes(1)));
+  runtime.defineFunction('nativeRecord', (args) => {
+    snapshots.push(args.value(1));
+    return undefined;
   });
   // WoW implements these APIs natively. Keep the fake disk copies and bit packing
   // in the host too, rather than interpreting those loops for every frame/ACK.
-  function copyStates(state: unknown) {
-    lua.lua_pushnil(state);
-    while (lua.lua_next(state, 1)) {
-      lua.lua_pushvalue(state, -2);
-      lua.lua_pushvalue(state, -2);
-      lua.lua_rawset(state, 2);
-      lua.lua_pop(state, 1);
-    }
-    return 0;
-  }
-  callback('nativeCopyStates', copyStates);
-  callback('nativeSaveAddOns', (state) => {
-    copyStates(state);
+  runtime.defineFunction('nativeCopyStates', copyStates);
+  runtime.defineFunction('nativeSaveAddOns', (args) => {
+    copyStates(args);
+    const states = args.table(1);
     const bytes = Buffer.alloc(96);
-    for (let index = 0; index < uplinkHelpers.length; index++) {
-      lua.lua_getfield(state, 1, uplinkHelpers[index]);
-      if (lua.lua_toboolean(state, -1)) {
+    for (const [index, name] of uplinkHelpers.entries()) {
+      if (states.flag(name)) {
         bytes.writeUInt8(bytes.readUInt8(index >> 3) | (1 << (index & 7)), index >> 3);
       }
-      lua.lua_pop(state, 1);
     }
     saved.push(bytes);
-    return 0;
+    return undefined;
   });
-  run(readFileSync('addon/tests/fixtures/transport.lua', 'utf8'));
+  runtime.runFile('addon/tests/fixtures/transport.lua');
   run(`
 bit={bxor=function(a,b)return a~b end,band=function(a,b)return a&b end,rshift=function(a,b)return a>>b end}
 function UnitGUID()return 'Player-Test-GUID' end
@@ -205,9 +129,7 @@ end
     'Transport/Downlink.lua',
     'Transport/Transport.lua',
   ]) {
-    run(
-      `assert(load(${JSON.stringify(readFileSync('addon/WispAI/' + file, 'utf8'))}))('WispAI',ns)`,
-    );
+    runtime.loadAddonFile(file);
   }
   run(
     'ns.Transport.StartTransport();assert(ns.reusableDownlink and ns.transportStats.mailboxVersion==1)',
@@ -219,12 +141,7 @@ end
   );
   saved.length = 0;
   function write(frame: Buffer) {
-    lua.lua_getglobal(L, to_luastring('disk'));
-    for (let index = 0; index < downlinkHelpers.length; index++) {
-      lua.lua_pushboolean(L, Boolean(frame.readUInt8(index >> 3) & (1 << (index & 7))));
-      lua.lua_setfield(L, -2, downlinkHelpers[index]);
-    }
-    lua.lua_pop(L, 1);
+    publishFrame(runtime, frame, downlinkHelpers);
   }
   function receive(frame: Buffer, ack = true) {
     write(frame);
@@ -259,11 +176,12 @@ end
     message,
     saved,
     snapshots,
-    compactAck: () => decodeFrame(saved.at(-1)!.subarray(0, 16)),
+    lastSaved: () => framed(last(saved)),
+    compactAck: () => decodeFrame(last(saved).subarray(0, 16)),
     lastAck() {
-      const frame = decodeFrame(saved.at(-1)!);
-      expect(frame?.kind).toBe(UPLINK_KIND);
-      return parseDownlinkAck(JSON.parse(frame!.payload.toString()));
+      const frame = framed(last(saved));
+      expect(frame.kind).toBe(UPLINK_KIND);
+      return parseDownlinkAck(parseJson(frame.payload.toString()));
     },
   };
 }
@@ -311,7 +229,7 @@ test('compact responses can progress at 50ms while application packets retain th
   expect(h.snapshots).toHaveLength(1);
   expect(h.compactAck()).toMatchObject({ kind: COMPACT_ACK_KIND, flags: 2 });
   h.run('ns.Transport.Send({type="hello",heartbeat=true});now=now+1;timers[.04]()');
-  expect(decodeFrame(h.saved.at(-1)!)?.kind).toBe(UPLINK_KIND);
+  expect(h.lastSaved().kind).toBe(UPLINK_KIND);
 });
 
 test('compact delivery progresses on slightly early 50ms callbacks without skipping a fragment', () => {
@@ -618,13 +536,13 @@ test('a damaged fragment waits for retransmission and a sequence gap requests a 
   for (const frame of frames.slice(0, -1)) {
     h.receive(frame);
   }
-  const corrupt = Buffer.from(frames.at(-1)!);
+  const corrupt = Buffer.from(last(frames));
   corrupt.writeUInt8(corrupt.readUInt8(15) ^ 1, 15);
   const before = h.saved.length;
   h.receive(corrupt);
   expect(h.saved).toHaveLength(before);
   expect(h.snapshots).toHaveLength(0);
-  h.receive(frames.at(-1)!);
+  h.receive(last(frames));
   expect(h.snapshots).toHaveLength(1);
   const gap = Result.getOrThrow(
     encodeMessage(
@@ -636,7 +554,7 @@ test('a damaged fragment waits for retransmission and a sequence gap requests a 
     ),
   );
   h.receive(at(gap, 0));
-  h.receive(gap.at(-1)!);
+  h.receive(last(gap));
   expect(h.lastAck()).toMatchObject({ a: [77, 50 + gap.length - 1, 1], n: true });
   expect(h.snapshots).toHaveLength(1);
   h.message({ r: 2, s: snapshot(2) }, 100);
@@ -650,7 +568,7 @@ test('duplicate final frames reacknowledge lost ACKs without applying twice or p
   const frames = h.message({ r: 1, s: state });
   const expected = h.lastAck();
   const saved = h.saved.length;
-  h.receive(frames.at(-1)!);
+  h.receive(last(frames));
   expect(h.saved).toHaveLength(saved + 1);
   expect(h.lastAck()).toEqual(expected);
   expect(h.snapshots).toHaveLength(1);
@@ -694,7 +612,7 @@ test('incoming data and its ACK wait for the current multipart uplink to finish'
   h.run(
     `ns.Transport.Send({type='say',chat='chat',text=${JSON.stringify(text)}});now=.04;timers[.04]()`,
   );
-  const firstUplink = decodeFrame(at(h.saved, 0))!;
+  const firstUplink = framed(at(h.saved, 0));
   expect(firstUplink.flags & 2).toBe(0);
   const data = Result.getOrThrow(
     encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
@@ -702,7 +620,7 @@ test('incoming data and its ACK wait for the current multipart uplink to finish'
   h.receive(at(data, 0), false);
   h.run('assert(resets==0)');
   for (let i = 0; i < 20; i++) {
-    if (decodeFrame(h.saved.at(-1)!)!.flags & 2) {
+    if (h.lastSaved().flags & 2) {
       break;
     }
     h.run('now=now+.04;timers[.04]()');
@@ -712,7 +630,8 @@ test('incoming data and its ACK wait for the current multipart uplink to finish'
   for (const frame of h.saved) {
     complete = decoder.add(frame) || complete;
   }
-  expect(JSON.parse(Result.getOrThrow(inflateMessage(complete!)).toString()).text).toBe(text);
+  assert(complete, 'the multipart uplink must complete');
+  expect(parseJson(Result.getOrThrow(inflateMessage(complete)).toString())).toMatchObject({ text });
   for (const frame of data) {
     h.receive(frame);
   }
