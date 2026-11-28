@@ -129,7 +129,7 @@
     "newPromise": 3,
     "asyncFunctions": 25,
     "effectRuns": 1,
-    "effectPromises": 0,
+    "effectPromises": 1,
     "throwStatements": 90,
     "tryBlocks": 17,
     "jsonParse": 28
