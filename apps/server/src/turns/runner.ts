@@ -14,6 +14,7 @@ import {
   Latch,
   Option,
   Predicate,
+  PubSub,
   Schedule,
   Schema,
   Scope,
@@ -39,7 +40,6 @@ import {
 import { applyEvent } from '../chat/events.ts';
 import type { Chat } from '../chat/events.ts';
 import { errorMessage } from '../errors.ts';
-import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { ModelConnections } from '../models/connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
 import { PresentationRejected, ReplyProjection } from '../chat/replies/projection.ts';
@@ -209,6 +209,14 @@ export class TurnRunner extends Context.Service<
      * displayed message.
      */
     readonly endedOnUsageLimit: (chat: Chat) => Effect.Effect<boolean>;
+    /**
+     * Each reply change the player should see at once, from when the stream
+     * starts: a reply's first text, and the progress of what it presents.
+     * It is emitted after the commit that stores the change, and the turn
+     * yields before it handles another engine event, so a subscriber that
+     * publishes on it shows the change before the next event edits the chat.
+     */
+    readonly urgentChanges: Stream.Stream<void>;
   }
 >()('@wisp/server/turns/TurnRunner') {}
 
@@ -260,7 +268,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const models = yield* ModelConnections;
   const capabilities = yield* CapabilitySettings;
   const telemetry = yield* UsageTelemetry;
-  const publisher = yield* SnapshotPublisher;
+  const urgent = yield* PubSub.unbounded<void>();
   const { engine, ready, stopping, defaultModel, accountBusy, modelFailures } = options;
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? TURN_IDLE_TIMEOUT);
   const idleMinutes = Math.round(Duration.toMillis(idleTimeout) / 60_000) || 1;
@@ -453,9 +461,11 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
               // Source-only deltas need persistence without changing the published view.
               yield* session.commit;
             }
-            // After the commit, so the flushed snapshot shows this event.
+            // After the commit, so the snapshot it publishes shows this event.
+            // The yield lets a subscriber publish it before the turn goes on.
             if (flush) {
-              yield* publisher.flush;
+              yield* PubSub.publish(urgent, undefined);
+              yield* Effect.yieldNow;
             }
           });
 
@@ -787,5 +797,6 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
     cancel,
     accepting: Effect.sync(() => ready.isOpen() && !stopping.isOpen()),
     endedOnUsageLimit: (chat) => Effect.sync(() => usageLimited.has(chat)),
+    urgentChanges: Stream.fromPubSub(urgent),
   });
 });

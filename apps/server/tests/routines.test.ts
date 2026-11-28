@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, it, layer } from '@effect/vitest';
 import path from 'node:path';
-import { Effect, Exit, FileSystem, Option, Schema } from 'effect';
+import { Effect, Exit, FileSystem, Option, Ref, Schema, Stream } from 'effect';
 import { TestClock } from 'effect/testing';
 import {
   routineDefinition,
@@ -78,6 +78,44 @@ it('event definitions reject invented capabilities, invalid operators and execut
 });
 
 layer(NodeServices.layer)('RoutineRepository', (it) => {
+  // Each one used to be followed by the snapshot publisher's invalidate.
+  it.effect('announces each routine mutate changes, and not reads, refusals or runs', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* open(file, (routines) =>
+        Effect.gen(function* () {
+          const heard = yield* Ref.make(0);
+          yield* routines.changes.pipe(
+            Stream.runForEach(() => Ref.update(heard, (count) => count + 1)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          const count = Effect.yieldNow.pipe(
+            Effect.repeat({ times: 3 }),
+            Effect.andThen(Ref.get(heard)),
+          );
+          yield* TestClock.setTime(1_000_000);
+          yield* routines.mutate('mage', { operation: 'save', routine: definition() });
+          expect(yield* count).toBe(1);
+          for (const operation of ['list', 'catalog'] as const) {
+            yield* routines.mutate('mage', { operation });
+          }
+          yield* routines.mutate('mage', { operation: 'get', id: 'mage' });
+          yield* Effect.flip(routines.mutate('mage', { operation: 'pause', id: 'missing' }));
+          expect(yield* count).toBe(1);
+          // The scheduler's writes change the runs, which the chats they open announce.
+          yield* routines.observe('mage', { event: 'level_up', values: { level: 24 } });
+          const claimed = yield* claimAt(routines, 1_000_000);
+          yield* routines.finish(claimed.run.id, 'no_tip', 'Nothing to say');
+          expect(yield* count).toBe(1);
+          for (const operation of ['pause', 'resume', 'remove'] as const) {
+            yield* routines.mutate('mage', { operation, id: 'mage' });
+          }
+          expect(yield* count).toBe(4);
+        }).pipe(Effect.scoped),
+      );
+    }),
+  );
+
   it.effect(
     'pending events survive restart, coalesce, respect cooldown and stay character scoped',
     () =>

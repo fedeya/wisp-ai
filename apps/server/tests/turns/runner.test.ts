@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest';
 import { vi } from 'vitest';
-import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from 'effect';
 import type { Duration } from 'effect';
 import { TestClock } from 'effect/testing';
 import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
@@ -17,7 +17,6 @@ import { newChat } from '../../src/chat/chat-lifecycle.ts';
 import type { AccountModel } from '../../src/chat/chat-model.ts';
 import { projectChats } from '../../src/chat/chat-projection.ts';
 import { queryCharacterSections } from '../../src/chat/context.ts';
-import { SnapshotPublisher } from '../../src/game/snapshot-publisher.ts';
 import { bridgeLogging } from '../../src/logger.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import type { ModelProvider } from '../../src/models/connections.ts';
@@ -163,10 +162,6 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
         Effect.succeed({ observe: (event: unknown) => Effect.sync(() => observeTool(event)) }),
       usageObserver: Effect.succeed({ observe: () => Effect.void, usage: Effect.succeed(noUsage) }),
     }),
-    Layer.mock(SnapshotPublisher, {
-      flush: Effect.sync(() => flushSnapshot()),
-      invalidate: Effect.void,
-    }),
   );
   const scope = yield* Scope.make();
   const turns = yield* make({
@@ -179,6 +174,11 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     isCustomMcpConnection: () => false,
     ...(options.idleTimeout ? { idleTimeout: options.idleTimeout } : {}),
   }).pipe(Scope.provide(scope), Effect.provide(services));
+  // Subscribed as the server subscribes the snapshot's flush.
+  yield* turns.urgentChanges.pipe(
+    Stream.runForEach(() => Effect.sync(() => flushSnapshot())),
+    Effect.forkIn(scope, { startImmediately: true }),
+  );
   // For the engine's callbacks, which run outside the test's Effect.
   const testContext = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(testContext);

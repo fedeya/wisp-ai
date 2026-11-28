@@ -409,12 +409,13 @@ layer(
     }),
   );
 
-  it.effect('switches a capability and tells the addon', () =>
+  // The addon hears about it from `CapabilitySettings.changes`, not from the handler.
+  it.effect('switches a capability', () =>
     Effect.gen(function* () {
       expect(yield* send('/integrations/set', { body: { id: 'tool:x', enabled: false } })).toEqual(
         ok,
       );
-      expect(yield* takeCalls).toEqual(['capability tool:x false', 'invalidate']);
+      expect(yield* takeCalls).toEqual(['capability tool:x false']);
     }),
   );
 

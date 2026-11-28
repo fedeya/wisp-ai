@@ -1,6 +1,6 @@
 // @effect-migrated
 import { and, asc, desc, eq, lte, ne, or, sql } from 'drizzle-orm';
-import { Clock, Context, Effect, Layer, Option, Schema } from 'effect';
+import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect';
 import { SecureRandom } from 'effect/crypto';
 import {
   matchesRoutineEvent,
@@ -99,6 +99,12 @@ export class RoutineRepository extends Context.Service<
     readonly skip: (id: string) => Effect.Effect<void, WriteError>;
     /** Drops a claimed run and leaves its event pending for the next claim. */
     readonly defer: (id: string, event: PendingEvent) => Effect.Effect<void, WriteError>;
+    /**
+     * Each routine `mutate` saved, paused, resumed or removed, from when the
+     * stream starts. The runs and pending events the scheduler writes are not
+     * included: the chat each run opens or ends changes the session with it.
+     */
+    readonly changes: Stream.Stream<void>;
   }
 >()('@wisp/server/routines/RoutineRepository') {}
 
@@ -116,6 +122,7 @@ const make = Effect.gen(function* () {
   const { db } = yield* SqlDatabase;
   const products = yield* ProductImport;
   const random = yield* SecureRandom.SecureRandom;
+  const mutated = yield* PubSub.unbounded<void>();
 
   const list = Effect.fn('RoutineRepository.list')((characterKey?: string) =>
     db
@@ -198,7 +205,7 @@ const make = Effect.gen(function* () {
   const mutate = Effect.fn('RoutineRepository.mutate')(
     function* (characterKey: string, input: RoutineInput, sourceChatId?: string) {
       const now = yield* Clock.currentTimeMillis;
-      return yield* transact((tx) =>
+      const answer = yield* transact((tx) =>
         Effect.gen(function* () {
           if (input.operation === 'save') {
             const saved = yield* row(tx, characterKey, input.routine.id);
@@ -244,6 +251,10 @@ const make = Effect.gen(function* () {
           return yield* list(characterKey);
         }),
       );
+      if (['save', 'pause', 'resume', 'remove'].includes(input.operation)) {
+        yield* PubSub.publish(mutated, undefined);
+      }
+      return answer;
     },
     Effect.catchTag(['SqlError', 'EffectDrizzleQueryError'], writeFailure),
   );
@@ -426,6 +437,7 @@ const make = Effect.gen(function* () {
     finish,
     skip,
     defer,
+    changes: Stream.fromPubSub(mutated),
   });
 });
 
