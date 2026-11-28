@@ -324,7 +324,7 @@ test('configured HTTP servers are called directly using the saved token', async 
 /** A manager on a source checkout's settings, closed with the test's scope. */
 const scopedManager = (root?: string) =>
   Effect.acquireRelease(McpManager.make(root), (manager) => manager.close()).pipe(
-    Effect.provide(sourceConfig),
+    Effect.provide(McpConnection.layer.pipe(Layer.provide(sourceConfig))),
   );
 
 /** Runs `effect` with only `environment` as the process environment. */
