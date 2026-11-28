@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { validator } from 'hono/validator';
-import { Effect, Schema } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import {
   desktopRoutes as routes,
   type DesktopRoute,
@@ -13,8 +13,8 @@ import type { ModelConnections } from '../models/connections.ts';
 import type { WebSearch } from '#/integrations/search';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { CapabilitySettings } from '#/capabilities';
-import type { PanelStore } from '../panels/panel-store.ts';
-import type { RoutineStore } from '../routines/routine-store.ts';
+import type { PanelRepository } from '../panels/repo.ts';
+import type { RoutineRepository } from '../routines/repo.ts';
 import { openChat, isWorking } from '../chat/chat-lifecycle.ts';
 import { errorMessage } from '../errors.ts';
 import { SessionState } from '#/session';
@@ -33,11 +33,12 @@ interface DesktopDependencies {
   webSearch: WebSearch['Service'];
   capabilitySettings: Pick<CapabilitySettings['Service'], 'set' | 'publish'>;
   mcpManager: McpManager.Interface;
-  panelStore: PanelStore;
-  routineStore: RoutineStore;
+  panelRepository: PanelRepository['Service'];
+  routineRepository: RoutineRepository['Service'];
   accountOperation: <T>(operation: () => Promise<T>) => Promise<T>;
   updateModel: (model: string) => Promise<void>;
-  getStatus: Effect.Effect<Status>;
+  /** The status the desktop polls, read when it asks. */
+  status: Effect.Effect<Status, unknown>;
   readSimulationCharacter: () => Promise<unknown>;
   setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
   setWowTransport: (input: typeof wowTransportInput.Type) => Effect.Effect<void, unknown>;
@@ -64,8 +65,8 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     webSearch,
     capabilitySettings,
     mcpManager,
-    panelStore,
-    routineStore,
+    panelRepository,
+    routineRepository,
     accountOperation,
     snapshot,
   } = deps;
@@ -76,7 +77,7 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
       await next();
       c.header('cache-control', 'no-store');
     })
-    .get('/status', async (c) => c.json(await runPromise(deps.getStatus)))
+    .get('/status', (c) => runPromise(deps.status).then((status) => c.json(status)))
     .get('/auth/models', async (c) =>
       c.json(
         await accountOperation(async () => ({ models: await runPromise(connections.models) })),
@@ -163,11 +164,11 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     })
     .post('/panels/action', json(routes['/panels/action'].input), async (c) => {
       const { characterKey, id, action } = c.req.valid('json');
-      if (!panelStore.list(characterKey).some((p) => p.id === id)) {
+      if (!(await runPromise(panelRepository.list(characterKey))).some((p) => p.id === id)) {
         throw Error('Panel not found');
       }
       if (action === 'remove') {
-        await panelStore.mutate(characterKey, { operation: 'remove', id });
+        await runPromise(panelRepository.mutate(characterKey, { operation: 'remove', id }));
         await runPromise(snapshot.invalidate);
       } else {
         if (characterKey !== (await runPromise(session.get)).currentCharacterKey) {
@@ -180,14 +181,18 @@ export const createDesktopApp = Effect.fnUntraced(function* (deps: DesktopDepend
     })
     .post('/routines/action', json(routes['/routines/action'].input), async (c) => {
       const { characterKey, operation, id } = c.req.valid('json');
-      await routineStore.mutate(characterKey, { operation, id });
+      await runPromise(routineRepository.mutate(characterKey, { operation, id }));
       await runPromise(snapshot.invalidate);
       return c.json(ok);
     })
     .post('/routines/open', json(routes['/routines/open'].input), async (c) => {
       const state = await runPromise(session.get);
       const key = state.currentCharacterKey;
-      const run = key ? routineStore.getRun(c.req.valid('json').id, key) : undefined;
+      const run = key
+        ? Option.getOrUndefined(
+            await runPromise(routineRepository.getRun(c.req.valid('json').id, key)),
+          )
+        : undefined;
       const chat = run && state.chats.find((chat) => chat.id === run.id);
       if (!run || !chat) {
         throw Error('Log into the character first; the conversation must still exist');

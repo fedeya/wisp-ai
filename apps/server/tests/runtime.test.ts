@@ -5,7 +5,9 @@ import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
+import * as NodeServices from '@effect/platform-node/NodeServices';
 import { ServerServices, startServerEffect, type ServerOptions } from '../src/runtime.ts';
+import { withChats } from './storage-fixture.ts';
 import { SecretVault } from '../src/platform/secret-vault.ts';
 import { bridgeLogging } from '../src/logger.ts';
 import { gameEvent } from './game-event-fixture.ts';
@@ -45,9 +47,11 @@ function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = 
     }),
   );
   return Effect.runPromise(
-    startServerEffect(options).pipe(
-      // The migrated services, ChatGPTAuth among them, use the fake vault.
-      Effect.provide(Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging)),
+    // The migrated services, ChatGPTAuth among them, use the fake vault.
+    startServerEffect(
+      Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging),
+      options,
+    ).pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, f.config),
       // The HttpClient reads `fetch` once; this one follows `vi.stubGlobal`.
       Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
@@ -304,10 +308,11 @@ test('the assembled runtime serves validated status, receives packets, persists 
       });
     bridge.receive(gameEvent({ type: 'new', session: 'test', chat: 'draft', seq: 3, at: 3 }));
     await bridge.stop();
-    const { ChatStore } = await import('../src/chat/chat-store.ts');
-    const store = new ChatStore(path.join(f.dataDirectory, 'runtime/wisp.sqlite'), () => {});
-    const saved = await store.load();
-    await store.close();
+    const saved = await Effect.runPromise(
+      withChats(path.join(f.dataDirectory, 'runtime/wisp.sqlite'), (store) => store.load).pipe(
+        Effect.provide(NodeServices.layer),
+      ),
+    );
     expect(saved.map((chat: { id: string }) => chat.id)).toContain('chat');
     expect(saved.find((chat: { id: string }) => chat.id === 'chat')!.messages).toEqual([
       { role: 'user', text: 'Hello' },

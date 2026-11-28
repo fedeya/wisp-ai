@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { Schema } from 'effect';
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
+import { Effect, Layer, ManagedRuntime, Schema } from 'effect';
+import * as Sql from '@wisp/db/sql-database';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine } from '@wisp/protocol/routines';
-import { ChatStore, conversationInstanceId } from '@wisp/server/chat-store';
+import { ChatRepository, conversationInstanceId, layer as chatLayer } from '@wisp/server/chat-repo';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { migrationsFolder } from '@wisp/db/migrate';
 
@@ -22,16 +25,25 @@ test.runIf(Boolean(process.env.WISP_TEST_ENGINE_EXECUTABLE))(
     const previous = path.join(root, 'previous');
     const destination = path.join(root, 'imported');
     await mkdir(path.join(previous, 'runtime'), { recursive: true });
-    const source = new ChatStore(path.join(previous, 'runtime/wisp.sqlite'), () => {});
+    const sourceFile = path.join(previous, 'runtime/wisp.sqlite');
+    // The previous installation's database stays open while the engine imports it.
+    const source = ManagedRuntime.make(
+      chatLayer().pipe(
+        Layer.provide(Sql.layer(sourceFile)),
+        Layer.provide([NodeFileSystem.layer, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
+      ),
+    );
+    const chats = (work: (store: ChatRepository['Service']) => Effect.Effect<unknown, unknown>) =>
+      source.runPromise(Effect.flatMap(ChatRepository, work));
     try {
-      await source.load();
+      await chats((store) => store.load);
       const chat = {
         ...newChat('history', 'game'),
         agentSession: 'old-session',
         messages: [{ role: 'user' as const, text: 'History survives packaging 🧙' }],
       };
-      await source.flush([chat]);
-      expect((await readFile(source.file + '-wal')).length).toBeGreaterThan(0);
+      await chats((store) => store.save([chat]));
+      expect((await readFile(sourceFile + '-wal')).length).toBeGreaterThan(0);
       const routine = Schema.decodeUnknownSync(
         savedRoutine,
         rejectUnknownKeys,
@@ -140,7 +152,7 @@ test.runIf(Boolean(process.env.WISP_TEST_ENGINE_EXECUTABLE))(
           ).toBe(content);
         }
         expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-        const original = new DatabaseSync(source.file, { readOnly: true });
+        const original = new DatabaseSync(sourceFile, { readOnly: true });
         try {
           expect(
             original.prepare('SELECT agent_session FROM chat_instance_state').get()!.agent_session,
@@ -152,7 +164,7 @@ test.runIf(Boolean(process.env.WISP_TEST_ENGINE_EXECUTABLE))(
         db.close();
       }
     } finally {
-      await source.close();
+      await source.dispose();
       await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   },

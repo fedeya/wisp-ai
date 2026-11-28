@@ -40,6 +40,11 @@ migrate.pipe(
   Effect.tapCause((cause) =>
     Cause.hasInterruptsOnly(cause) ? Effect.void : Console.error(Cause.pretty(cause)),
   ),
-  Effect.provide([NodeServices.layer, NodeCrypto.layerDigest, HttpClient.layer]),
+  Effect.provide([
+    NodeServices.layer,
+    NodeCrypto.layerDigest,
+    NodeCrypto.layerSecureRandom,
+    HttpClient.layer,
+  ]),
   NodeRuntime.runMain({ disableErrorReporting: true }),
 );

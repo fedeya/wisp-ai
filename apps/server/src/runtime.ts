@@ -25,7 +25,7 @@ import { ModelFailures } from './models/model-failures.ts';
 import * as RoutineScheduler from './routines/scheduler.ts';
 import { createPacketReceiver } from './game/packet-receiver.ts';
 import { createCharacterAdoption } from './chat/character-adoption.ts';
-import { readCharacterNames } from './chat/character-keys.ts';
+import * as CharacterKeys from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
 import { createDesktopApp } from './api/desktop-handler.ts';
 import type { Status } from '@wisp/protocol/desktop';
@@ -37,27 +37,26 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTransportConnection } from './game/transport-connection.ts';
 import type { TransportConnection } from './game/transport-connection.ts';
-import { ChatStore } from './chat/chat-store.ts';
+import * as Chats from './chat/repo.ts';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
-import { ApplicationDatabase } from './application-database.ts';
 import * as Turns from './turns/index.ts';
 import { errorMessage } from './errors.ts';
 import { bridgeLogging } from './logger.ts';
-import * as MemoryRepository from './memory/repository.ts';
+import * as MemoryRepository from './memory/repo.ts';
 import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
-import { importProductData } from './migrations/product-json.ts';
+import * as ProductImport from './migrations/product-json.ts';
 import * as Capabilities from './capabilities/index.ts';
 import { createMcpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
 import * as SnapshotPublisher from './game/snapshot-publisher.ts';
-import { PanelStore } from './panels/panel-store.ts';
+import * as Panels from './panels/repo.ts';
 import * as McpManager from '@wisp/agent/mcp-manager';
 import * as ServerMcp from './integrations/mcp/manager.ts';
 import * as SecretVault from './platform/secret-vault.ts';
 import { startDesktopServer } from './api/desktop-server.ts';
 import { listenOnLoopback } from './loopback-server.ts';
-import { RoutineStore } from './routines/routine-store.ts';
+import * as Routines from './routines/repo.ts';
 import * as ModelConnections from './models/connections.ts';
 import * as ModelCatalog from './models/catalog.ts';
 import { resolveDefaultModel } from './chat/chat-model.ts';
@@ -80,7 +79,6 @@ import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
 import * as AgentGameAccess from './game/agent-game-access.ts';
-import { AgentHistory, historyStoreLayer } from './agent/agent-history.ts';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -107,6 +105,19 @@ const chatGPTAuth = ChatGPTAuth.layer.pipe(
   ]),
 );
 // One ModelConnections for the server and the catalog loaded from it.
+// The application database: one connection that every repository on it shares.
+const sqlLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { paths } = yield* AppConfig.AppConfig;
+    // The runtime folder keeps the mode it gets as before; only the database in it is private.
+    yield* (yield* FileSystem.FileSystem).makeDirectory(paths.runtime, { recursive: true });
+    return Sql.layer(applicationDatabaseFile(paths.runtime));
+  }),
+).pipe(Layer.provide([AppConfig.layer, wowPlatform]));
+// The repositories run the legacy JSON import before they use their tables.
+const productImportLayer = ProductImport.layer.pipe(
+  Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
+);
 const modelConnectionsLayer = ModelConnections.layer.pipe(
   Layer.provide([
     AppConfig.layer,
@@ -161,6 +172,14 @@ export const ServerServices = Layer.mergeAll(
   capabilitySettingsLayer,
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
+  MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
+  CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
+  Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
+  Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
+  Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
+  Chats.layer().pipe(
+    Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
+  ),
 );
 
 /** The migrated services; `main.ts` and `startServer` provide it. */
@@ -223,9 +242,6 @@ export const makeServer = Effect.fn('Server.make')(
     const runtime = paths.runtime;
     const simulator = yield* Simulation.Simulator;
     yield* startup(() => mkdir(runtime, { recursive: true }));
-    const databaseFile = applicationDatabaseFile(runtime);
-    const applicationDatabase = new ApplicationDatabase(databaseFile);
-    yield* releaseRuntimeResource(() => applicationDatabase.close());
     // Adapters for unmigrated consumers, which take Promise interfaces built
     // here from migrated services. Remove each one when its consumers migrate.
     // For the synchronous readers of the settings below.
@@ -279,6 +295,7 @@ export const makeServer = Effect.fn('Server.make')(
     // For the unmigrated consumers that check whether Wisp is stopping.
     const isStopping = () => stopping.isOpen();
     // End of adapters.
+    const agentHistory = yield* Turns.AgentHistory;
     // Migrated: its connections close with `ServerLayer`, after everything here.
     const mcpManager = yield* McpManager.Service;
     yield* mcpManager.load();
@@ -286,12 +303,7 @@ export const makeServer = Effect.fn('Server.make')(
     const webSearch = yield* WebSearch.WebSearch;
     yield* Effect.addFinalizer(() => chatgpt.cancel);
     const database = yield* TheWoWDB.TheWoWDB;
-    const storage = yield* Layer.build(
-      MemoryRepository.layer.pipe(Layer.provideMerge(Sql.layer(databaseFile))),
-    );
-    const { db: sql } = Context.get(storage, Sql.SqlDatabase);
-    yield* importProductData(databaseFile, sql);
-    const memoryRepository = Context.get(storage, MemoryRepository.MemoryRepository);
+    const memoryRepository = yield* MemoryRepository.MemoryRepository;
     const memorySnapshot = Effect.fn('Memory.snapshot')(function* (identity: string | undefined) {
       const preferences = yield* memoryRepository.read({
         slot: 'preferences',
@@ -308,10 +320,8 @@ export const makeServer = Effect.fn('Server.make')(
         ],
       };
     });
-    const panelStore = new PanelStore(applicationDatabase);
-    yield* startup(() => panelStore.load());
-    const routineStore = new RoutineStore(applicationDatabase);
-    yield* startup(() => routineStore.load());
+    const panelRepository = yield* Panels.PanelRepository;
+    const routineRepository = yield* Routines.RoutineRepository;
     const simulatorAvailable = yield* simulator.available;
     yield* capabilitySettings.setAvailability({
       'integration:wowsims': {
@@ -324,35 +334,26 @@ export const makeServer = Effect.fn('Server.make')(
     yield* mcpCapabilities.refreshCatalog;
     yield* mcpCapabilities.applySavedSettings();
     yield* capabilitySettings.publish;
-    const chatStore = new ChatStore(applicationDatabase, (error) =>
-      runFork(
-        Effect.logError('Conversation save failed').pipe(
-          Effect.annotateLogs({ event: 'chat.save_failed', error: errorMessage(error) }),
-        ),
+    const chatRepository = yield* Chats.ChatRepository;
+    const loadedChats = yield* chatRepository.load;
+    yield* sessionState.update((state) => ({ ...state, chats: loadedChats }));
+    // The last save, once the turns have drained; a failure is a cleanup failure.
+    yield* Effect.addFinalizer(() =>
+      sessionState.get.pipe(
+        Effect.flatMap(({ chats }) => chatRepository.save(chats)),
+        Effect.orDie,
       ),
     );
-    const loadedChats = yield* startup(() => chatStore.load());
-    yield* sessionState.update((state) => ({ ...state, chats: loadedChats }));
-    yield* releaseRuntimeResource(async () => {
-      try {
-        await chatStore.flush(session().chats);
-      } finally {
-        await chatStore.close();
-      }
-    });
-    // Adapter for the unmigrated ChatStore: each burst of session changes
-    // schedules its debounced save of the chats as they are when it runs.
+    // Each burst of session changes schedules the debounced save of the chats
+    // as they are when it runs.
     yield* sessionState.changes.pipe(
       Stream.runForEachArray(() =>
-        Effect.sync(() => {
-          if (!isStopping()) {
-            chatStore.schedule(() => session().chats);
-          }
-        }),
+        isStopping()
+          ? Effect.void
+          : chatRepository.schedule(Effect.map(sessionState.get, ({ chats }) => chats)),
       ),
       Effect.forkScoped({ startImmediately: true }),
     );
-    // End of adapter.
     const refreshModelCatalog = () => {
       runFork(modelCatalog.refresh);
     };
@@ -368,7 +369,8 @@ export const makeServer = Effect.fn('Server.make')(
     let appUpdateVersion: string | null = null;
     const publisher = yield* SnapshotPublisher.make({
       transport: Effect.sync(() => Option.fromNullishOr(transport.current())),
-      inputs: Effect.sync(() => {
+      // A routine read that fails is a defect here, as its throw was before.
+      inputs: Effect.gen(function* () {
         const { currentCharacterKey: character, modelCatalog: catalog } = session();
         return {
           connected: engineReady.isOpen(),
@@ -377,10 +379,16 @@ export const makeServer = Effect.fn('Server.make')(
           appUpdateVersion,
           contextWindowTokens: catalog.find((m) => m.slug === defaultModel())?.contextWindow,
           defaultModel: defaultModel(),
-          panels: character ? panelStore.list(character) : [],
-          routines: character ? routineStore.list(character) : [],
+          panels: character ? yield* panelRepository.list(character) : [],
+          routines: character ? yield* Effect.orDie(routineRepository.list(character)) : [],
           routineRuns: character
-            ? routineStore.history({ characterKey: character, includeSilent: false, limit: 50 })
+            ? yield* Effect.orDie(
+                routineRepository.history({
+                  characterKey: character,
+                  includeSilent: false,
+                  limit: 50,
+                }),
+              )
             : [],
           routinesAllowed: !!character && capabilityReads.enabled('tool:manage_routine'),
           capabilities: capabilityReads.snapshot(),
@@ -406,8 +414,6 @@ export const makeServer = Effect.fn('Server.make')(
       WowBridge.WowBridge,
     );
     const token = randomBytes(32).toString('hex');
-    // The agent runs in process; its model history lives next to the chats.
-    const agentHistory = new AgentHistory(applicationDatabase, { wispVersion: bridgeVersion });
     const memoryAccess = yield* AgentMemoryAccess.make({
       repository: memoryRepository,
       capabilities: capabilitySettings,
@@ -439,8 +445,12 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provide(Layer.succeed(McpManager.Service, mcpManager)),
       Layer.provide(AgentCapabilities.layerFromFile(() => capabilitySettings.agentFile)),
       Layer.provide(NodeFileSystem.layer),
+      // The agent runs in process; its model history lives next to the chats.
       Layer.provide(
-        Agent.SessionHistory.layer.pipe(Layer.provide(historyStoreLayer(agentHistory))),
+        Agent.SessionHistory.layer.pipe(
+          Layer.provide(Turns.historyStoreLayer),
+          Layer.provide(Layer.succeed(Turns.AgentHistory, agentHistory)),
+        ),
       ),
       Layer.provide(Layer.succeed(Agent.EngineConfig, agentConfig)),
       Layer.provide(Layer.succeed(AgentConfig.AgentConfig, yield* AgentConfig.AgentConfig)),
@@ -495,10 +505,8 @@ export const makeServer = Effect.fn('Server.make')(
         runSync(mcpManager.list()).some((server) => server.name === name.replace(/-/g, '_')),
     }).pipe(Effect.provideService(SnapshotPublisher.SnapshotPublisher, publisher));
     // Closing stops the ticks once a routine that is running has finished.
-    yield* RoutineScheduler.start(routineStore).pipe(
-      Effect.provideService(Turns.TurnRunner, turns),
-    );
-    const adoptCharacter = yield* createCharacterAdoption({ db: sql, panelStore });
+    yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
+    const adoptCharacter = yield* createCharacterAdoption({ panels: panelRepository });
     const receivePacket = yield* createPacketReceiver({
       telemetry,
       engine,
@@ -506,8 +514,8 @@ export const makeServer = Effect.fn('Server.make')(
       integrationState,
       capabilitySettings,
       models: modelConnections,
-      routineStore,
-      panelStore,
+      routineRepository,
+      panelRepository,
       memoryRepository,
       catalog: modelCatalog,
       setCapability: mcpCapabilities.setCapability,
@@ -551,8 +559,8 @@ export const makeServer = Effect.fn('Server.make')(
         connections,
         webSearch,
         capabilitySettings: capabilityReads,
-        routineStore,
-        panelStore,
+        routineRepository,
+        panelRepository,
         database,
         simulator,
         getChats: () => session().chats,
@@ -589,7 +597,7 @@ export const makeServer = Effect.fn('Server.make')(
       Effect.forkDetach,
     );
     // Histories no conversation refers to belong to deleted chats or reset sessions.
-    yield* startup(() => agentHistory.prune()).pipe(
+    yield* agentHistory.prune.pipe(
       Effect.catch((error) =>
         Effect.logWarning('Could not prune agent history').pipe(
           Effect.annotateLogs({
@@ -610,11 +618,13 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         ),
     );
-    const desktopStatus = Effect.map(webSearch.state, (search): Status => {
-      const characters = readCharacterNames(applicationDatabase.orm);
-      return {
+    const characterKeys = yield* CharacterKeys.CharacterKeys;
+    const desktopStatus = Effect.gen(function* () {
+      const characters = yield* characterKeys.names;
+      const search = yield* webSearch.state;
+      const status: Status = {
         ready: engineReady.isOpen(),
-        gameConnected: runSync(transport.gameConnected),
+        gameConnected: yield* transport.gameConnected,
         auth: auth.state(),
         connections: connectionReads.list(),
         modelConnected: connectionReads.connected(defaultModel()),
@@ -622,20 +632,21 @@ export const makeServer = Effect.fn('Server.make')(
         model: defaultModel(),
         activeTurns: session().chats.filter((c) => c.status === 'working').length,
         integrations: capabilityReads.snapshot(),
-        mcps: runSync(mcpManager.list()).map((s) => ({
+        mcps: (yield* mcpManager.list()).map((s) => ({
           ...s,
           enabled: s.enabled && capabilityReads.enabled('mcp:' + s.name),
         })),
-        panels: panelStore.panels.map((p) => ({
+        panels: (yield* panelRepository.all).map((p) => ({
           ...p,
           character: characterLabel(p.characterKey, characters, ' - '),
         })),
-        routines: routineStore.list(),
-        routineRuns: routineStore.history({ includeSilent: false, limit: 200 }),
+        routines: yield* routineRepository.list(),
+        routineRuns: yield* routineRepository.history({ includeSilent: false, limit: 200 }),
         characters,
         appUpdate: appUpdateVersion,
-        features: runSync(features.state),
+        features: yield* features.state,
       };
+      return status;
     });
     // The stop the desktop asked for, once its response has had time to leave.
     const stopRequest = yield* FiberHandle.make();
@@ -645,8 +656,8 @@ export const makeServer = Effect.fn('Server.make')(
       webSearch,
       capabilitySettings,
       mcpManager,
-      panelStore,
-      routineStore,
+      panelRepository,
+      routineRepository,
       accountOperation: accounts.run,
       readSimulationCharacter,
       setCapability: mcpCapabilities.setCapability,
@@ -675,7 +686,7 @@ export const makeServer = Effect.fn('Server.make')(
       setAppUpdate: (version) => {
         appUpdateVersion = version;
       },
-      getStatus: desktopStatus,
+      status: desktopStatus,
       updateModel: async (model) => {
         if (isStopping()) {
           throw Error('Wisp is stopping.');
@@ -903,9 +914,7 @@ export function promiseModelConnections(
 // End of adapter.
 
 export function startServer(options: ServerOptions = {}) {
-  const server = startServerEffect(options).pipe(
-    Effect.provide(Layer.merge(ServerLayer, bridgeLogging)),
-  );
+  const server = startServerEffect(Layer.merge(ServerLayer, bridgeLogging), options);
   return Effect.runPromise(
     options.configProvider
       ? server.pipe(Effect.provideService(ConfigProvider.ConfigProvider, options.configProvider))
@@ -913,19 +922,29 @@ export function startServer(options: ServerOptions = {}) {
   );
 }
 
-export const startServerEffect = Effect.fnUntraced(function* (options: ServerOptions = {}) {
+/**
+ * Starts the server on `services` until `stop` is called. The services are
+ * built in the server's scope, so they close after it, the database last.
+ */
+export const startServerEffect = Effect.fnUntraced(function* <ROut, E>(
+  services: Layer.Layer<ROut, E>,
+  options: ServerOptions = {},
+) {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const resources = new RuntimeResources();
   const stop = () => resources.close();
-  const server = yield* makeServer(options, () => {
-    void stop().catch((error: unknown) =>
-      runFork(
-        Effect.logError('Bridge shutdown failed').pipe(
-          Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
+  const start = (context: Context.Context<ROut>) =>
+    makeServer(options, () => {
+      void stop().catch((error: unknown) =>
+        runFork(
+          Effect.logError('Bridge shutdown failed').pipe(
+            Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
+          ),
         ),
-      ),
-    );
-  }).pipe(
+      );
+    }).pipe(Effect.provide(context));
+  const server = yield* Layer.build(services).pipe(
+    Effect.flatMap(start),
     Scope.provide(resources.scope),
     Effect.onExit((exit) =>
       Exit.isFailure(exit)

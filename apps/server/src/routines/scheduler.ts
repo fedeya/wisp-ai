@@ -1,5 +1,5 @@
-// @effect-migrated allow=effectPromises: RoutineStore answers with Promises until the SQL repositories migrate
-import { Clock, Duration, Effect, FiberHandle, Schedule, Schema } from 'effect';
+// @effect-migrated
+import { Clock, Duration, Effect, FiberHandle, Option, Schedule } from 'effect';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import type { RoutinePresence } from '#/session';
@@ -7,21 +7,13 @@ import { TurnRunner } from '#/turns';
 import { newChat } from '../chat/chat-lifecycle.ts';
 import { errorMessage } from '../errors.ts';
 import { createRoutineGate, routineFingerprint } from './routine-gate.ts';
-import type { RoutineStore } from './routine-store.ts';
+import { RoutineRepository } from './repo.ts';
 
 /** How often the scheduler looks for a routine that is due. */
 const TICK_INTERVAL = Duration.seconds(3);
 
 /** How long the addon's routine presence counts as current. */
 const PRESENCE_TTL_MS = 45_000;
-
-/** The routine store failed with `cause`. */
-class RoutineStoreFailed extends Schema.TaggedError<RoutineStoreFailed>()('RoutineStoreFailed', {
-  cause: Schema.Defect(),
-}) {}
-
-const stored = <A>(work: () => Promise<A>) =>
-  Effect.tryPromise({ try: work, catch: (cause) => new RoutineStoreFailed({ cause }) });
 
 const logDispatchFailure = (error: unknown) =>
   Effect.logError('Routine dispatch failed').pipe(
@@ -35,20 +27,21 @@ const logDispatchFailure = (error: unknown) =>
  * routine runs no tick starts another. Closing the scope stops the ticks
  * after the routine that is running has finished.
  */
-export const start = Effect.fn('RoutineScheduler.start')(function* (routineStore: RoutineStore) {
+export const start = Effect.fn('RoutineScheduler.start')(function* () {
+  const routines = yield* RoutineRepository;
   const session = yield* SessionState;
   const capabilities = yield* CapabilitySettings;
   const turns = yield* TurnRunner;
   const gate = createRoutineGate();
 
   const dispatch = Effect.fnUntraced(function* (presence: RoutinePresence) {
-    const claimedAt = yield* Clock.currentTimeMillis;
-    const claimed = yield* stored(() => routineStore.claim(presence.identity, claimedAt));
-    if (!claimed) {
+    const claim = yield* routines.claim(presence.identity);
+    if (Option.isNone(claim)) {
       return;
     }
+    const claimed = claim.value;
     if (!(yield* turns.accepting)) {
-      yield* stored(() => routineStore.defer(claimed.run.id, claimed.event));
+      yield* routines.defer(claimed.run.id, claimed.event);
       return;
     }
     const fingerprint = routineFingerprint(presence.context, (yield* session.get).questRevision);
@@ -60,7 +53,7 @@ export const start = Effect.fn('RoutineScheduler.start')(function* (routineStore
     if (
       gate.unchanged(quietKey, claimed.event.event, fingerprint, yield* Clock.currentTimeMillis)
     ) {
-      yield* stored(() => routineStore.skip(claimed.run.id));
+      yield* routines.skip(claimed.run.id);
       return;
     }
     const chat = newChat(
@@ -80,18 +73,16 @@ export const start = Effect.fn('RoutineScheduler.start')(function* (routineStore
       !current.chats.some((c) => c !== chat && c.status === 'working') &&
       !!current.routinePresence?.ready &&
       (yield* capabilities.enabled('tool:manage_routine')) &&
-      routineStore
-        .list(presence.identity)
-        .some(
-          (r) =>
-            r.id === claimed.routine.id && r.enabled && r.updatedAt === claimed.routine.updatedAt,
-        );
+      (yield* routines.list(presence.identity)).some(
+        (r) =>
+          r.id === claimed.routine.id && r.enabled && r.updatedAt === claimed.routine.updatedAt,
+      );
     if (!due) {
       yield* session.stage((state) => ({
         ...state,
         chats: state.chats.filter((c) => c !== chat),
       }));
-      yield* stored(() => routineStore.defer(chat.id, claimed.event));
+      yield* routines.defer(chat.id, claimed.event);
       return;
     }
     yield* turns.run({
@@ -127,7 +118,7 @@ export const start = Effect.fn('RoutineScheduler.start')(function* (routineStore
       status === 'error' && (yield* turns.endedOnUsageLimit(chat)),
       finishedAt,
     );
-    yield* stored(() => routineStore.finish(chat.id, status, summary, finishedAt));
+    yield* routines.finish(chat.id, status, summary);
   });
 
   const tick = Effect.gen(function* () {

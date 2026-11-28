@@ -1,15 +1,13 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import type { SqlOrm } from '@wisp/db/sql-database';
 import { SessionState } from '#/session';
-import { adoptCharacterKey, saveCharacterName } from './character-keys.ts';
+import { CharacterKeys } from './character-keys.ts';
 import { errorMessage } from '../errors.ts';
-import type { PanelStore } from '../panels/panel-store.ts';
+import type { PanelRepository } from '../panels/repo.ts';
 import type { CharacterProfile } from './context.ts';
 
 interface CharacterAdoptionDependencies {
-  db: SqlOrm;
-  panelStore: Pick<PanelStore, 'refresh'>;
+  panels: Pick<PanelRepository['Service'], 'refresh'>;
 }
 
 /**
@@ -24,23 +22,15 @@ export const createCharacterAdoption = Effect.fnUntraced(function* (
   deps: CharacterAdoptionDependencies,
 ) {
   const session = yield* SessionState;
+  const keys = yield* CharacterKeys;
   const seen = new Map<string, string>();
   const adopt = Effect.fn('CharacterAdoption.adopt')(function* (character: CharacterProfile) {
     if (!character.guid) return;
     const label = JSON.stringify([character.name, character.realm]);
     if (seen.get(character.key) === label) return;
-    const { db } = deps;
-    const merged = yield* db.$client.withTransaction(
-      Effect.gen(function* () {
-        yield* saveCharacterName(db, character.key, character);
-        const { chats } = yield* session.get;
-        return yield* adoptCharacterKey(
-          db,
-          character.key,
-          character,
-          chats.map((chat) => chat.characterKey),
-        );
-      }),
+    const merged = yield* keys.adopt(
+      character,
+      session.get.pipe(Effect.map(({ chats }) => chats.map((chat) => chat.characterKey))),
     );
     seen.set(character.key, label);
     for (const chat of (yield* session.get).chats) {
@@ -49,7 +39,7 @@ export const createCharacterAdoption = Effect.fnUntraced(function* (
       }
     }
     if (merged.length) {
-      deps.panelStore.refresh();
+      yield* deps.panels.refresh;
       yield* Effect.logInfo('Saved character data moved to its GUID key').pipe(
         Effect.annotateLogs({ event: 'character.keys_merged', count: merged.length }),
       );

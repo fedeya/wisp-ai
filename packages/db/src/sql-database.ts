@@ -17,9 +17,14 @@ export type SqlOrm = SqliteDrizzle.EffectSQLiteNodeDatabase & {
 };
 
 /** Wisp's SQLite file as an Effect Drizzle database: open, in WAL mode and migrated. */
-export class SqlDatabase extends Context.Service<SqlDatabase, { readonly db: SqlOrm }>()(
-  '@wisp/db/SqlDatabase',
-) {}
+export class SqlDatabase extends Context.Service<
+  SqlDatabase,
+  {
+    readonly db: SqlOrm;
+    /** The database file, next to which the legacy JSON files are found. */
+    readonly file: string;
+  }
+>()('@wisp/db/SqlDatabase') {}
 
 // Drizzle reads its journal before BEGIN, so a concurrent startup can win the
 // migration race: retry lock contention and a table created by the winner.
@@ -29,10 +34,9 @@ const isMigrationRace = (error: unknown): boolean => {
 };
 
 export const make = Effect.fnUntraced(function* (file: string, folder = migrationsFolder) {
-  yield* Effect.tryPromise({
-    try: () => preparePrivateDatabase(file),
-    catch: (cause) => new DatabaseError({ operation: 'open', cause }),
-  });
+  yield* preparePrivateDatabase(file).pipe(
+    Effect.mapError((cause) => new DatabaseError({ operation: 'open', cause })),
+  );
   const client = yield* SqliteClient.make({ filename: file }).pipe(
     Effect.provideService(Reactivity.Reactivity, yield* Reactivity.make),
     Effect.mapError((cause) => new DatabaseError({ operation: 'open', cause })),
@@ -48,7 +52,7 @@ export const make = Effect.fnUntraced(function* (file: string, folder = migratio
     Effect.retry({ while: isMigrationRace, times: 2, schedule: Schedule.spaced('25 millis') }),
     Effect.mapError((cause) => new DatabaseError({ operation: 'migrate', cause })),
   );
-  return SqlDatabase.of({ db });
+  return SqlDatabase.of({ db, file });
 });
 
 export const layer = (file: string) => Layer.effect(SqlDatabase, make(file));
