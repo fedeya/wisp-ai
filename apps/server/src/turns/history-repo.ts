@@ -3,7 +3,13 @@ import { and, asc, desc, eq, gte, isNotNull, max, ne, notInArray, sql } from 'dr
 import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import { v7 as uuidv7 } from 'uuid';
 import { FORMAT as SESSION_FORMAT, type Entry } from '@wisp/agent/session-message';
-import type { SessionStart, StoredRow, TokenUsage } from '@wisp/agent/session-history';
+import {
+  HistoryError,
+  HistoryStore,
+  type SessionStart,
+  type StoredRow,
+  type TokenUsage,
+} from '@wisp/agent/session-history';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { agentEntries, agentSessions, chatInstanceState } from '@wisp/db/schema';
@@ -225,3 +231,24 @@ const make = Effect.gen(function* () {
 
 /** The agent history on the application database, stamped with this Wisp's version. */
 export const layer = Layer.effect(AgentHistory, make);
+
+/** Fails as the agent's `HistoryStore` does: with a `HistoryError` naming the operation. */
+const asHistoryError = (operation: HistoryError['operation']) =>
+  Effect.mapError((cause: AgentHistoryError) => new HistoryError({ operation, cause }));
+
+/** The agent's `HistoryStore`, kept in this history. */
+export const historyStoreLayer = Layer.effect(
+  HistoryStore,
+  Effect.gen(function* () {
+    const history = yield* AgentHistory;
+    return HistoryStore.of({
+      begin: (session, start) => history.begin(session, start).pipe(asHistoryError('begin')),
+      load: (session) => history.load(session).pipe(asHistoryError('load')),
+      append: (session, entries, model) =>
+        history.append(session, entries, model).pipe(asHistoryError('append')),
+      addUsage: (session, usage) =>
+        history.addUsage(session, usage).pipe(asHistoryError('addUsage')),
+      delete: (session) => history.delete(session).pipe(asHistoryError('delete')),
+    });
+  }),
+);

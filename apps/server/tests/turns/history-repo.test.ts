@@ -1,14 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, layer } from '@effect/vitest';
 import { eq } from 'drizzle-orm';
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import { TestClock } from 'effect/testing';
 import { inspect } from 'node:util';
 import { version } from 'uuid';
+import { HistoryError, HistoryStore } from '@wisp/agent/session-history';
 import type { Entry } from '@wisp/agent/session-message';
 import { agentEntries, agentSessions } from '@wisp/db/schema';
 import { SqlDatabase } from '@wisp/db/sql-database';
-import { AGENT_MESSAGE_FORMAT, AgentHistory } from '#/turns';
+import { AGENT_MESSAGE_FORMAT, AgentHistory, AgentHistoryError, historyStoreLayer } from '#/turns';
 import { ChatRepository } from '../../src/chat/repo.ts';
 import { newChat } from '../../src/chat/chat-lifecycle.ts';
 import { temporaryDatabase, withStorage } from '../storage-fixture.ts';
@@ -36,6 +37,10 @@ const count = (type: 'messages' | 'compactions') =>
     entries,
     (rows) => rows.filter((row) => (row.type === 'compaction') === (type === 'compactions')).length,
   );
+
+/** The agent's `HistoryStore` over `history`. */
+const storeOver = (history: AgentHistory['Service']) =>
+  historyStoreLayer.pipe(Layer.provide(Layer.succeed(AgentHistory, history)));
 
 /** Runs `work` on the history of a new database whose clock starts at 1000 ms. */
 const withHistory = <A, E, R>(
@@ -245,6 +250,33 @@ layer(NodeServices.layer)('AgentHistory', (it) => {
         expect(loaded.summary).toBe('Summary');
         expect(loaded.rows.map((row) => row.seq)).toEqual([0, 2]);
       }),
+    ),
+  );
+
+  it.effect("the agent's history store reads and writes this history", () =>
+    withHistory((history) =>
+      Effect.gen(function* () {
+        const store = yield* HistoryStore;
+        yield* store.begin('s', { chatId: 'chat', model: 'gpt' });
+        yield* store.append('s', [user('Question')], 'gpt');
+        expect(yield* history.load('s')).toEqual({
+          rows: [{ seq: 0, model: 'gpt', data: user('Question') }],
+        });
+        expect(yield* store.load('s')).toEqual(yield* history.load('s'));
+      }).pipe(Effect.provide(storeOver(history))),
+    ),
+  );
+
+  it.effect('a failed write reaches the agent as a HistoryError naming the operation', () =>
+    withHistory((history) =>
+      Effect.gen(function* () {
+        const store = yield* HistoryStore;
+        // No session `missing` was begun, so its entries have nothing to belong to.
+        const error = yield* Effect.flip(store.append('missing', [user('Question')], 'gpt'));
+        expect(error).toBeInstanceOf(HistoryError);
+        expect(error.operation).toBe('append');
+        expect(error.cause).toBeInstanceOf(AgentHistoryError);
+      }).pipe(Effect.provide(storeOver(history))),
     ),
   );
 });

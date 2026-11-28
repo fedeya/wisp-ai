@@ -79,7 +79,6 @@ import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
 import * as AgentGameAccess from './game/agent-game-access.ts';
-import type { HistoryStore } from '@wisp/agent/session-history';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -290,16 +289,8 @@ export const makeServer = Effect.fn('Server.make')(
     const session = () => runSync(sessionState.get);
     // For the unmigrated consumers that check whether Wisp is stopping.
     const isStopping = () => stopping.isOpen();
-    // For the agent engine, whose session history takes a Promise store.
-    const agentHistory = yield* Turns.AgentHistory;
-    const historyStore: HistoryStore = {
-      begin: (session, start) => runPromise(agentHistory.begin(session, start)),
-      load: (session) => runPromise(agentHistory.load(session)),
-      append: (session, entries, model) => runPromise(agentHistory.append(session, entries, model)),
-      addUsage: (session, usage) => runPromise(agentHistory.addUsage(session, usage)),
-      delete: (session) => runPromise(agentHistory.delete(session)),
-    };
     // End of adapters.
+    const agentHistory = yield* Turns.AgentHistory;
     const { mcpConfig } = yield* settings.get;
     const mcpFile = mcpConfig
       ? path.resolve(paths.dataRoot, mcpConfig)
@@ -469,7 +460,12 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provide(AgentCapabilities.layerFromFile(() => capabilitySettings.agentFile)),
       Layer.provide(NodeFileSystem.layer),
       // The agent runs in process; its model history lives next to the chats.
-      Layer.provide(Agent.SessionHistory.layer(historyStore)),
+      Layer.provide(
+        Agent.SessionHistory.layer.pipe(
+          Layer.provide(Turns.historyStoreLayer),
+          Layer.provide(Layer.succeed(Turns.AgentHistory, agentHistory)),
+        ),
+      ),
       Layer.provide(Layer.succeed(Agent.EngineConfig, agentConfig)),
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),

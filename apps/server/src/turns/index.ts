@@ -5,5 +5,6 @@ export {
   AGENT_MESSAGE_FORMAT,
   AgentHistory,
   AgentHistoryError,
+  historyStoreLayer,
   layer as agentHistoryLayer,
 } from './history-repo.ts';
