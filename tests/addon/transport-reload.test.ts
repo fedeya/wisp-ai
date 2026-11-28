@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest';
+import { Result } from 'effect';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import {
@@ -101,13 +102,15 @@ end
   return {
     run,
     control: (revision: number, sequence = revision, generation = 91) => {
-      const frame = encodeFrame({
-        kind: COMPACT_DOWNLINK_KIND,
-        flags: 3,
-        generation,
-        sequence,
-        payload: Buffer.from(JSON.stringify({ r: revision })),
-      });
+      const frame = Result.getOrThrow(
+        encodeFrame({
+          kind: COMPACT_DOWNLINK_KIND,
+          flags: 3,
+          generation,
+          sequence,
+          payload: Buffer.from(JSON.stringify({ r: revision })),
+        }),
+      );
       run(
         DOWNLINK_HELPERS.map(
           (name, index) =>

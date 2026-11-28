@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { Deferred, Effect, Stream } from 'effect';
+import { Deferred, Effect, Result, Stream } from 'effect';
 import { systemError, type PlatformError } from 'effect/PlatformError';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -122,20 +122,19 @@ test('a failed startup read does not turn a persisted hello into a live event', 
   const hello = { type: 'hello', session: 'old', seq: 1, at: 1, transportVersion: 2 };
   try {
     await mkdir(path.dirname(file), { recursive: true });
-    const [frame] = encodeMessage(Buffer.from(JSON.stringify(hello)), UPLINK_KIND, 1);
-    await writeFile(file, replaceUplink('', frame));
+    const [frame] = Result.getOrThrow(
+      encodeMessage(Buffer.from(JSON.stringify(hello)), UPLINK_KIND, 1),
+    );
+    await writeFile(file, Result.getOrThrow(replaceUplink('', frame)));
     await Effect.runPromise(bridge.start().pipe(Effect.provide(logs.layer)));
     expect(logs.entries('transport.failed')).toContainEqual({ error: denied.message });
     readable = true;
     await Effect.runPromise(bridge.read(file, false));
     expect(receive).not.toHaveBeenCalled();
-    const [fresh] = encodeMessage(
-      Buffer.from(JSON.stringify({ ...hello, seq: 2, at: 2 })),
-      UPLINK_KIND,
-      1,
-      1,
+    const [fresh] = Result.getOrThrow(
+      encodeMessage(Buffer.from(JSON.stringify({ ...hello, seq: 2, at: 2 })), UPLINK_KIND, 1, 1),
     );
-    await writeFile(file, replaceUplink(await readFile(file, 'utf8'), fresh));
+    await writeFile(file, Result.getOrThrow(replaceUplink(await readFile(file, 'utf8'), fresh)));
     await Effect.runPromise(bridge.read(file, false));
     expect(receive).toHaveBeenCalledExactlyOnceWith({ ...hello, seq: 2, at: 2 });
   } finally {

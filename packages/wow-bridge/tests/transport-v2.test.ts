@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { Effect, type FileSystem } from 'effect';
+import { Effect, type FileSystem, Result } from 'effect';
 import { systemError } from 'effect/PlatformError';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -81,15 +81,20 @@ async function fixture(
     hello,
     async send(packet: unknown, firstSequence = 0, compressed = false, target = file) {
       const raw = Buffer.from(JSON.stringify(packet));
-      const frames = encodeMessage(
-        compressed ? deflateSync(raw) : raw,
-        UPLINK_KIND,
-        77,
-        firstSequence,
-        compressed,
+      const frames = Result.getOrThrow(
+        encodeMessage(
+          compressed ? deflateSync(raw) : raw,
+          UPLINK_KIND,
+          77,
+          firstSequence,
+          compressed,
+        ),
       );
       for (const frame of frames) {
-        await writeFile(target, replaceUplink(await readFile(target, 'utf8'), frame));
+        await writeFile(
+          target,
+          Result.getOrThrow(replaceUplink(await readFile(target, 'utf8'), frame)),
+        );
         await Effect.runPromise(bridge.read(target, false).pipe(Effect.provide(logs.layer)));
       }
       return frames;
@@ -120,7 +125,9 @@ test('fresh sparse AddOns.txt in a numeric realm connects and receives its first
   try {
     await writeFile(f.file, 'Other: disabled\r\n');
     await Effect.runPromise(f.bridge.scan(true));
-    const [frame] = encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77);
+    const [frame] = Result.getOrThrow(
+      encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77),
+    );
     const sparse = [
       'Other: disabled',
       ...UPLINK_HELPERS.flatMap((name, index) =>
@@ -150,9 +157,11 @@ test('fresh sparse AddOns.txt in a numeric realm connects and receives its first
 test('initial scan baselines a cached hello and fresh hello retry preserves negotiation across session reset', async () => {
   const f = await fixture();
   try {
-    const frames = encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77);
+    const frames = Result.getOrThrow(
+      encodeMessage(Buffer.from(JSON.stringify(f.hello)), UPLINK_KIND, 77),
+    );
     expect(frames.length, 'fixture must exercise the first already-published message').toBe(1);
-    await writeFile(f.file, replaceUplink(f.original, frames[0]));
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(f.original, frames[0])));
     await f.start();
     expect(f.packets.length, 'persisted hello cannot establish a stale session').toBe(0);
     await Effect.runPromise(f.bridge.read(f.file, false));
@@ -187,15 +196,11 @@ test('cached single-frame user operations are not replayed and fresh user data c
       text: 'x',
       transportVersion: 2,
     };
-    const [frame, ...rest] = encodeMessage(
-      deflateSync(Buffer.from(JSON.stringify(say))),
-      UPLINK_KIND,
-      77,
-      0,
-      true,
+    const [frame, ...rest] = Result.getOrThrow(
+      encodeMessage(deflateSync(Buffer.from(JSON.stringify(say))), UPLINK_KIND, 77, 0, true),
     );
     expect(rest.length, 'fixture must be a complete single-frame user operation').toBe(0);
-    await writeFile(f.file, replaceUplink(f.original, frame));
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(f.original, frame)));
     await f.start();
     await Effect.runPromise(f.bridge.read(f.file, false));
     expect(f.packets.length).toBe(0);
@@ -247,12 +252,8 @@ test('only fully decoded, CRC-valid, schema-valid v2 application messages reach 
       messageId: 'message',
       text: Array.from({ length: 80 }, (_, i) => 'text-' + i).join(' '),
     };
-    const frames = encodeMessage(
-      deflateSync(Buffer.from(JSON.stringify(say))),
-      UPLINK_KIND,
-      77,
-      20,
-      true,
+    const frames = Result.getOrThrow(
+      encodeMessage(deflateSync(Buffer.from(JSON.stringify(say))), UPLINK_KIND, 77, 20, true),
     );
     expect(frames.length).toBeGreaterThan(2);
     for (const [index, encoded] of frames.entries()) {
@@ -260,7 +261,10 @@ test('only fully decoded, CRC-valid, schema-valid v2 application messages reach 
       if (index === 1) {
         frame.writeUInt8(frame.readUInt8(15) ^ 1, 15);
       }
-      await writeFile(f.file, replaceUplink(await readFile(f.file, 'utf8'), frame));
+      await writeFile(
+        f.file,
+        Result.getOrThrow(replaceUplink(await readFile(f.file, 'utf8'), frame)),
+      );
       await Effect.runPromise(f.bridge.read(f.file, false));
     }
     expect(f.packets.length, 'damaged partial body cannot dispatch').toBe(1);
@@ -283,7 +287,7 @@ test('readiness is reasserted after a game save loses it, then repair stops once
     await Effect.runPromise(f.bridge.publish({ rev: 8, text: 'bulk '.repeat(2000) }));
     expect(await readFile(f.payload, 'utf8')).toContain('bulk '.repeat(2000));
     const ready = readDownlink(await readFile(f.file, 'utf8'))!;
-    const savedOldControl = replaceUplink(f.original, helloFrame);
+    const savedOldControl = Result.getOrThrow(replaceUplink(f.original, helloFrame));
     await writeFile(f.file, savedOldControl);
     await waitFor(async () => readDownlink(await readFile(f.file, 'utf8'))!.equals(ready));
     expect(f.packets.length, 'control repairs do not replay a game packet').toBe(1);
@@ -335,14 +339,16 @@ async function acknowledge(
   if (frame.kind === COMPACT_DOWNLINK_KIND) {
     const current = await readFile(f.file, 'utf8');
     const lane = readUplink(current)!;
-    encodeFrame({
-      kind: COMPACT_ACK_KIND,
-      flags: (resync ? 1 : 0) | (bulkAvailable ? 2 : 0),
-      generation: frame.generation,
-      sequence: frame.sequence,
-      payload: Buffer.alloc(0),
-    }).copy(lane);
-    await writeFile(f.file, replaceUplink(current, lane));
+    Result.getOrThrow(
+      encodeFrame({
+        kind: COMPACT_ACK_KIND,
+        flags: (resync ? 1 : 0) | (bulkAvailable ? 2 : 0),
+        generation: frame.generation,
+        sequence: frame.sequence,
+        payload: Buffer.alloc(0),
+      }),
+    ).copy(lane);
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(current, lane)));
     await Effect.runPromise(f.bridge.read(f.file, false));
     await Effect.runPromise(f.bridge.waitForWrites());
     return;
@@ -378,7 +384,8 @@ async function drainMailbox(
     });
     previous = bytes;
     const message = decoder.add(bytes);
-    const envelope = message && JSON.parse(inflateMessage(message).toString('utf8'));
+    const envelope =
+      message && JSON.parse(Result.getOrThrow(inflateMessage(message)).toString('utf8'));
     const state = envelope && applyDownlink(envelope, base);
     await acknowledge(f, frame, Number(state?.rev ?? (base as { rev?: number })?.rev ?? 0));
     if (state) {
@@ -417,7 +424,7 @@ test('only matching ACKs advance a fragment, and lost file writes restore the sa
     await acknowledge(f, { ...frame, generation: frame.generation === 1 ? 2 : 1 }, 0);
     expect(readDownlink(await readFile(f.file, 'utf8'))).toStrictEqual(first);
     const uplink = readUplink(await readFile(f.file, 'utf8'))!;
-    await writeFile(f.file, replaceUplink(f.original, uplink));
+    await writeFile(f.file, Result.getOrThrow(replaceUplink(f.original, uplink)));
     await waitFor(async () => readDownlink(await readFile(f.file, 'utf8'))!.equals(first));
     await acknowledge(f, frame, 0);
     await waitFor(async () => !readDownlink(await readFile(f.file, 'utf8'))!.equals(first));

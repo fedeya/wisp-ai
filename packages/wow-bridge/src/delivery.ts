@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect, Predicate, Schema } from 'effect';
+import { Effect, Predicate, type Result, Schema } from 'effect';
 import type { AddonFiles } from './addon-files.ts';
 import { logTransportError } from './logging.ts';
 import { prepareDownlink } from './wire/downlink.ts';
@@ -10,6 +10,7 @@ import {
   encodeMessage,
   FIRST,
   LAST,
+  type MailboxError,
   readDownlink,
 } from './wire/mailbox.ts';
 import type { DownlinkAck, Packet } from './wire/protocol.ts';
@@ -43,6 +44,14 @@ interface Snapshot {
 }
 
 const parseJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+/**
+ * Delivery's frames always encode: the generation and sequence stay in range, a
+ * revision notice fits in one frame, and prepareDownlink bounds every body. A
+ * failure is a bug, so it is a defect.
+ */
+const encoded = <A>(result: Result.Result<A, MailboxError>) =>
+  Effect.orDie(Effect.fromResult(result));
 
 interface Frame {
   generation: number;
@@ -149,20 +158,21 @@ export function makeDelivery(options: DeliveryOptions) {
     return sending.kind === 'fragment' ? sending.frames[sending.index] : sending.frame;
   }
 
-  function notification(
+  const notification = Effect.fnUntraced(function* (
     revision: number,
     kind: typeof DOWNLINK_KIND | typeof COMPACT_DOWNLINK_KIND,
   ) {
     const frame = { kind, flags: FIRST | LAST, generation, sequence };
     sequence = (sequence + 1) & 65535;
+    const payload = Buffer.from(JSON.stringify({ r: revision }));
     return {
       generation: frame.generation,
       sequence: frame.sequence,
-      bytes: encodeFrame({ ...frame, payload: Buffer.from(JSON.stringify({ r: revision })) }),
+      bytes: yield* encoded(encodeFrame({ ...frame, payload })),
     };
-  }
+  });
 
-  function begin(transfer: Transfer, route: Route) {
+  const begin = Effect.fnUntraced(function* (transfer: Transfer, route: Route) {
     const kind = peer.compact ? COMPACT_DOWNLINK_KIND : DOWNLINK_KIND;
     const progress = {
       snapshot: transfer.snapshot,
@@ -175,20 +185,20 @@ export function makeDelivery(options: DeliveryOptions) {
     };
     if (route.kind === 'bulk') {
       counters.bulkStarts++;
-      sending = { ...progress, ...route, frame: notification(transfer.snapshot.revision, kind) };
+      const frame = yield* notification(transfer.snapshot.revision, kind);
+      sending = { ...progress, ...route, frame };
       return;
     }
-    const frames = encodeMessage(transfer.body, kind, generation, sequence, true).map(
-      (bytes, index) => ({
-        bytes,
-        generation,
-        sequence: (sequence + index) & 65535,
-      }),
-    );
+    const message = yield* encoded(encodeMessage(transfer.body, kind, generation, sequence, true));
+    const frames = message.map((bytes, index) => ({
+      bytes,
+      generation,
+      sequence: (sequence + index) & 65535,
+    }));
     sequence = (sequence + frames.length) & 65535;
     counters.mailboxStarts++;
     sending = { ...progress, kind: 'fragment', frames, index: 0 };
-  }
+  });
 
   const writeFrame = Effect.fnUntraced(function* (version: number) {
     const file = options.activeFile();
@@ -246,7 +256,7 @@ export function makeDelivery(options: DeliveryOptions) {
       if (!current(version)) return;
       if (written) route = { kind: 'bulk', slot: peer.slot };
     }
-    begin(
+    yield* begin(
       { snapshot, body, startedAt, progressedAt: startedAt, restarts: 0, stallReported: false },
       route,
     );
@@ -329,7 +339,7 @@ export function makeDelivery(options: DeliveryOptions) {
         if ((yield* confirm(transfer, ack.a[2])) && current(version)) yield* startLatest(version);
         break;
       case 'useFragments':
-        begin(transfer, { kind: 'fragment' });
+        yield* begin(transfer, { kind: 'fragment' });
         yield* writeFrame(version);
         break;
       case 'advance':
@@ -361,7 +371,7 @@ export function makeDelivery(options: DeliveryOptions) {
         sending = {
           kind: 'legacy',
           revision,
-          frame: notification(revision, DOWNLINK_KIND),
+          frame: yield* notification(revision, DOWNLINK_KIND),
         };
         yield* writeFrame(version);
       }
@@ -434,7 +444,7 @@ export function makeDelivery(options: DeliveryOptions) {
             yield* report('stalled', sending);
             if (!current(version) || !inFlight(sending)) return;
           }
-          begin(
+          yield* begin(
             sending,
             sending.kind === 'bulk' ? { kind: 'bulk', slot: sending.slot } : { kind: 'fragment' },
           );

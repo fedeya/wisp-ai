@@ -1,4 +1,5 @@
 import { test } from 'vitest';
+import { Result } from 'effect';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import {
@@ -22,13 +23,15 @@ function transportHarness() {
   run(readFileSync('addon/tests/fixtures/transport.lua', 'utf8'));
   lua.lua_pushcfunction(L, () => {
     const revision = lua.lua_tonumber(L, 1);
-    const frame = encodeFrame({
-      kind: DOWNLINK_KIND,
-      flags: FIRST | LAST,
-      generation: 17,
-      sequence: revision & 65535,
-      payload: Buffer.from(JSON.stringify({ r: revision })),
-    });
+    const frame = Result.getOrThrow(
+      encodeFrame({
+        kind: DOWNLINK_KIND,
+        flags: FIRST | LAST,
+        generation: 17,
+        sequence: revision & 65535,
+        payload: Buffer.from(JSON.stringify({ r: revision })),
+      }),
+    );
     lua.lua_getglobal(L, to_luastring('disk'));
     for (const [index, name] of DOWNLINK_HELPERS.entries()) {
       lua.lua_pushboolean(L, Boolean(frame.readUInt8(index >> 3) & (1 << (index % 8))));
