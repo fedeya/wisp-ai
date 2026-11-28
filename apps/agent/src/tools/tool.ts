@@ -4,6 +4,7 @@ import type { SchemaAST } from 'effect';
 import type { Effect } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
 import type * as Game from '../host/game-access.ts';
+import type * as WebFetch from '../integrations/web/web-fetch.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';
 
 /** What a tool receives besides its input. */
@@ -14,6 +15,7 @@ export interface ToolContext {
   /** The model's id for this call. */
   callId: string;
   gameAccess?: Game.Service['Service'];
+  webFetch?: WebFetch.Service['Service'];
   runEffect?: <A>(effect: Effect.Effect<A, Error>, options: { signal: AbortSignal }) => Promise<A>;
 }
 
