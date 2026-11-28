@@ -46,7 +46,7 @@ a build dependency, separate from what the desktop UI imports.
 
 ### Separate contracts by who uses them
 
-[`desktop-routes.ts`](../packages/protocol/src/desktop-routes.ts) already lets
+[`desktop-api.ts`](../packages/protocol/src/desktop-api.ts) already lets
 desktop and server share a contract without importing each other. Keep that
 separation when reorganizing `@wisp/protocol`. A routine definition can be a
 shared product value; a mailbox slot count belongs to the game wire format.

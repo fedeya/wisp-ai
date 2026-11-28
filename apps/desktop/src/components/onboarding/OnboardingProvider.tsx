@@ -1,6 +1,6 @@
 import type { ProviderId } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState } from 'react';
-import { bridge, call } from '../../api';
+import { bridge } from '../../api';
 import { desktopLocked } from '../../desktop-controller';
 import { useDesktop, useDesktopActions } from '../../use-desktop';
 import ConnectionEditor from '../connections/ConnectionEditor';
@@ -132,7 +132,11 @@ export default function OnboardingProvider({
                   disabled={!!busy}
                   onClick={() => {
                     signInTracking.cancelling();
-                    void work('Cancelling sign-in', () => call(bridge.auth.cancel.$post()), null);
+                    void work(
+                      'Cancelling sign-in',
+                      () => bridge((client) => client.auth.cancel()),
+                      null,
+                    );
                   }}
                 >
                   Cancel sign-in

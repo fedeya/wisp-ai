@@ -411,7 +411,7 @@ export const constraintFixtures: Record<string, ConstraintFixture> = {
       { ...status, characters: { key: { name: '' } } },
     ],
   },
-  'desktop-routes./auth/start.output': {
+  'desktop-api.signInStarted': {
     accepts: [
       [
         { authorizationUrl: ' https://auth.example.com/authorize\n' },
@@ -420,20 +420,28 @@ export const constraintFixtures: Record<string, ConstraintFixture> = {
     ],
     rejects: [{ authorizationUrl: 'not a url' }, {}],
   },
-  'desktop-routes./search/remove-exa.input': {
+  'desktop-api.removeExaInput': {
     accepts: [same({})],
     rejects: [{ provider: 'exa' }, [], null],
   },
-  'desktop-routes./app-update.input': {
+  'desktop-api.appUpdateInput': {
     accepts: [same({ version: null }), same({ version: '0.4.0' })],
     rejects: [{ version: '' }, { version: 'x'.repeat(65) }, {}],
   },
-  'desktop-routes./connections/remove.input': {
+  'desktop-api.connectionRemoval': {
     accepts: [same({ id: uuid })],
     rejects: [{ id: 'connection' }],
   },
-  'desktop-routes./features/set.input': {
+  'desktop-api.featureChoice': {
     accepts: [same({ id: 'new_panel', enabled: null })],
     rejects: [{ id: 'New', enabled: true }, { id: 'new_panel' }],
+  },
+  'desktop-api.wowTransportInput': {
+    accepts: [
+      same({ action: 'pause' }),
+      same({ action: 'resume' }),
+      same({ action: 'resume', wow: 'E:\\WoW' }),
+    ],
+    rejects: [{ action: 'install' }, { action: 'resume', wow: '' }, {}],
   },
 };

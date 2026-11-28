@@ -66,7 +66,7 @@ beforeEach(() => {
     }
     return undefined as never;
   });
-  vi.mocked(request).mockImplementation(async (route) => {
+  vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/status') {
       return status as never;
     }
@@ -83,7 +83,26 @@ beforeEach(() => {
         authorizationUrl: 'https://auth.openai.com/authorize?test=1',
       } as never;
     }
-    return { ok: true, count: 3 } as never;
+    // Each reply as the Desktop API sends it: the client decodes it.
+    if (route === '/search/save' || route === '/search/remove-exa') {
+      return { provider: 'auto', hasExaKey: false } as never;
+    }
+    if (route === '/connections/save') {
+      return { id: '35302f8c-128a-48fb-98a1-9eb03bb71f72' } as never;
+    }
+    if (route === '/connections/discover') {
+      return { models: [] } as never;
+    }
+    if (route === '/mcps/save' || route === '/mcps/test') {
+      return { tools: [], count: 3 } as never;
+    }
+    if (route === '/auth/model') {
+      return { ok: true, ...(body as { model: string }) } as never;
+    }
+    if (route === '/auth/cancel' || route === '/auth/select' || route === '/auth/disconnect') {
+      return status.auth as never;
+    }
+    return { ok: true } as never;
   });
 });
 
