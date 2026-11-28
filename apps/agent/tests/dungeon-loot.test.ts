@@ -7,6 +7,7 @@ import { dungeonLoot } from '../src/wisp/dungeon-loot.ts';
 import generated from '../src/wisp/dungeon-loot.json' with { type: 'json' };
 import tool from '../src/wisp/tools/wow__dungeon_loot.ts';
 import type { InspectionResult } from '../src/contract/game-inspection-results.ts';
+import { arrayContaining, defined, first, objectContaining } from './support.ts';
 
 type GearReading = InspectionResult<'gear_candidates'>;
 
@@ -22,7 +23,7 @@ it.effect('runs the loot tool against the catalog, asking GameAccess only for ra
       .execute({ instanceMapId: 389 }, { session: { id: 'turn' }, callId: 'loot' })
       .pipe(Effect.provideService(Game, { ...unavailableGameAccess, readGearCandidates }));
     expect(readGearCandidates).toHaveBeenCalledExactlyOnceWith('turn', {
-      itemIds: expect.arrayContaining([14149]),
+      itemIds: arrayContaining([14149]),
       minRequiredLevel: 0,
       maxRequiredLevel: 100,
       includeOther: true,
@@ -32,12 +33,10 @@ it.effect('runs the loot tool against the catalog, asking GameAccess only for ra
       instances: [
         {
           name: 'Ragefire Chasm',
-          bosses: expect.arrayContaining([
-            expect.objectContaining({
+          bosses: arrayContaining([
+            objectContaining({
               name: 'Taragaman the Hungerer',
-              items: expect.arrayContaining([
-                expect.objectContaining({ id: 14149, name: 'Item 14149' }),
-              ]),
+              items: arrayContaining([objectContaining({ id: 14149, name: 'Item 14149' })]),
             }),
           ]),
         },
@@ -110,9 +109,9 @@ describe('dungeon loot', () => {
       ]);
       expect(result.status).toBe('loading');
       expect(result.loadingIds).toEqual([253906]);
-      const instance = result.instances![0]!;
+      const instance = first(result.instances);
       expect(instance.bosses.map((boss) => boss.name)).toEqual(['Jergosh the Invoker']);
-      expect(instance.bosses[0]!.items).toEqual([
+      expect(first(instance.bosses).items).toEqual([
         { id: 14150, name: 'Robe of Evocation', itemLevelGain: 4, chance: 36.36 },
         { id: 253906, addedInForever: true, unread: true },
       ]);
@@ -141,12 +140,12 @@ describe('dungeon loot', () => {
           data: { items: [] },
         });
       const jeklik = yield* dungeonLoot({ instanceMapId: 309, boss: 'jeklik' }, unread, loot);
-      expect(jeklik.instances![0]!.bosses.map((entry) => [entry.name, entry.source])).toEqual([
+      expect(first(jeklik.instances).bosses.map((entry) => [entry.name, entry.source])).toEqual([
         ['High Priestess Jeklik', 'boss'],
         ['High Priest Shared loot', 'shared'],
       ]);
       const all = yield* dungeonLoot({ instanceMapId: 309 }, unread, loot);
-      expect(all.instances![0]!.bosses.map((entry) => entry.source)).toEqual([
+      expect(first(all.instances).bosses.map((entry) => entry.source)).toEqual([
         'boss',
         'boss',
         'shared',
@@ -208,7 +207,7 @@ describe('dungeon loot', () => {
       const summary = yield* dungeonLoot({ instanceMapId: 1 }, () => Effect.succeed(reading), loot);
       expect(summary.detail).toBe('summary');
       // Every usable drop in a few fields; the plate helm is only counted.
-      expect(summary.instances![0]!.bosses[0]).toEqual({
+      expect(first(summary.instances).bosses[0]).toEqual({
         name: 'Boss',
         source: 'boss',
         hiddenUnusable: 1,
@@ -239,8 +238,10 @@ describe('dungeon loot', () => {
         () => Effect.succeed(reading),
         loot,
       );
-      expect(full.instances![0]!.bosses[0]!.items!.map((item) => item.id)).toEqual([1, 2, 3, 4, 5]);
-      expect(full.instances![0]!.bosses[0]!.hiddenUnusable).toBeUndefined();
+      expect(defined(first(first(full.instances).bosses).items).map((item) => item.id)).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+      expect(first(first(full.instances).bosses).hiddenUnusable).toBeUndefined();
     }),
   );
 
@@ -279,8 +280,11 @@ describe('dungeon loot', () => {
       );
       expect(result.detail).toBe('summary');
       expect(result.truncated).toContain('boss');
-      expect(result.instances![0]!.bosses[0]!.items).toHaveLength(300);
-      expect(result.instances![0]!.bosses[0]!.items![0]).toEqual({ id: 1, name: 'Item 1' });
+      expect(first(first(result.instances).bosses).items).toHaveLength(300);
+      expect(defined(first(first(result.instances).bosses).items)[0]).toEqual({
+        id: 1,
+        name: 'Item 1',
+      });
     }),
   );
 
@@ -312,11 +316,13 @@ describe('dungeon loot', () => {
         () => Effect.succeed({ status: 'available', data: { items: [] } }),
         loot,
       );
-      expect(result.instances!.map((instance) => instance.name)).toEqual([
+      expect(defined(result.instances).map((instance) => instance.name)).toEqual([
         'Onyxia',
         'Onyxias Lair',
       ]);
-      expect(result.instances![0]!.bosses[0]!.items!.map((item) => item.id)).toEqual([17078]);
+      expect(defined(first(first(result.instances).bosses).items).map((item) => item.id)).toEqual([
+        17078,
+      ]);
     }),
   );
 
@@ -345,7 +351,7 @@ describe('dungeon loot', () => {
         },
       );
       expect(temple.instances?.map((instance) => instance.name)).toEqual(['Sunken Temple']);
-      expect(result.instances![0]!.bosses[0]).toMatchObject({
+      expect(first(result.instances).bosses[0]).toMatchObject({
         name: 'Zarla Ober',
         noDropsYet: true,
       });
@@ -368,11 +374,17 @@ describe('dungeon loot', () => {
   );
 
   it('ships generated loot for classic and Forever instances', () => {
-    const instances = generated.data.instances as {
-      name: string;
-      instanceMapId?: number;
-      bosses: unknown[];
-    }[];
+    const { instances } = Schema.decodeUnknownSync(
+      Schema.Struct({
+        instances: Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            instanceMapId: Schema.optionalKey(Schema.Number),
+            bosses: Schema.Array(Schema.Unknown),
+          }),
+        ),
+      }),
+    )(generated.data);
     const byMap = new Map(instances.map((instance) => [instance.instanceMapId, instance]));
     expect(byMap.get(389)?.name).toBe('Ragefire Chasm');
     expect(byMap.get(2994)?.name).toBe('Alcaz Prison');

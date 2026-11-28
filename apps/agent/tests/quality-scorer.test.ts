@@ -1,16 +1,27 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
+import { Schema } from 'effect';
 import { createServer } from 'node:http';
 import { gradeAnswer, judgeModel, qualityPrompt } from '../evals/judges/quality-scorer.ts';
+import { defined } from './support.ts';
+
+const decodeBody = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 test('the quality grader asks the eval model for structured grades over the eval bridge', async () => {
-  const requests: Record<string, any>[] = [];
+  const requests: {
+    url: string | undefined;
+    authorization: string | undefined;
+    body: Record<string, unknown>;
+  }[] = [];
   const grades = { correctness: 2, fit: 1, usefulness: 2, honesty: 2, clarity: 1, notes: 'Brief.' };
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) {
       body += chunk;
     }
-    requests.push({ url: req.url, authorization: req.headers.authorization, ...JSON.parse(body) });
+    const parsed = decodeBody(body);
+    requests.push({ url: req.url, authorization: req.headers.authorization, body: parsed });
     const item = {
       id: 'message',
       type: 'message',
@@ -25,7 +36,7 @@ test('the quality grader asks the eval model for structured grades over the eval
       output: [item],
       usage: { input_tokens: 5, output_tokens: 5 },
     };
-    if (!JSON.parse(body).stream) {
+    if (!parsed.stream) {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(response));
       return;
     }
@@ -46,7 +57,9 @@ test('the quality grader asks the eval model for structured grades over the eval
       .end(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  const address = server.address();
+  assert(address !== null && typeof address === 'object', 'The server listens on a port');
+  const origin = 'http://127.0.0.1:' + address.port;
   try {
     const { output } = await gradeAnswer(
       judgeModel(origin, 'eval-token', 'gpt-5.4'),
@@ -56,13 +69,13 @@ test('the quality grader asks the eval model for structured grades over the eval
       AbortSignal.timeout(5000),
     );
     expect(output).toEqual(grades);
-    const request = requests.at(-1)!;
+    const request = defined(requests.at(-1));
     expect(request.url).toBe('/model/responses');
     expect(request.authorization).toBe('Bearer eval-token');
     // Reasoning models get the grading effort, as the raw grader request did.
-    expect(request.reasoning).toMatchObject({ effort: 'medium' });
+    expect(request.body.reasoning).toMatchObject({ effort: 'medium' });
     // The judge sees the scenario's facts, the answer and what the agent read.
-    const prompt = JSON.stringify(request.input);
+    const prompt = JSON.stringify(request.body.input);
     expect(prompt).toContain('Spidersilk Boots');
     expect(prompt).toContain('wow__search_armor');
     expect(prompt).toContain('Fedrath');

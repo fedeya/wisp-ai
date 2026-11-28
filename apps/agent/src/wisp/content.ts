@@ -62,18 +62,18 @@ export const readSkills = Effect.fnUntraced(function* (root: string) {
 
 function parseSkill(folder: string, file: string): AuthoredSkill {
   const text = file.replace(/\r\n/g, '\n');
-  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
-  if (!match) {
+  const [, frontmatter, body] = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text) ?? [];
+  if (frontmatter === undefined || body === undefined) {
     throw Error('Skill without frontmatter: ' + folder);
   }
   const field = (key: string) =>
-    new RegExp('^' + key + ':\\s*(.+)$', 'm').exec(match[1]!)?.[1]?.trim();
+    new RegExp('^' + key + ':\\s*(.+)$', 'm').exec(frontmatter)?.[1]?.trim();
   const name = field('name');
   const description = field('description');
   if (name !== folder || !description) {
     throw Error('Skill frontmatter must name its folder and describe it: ' + folder);
   }
-  return { name, description, instructions: match[2]!.trim() };
+  return { name, description, instructions: body.trim() };
 }
 
 export const readContent = Effect.fn('WispAgent.readContent')(function* (root: string) {
