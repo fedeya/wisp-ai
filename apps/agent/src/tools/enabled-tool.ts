@@ -8,7 +8,7 @@ import type { CapabilitySnapshot } from '../host/capabilities.ts';
  * Only a tool `toolDescriptions` registers has a capability, so `name` is one
  * of its names.
  */
-export function enabledTool<I, O>(name: ToolName, definition: ToolDefinition<I, O>) {
+export function enabledTool<I, O, R>(name: ToolName, definition: ToolDefinition<I, O, R>) {
   return { ...definition, capability: 'tool:' + name };
 }
 

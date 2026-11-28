@@ -23,7 +23,7 @@ layer(platform)('capability settings', (it) => {
         const tool = enabledTool('search_database', {
           description: 'target',
           inputSchema: z.object({}),
-          execute: () => null,
+          execute: () => Effect.succeed(null),
         });
         assert.equal(tool.capability, 'tool:search_database');
         const initial = yield* readCapabilities;
@@ -66,7 +66,6 @@ layer(platform)('capability settings', (it) => {
             read: () => unexpectedAccess,
             update: () => unexpectedAccess,
           }),
-          Effect.runPromise,
         );
         assert.equal(
           yield* Effect.flatMap(readCapabilities, (capabilities) =>

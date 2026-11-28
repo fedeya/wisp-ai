@@ -34,7 +34,7 @@ layer(platform)('integrations', (it) => {
         const definition = enabledTool('find_npc_locations', {
           description: 'Questie lookup',
           inputSchema: z.object({}),
-          execute: () => null,
+          execute: () => Effect.succeed(null),
         });
         const resolve = Effect.map(agentReads(files.agentFile), (capabilities) =>
           toolOffered(definition, capabilities) ? definition : null,

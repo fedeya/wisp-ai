@@ -1,4 +1,6 @@
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+// @effect-migrated
+import { Effect } from 'effect';
+import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
 import { enabledTool } from '@wisp/agent/enabled-tool';
 import { agentRPC } from '@wisp/agent/agent-rpc';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
@@ -25,8 +27,7 @@ export default enabledTool(
       agentRPC(
         'wowhead',
         { agentSession: ctx.session.id, ...args },
-        ctx.abortSignal,
         searchBudget(args).timeoutSeconds * 1000 + 15000,
-      ),
+      ).pipe(Effect.mapError(hostToolError)),
   }),
 );

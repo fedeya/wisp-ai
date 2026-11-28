@@ -1,3 +1,4 @@
+// @effect-migrated
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { enabledTool } from '@wisp/agent/enabled-tool';
@@ -14,6 +15,6 @@ export default enabledTool(
       layout: 'zod',
     }),
     label: { start: () => 'Finding NPC locations', complete: () => 'Looked up NPC locations' },
-    execute: (args, ctx) => runGame(ctx, (game) => game.findNpcLocations(ctx.session.id, args)),
+    execute: (args, ctx) => runGame((game) => game.findNpcLocations(ctx.session.id, args)),
   }),
 );

@@ -77,7 +77,7 @@ export const runTurn = Effect.fn('AgentEngine.turn')(function* (
 
   // The model stream and its tools stop when the turn's scope closes.
   const signal = yield* scopeSignal;
-  const assembled = assembleTools({
+  const assembled = yield* assembleTools({
     session,
     signal,
     direct: tools.direct,
