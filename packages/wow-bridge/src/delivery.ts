@@ -229,9 +229,9 @@ export function makeDelivery(options: DeliveryOptions) {
     ) {
       return;
     }
-    const prepared = yield* Effect.try(() =>
+    const prepared = yield* Effect.fromResult(
       prepareDownlink(snapshot.value, confirmed?.value),
-    ).pipe(Effect.catch((error) => logTransportError(error.cause).pipe(Effect.as(undefined))));
+    ).pipe(Effect.catch((error) => logTransportError(error).pipe(Effect.as(undefined))));
     if (!current(version)) return;
     if (!prepared) {
       // Repeating an invalid or oversized snapshot cannot make it encodable.

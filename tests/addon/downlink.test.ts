@@ -295,7 +295,13 @@ test('negotiated compact acknowledgements touch 128 uplink bits and unchanged re
 test('compact responses can progress at 50ms while application packets retain their full frame format', () => {
   const h = harness(true);
   const frames = Result.getOrThrow(
-    encodeMessage(prepareDownlink(snapshot(1)).body, COMPACT_DOWNLINK_KIND, 77, 0, true),
+    encodeMessage(
+      Result.getOrThrow(prepareDownlink(snapshot(1))).body,
+      COMPACT_DOWNLINK_KIND,
+      77,
+      0,
+      true,
+    ),
   );
   h.receive(at(frames, 0));
   for (const frame of frames.slice(1)) {
@@ -312,7 +318,13 @@ test('compact delivery progresses on slightly early 50ms callbacks without skipp
   const h = harness(true);
   const expected = snapshot(1);
   const frames = Result.getOrThrow(
-    encodeMessage(prepareDownlink(expected).body, COMPACT_DOWNLINK_KIND, 77, 0, true),
+    encodeMessage(
+      Result.getOrThrow(prepareDownlink(expected)).body,
+      COMPACT_DOWNLINK_KIND,
+      77,
+      0,
+      true,
+    ),
   );
   expect(frames.length).toBeGreaterThan(1);
   h.write(at(frames, 0));
@@ -348,13 +360,13 @@ test('the exhausted bank receives full snapshots and compressed sparse patches w
   const h = harness();
   h.run('ns.slot=1025');
   const first = snapshot(1, 'Hola ☀️'.repeat(100));
-  const prepared = prepareDownlink(first);
+  const prepared = Result.getOrThrow(prepareDownlink(first));
   const initial = Result.getOrThrow(encodeMessage(prepared.body, DOWNLINK_KIND, 77, 0, true));
   for (const frame of initial) {
     h.receive(frame);
   }
   const second = snapshot(2, at(at(first.chats, 0).messages, 0).text + ' ¡Listo!');
-  const next = prepareDownlink(second, first);
+  const next = Result.getOrThrow(prepareDownlink(second, first));
   expect(next.full).toBe(false);
   for (const frame of Result.getOrThrow(
     encodeMessage(next.body, DOWNLINK_KIND, 77, initial.length, true),
@@ -600,7 +612,7 @@ test('a damaged fragment waits for retransmission and a sequence gap requests a 
   const h = harness();
   h.run('ns.slot=1025');
   const frames = Result.getOrThrow(
-    encodeMessage(prepareDownlink(snapshot(1)).body, DOWNLINK_KIND, 77, 0, true),
+    encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
   );
   expect(frames.length).toBeGreaterThan(2);
   for (const frame of frames.slice(0, -1)) {
@@ -615,7 +627,13 @@ test('a damaged fragment waits for retransmission and a sequence gap requests a 
   h.receive(frames.at(-1)!);
   expect(h.snapshots).toHaveLength(1);
   const gap = Result.getOrThrow(
-    encodeMessage(prepareDownlink(snapshot(2)).body, DOWNLINK_KIND, 77, 50, true),
+    encodeMessage(
+      Result.getOrThrow(prepareDownlink(snapshot(2))).body,
+      DOWNLINK_KIND,
+      77,
+      50,
+      true,
+    ),
   );
   h.receive(at(gap, 0));
   h.receive(gap.at(-1)!);
@@ -657,7 +675,7 @@ test('a host restart invalidates the patch base and retired generations cannot o
 test('addon settings pause both reusable reads and ACK saves without discarding pending user edits', () => {
   const h = harness();
   const frames = Result.getOrThrow(
-    encodeMessage(prepareDownlink(snapshot(1)).body, DOWNLINK_KIND, 77, 0, true),
+    encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
   );
   h.run('AddonList={IsShown=function()return true end};states.WispAI_S0257=false');
   h.receive(at(frames, 0));
@@ -679,7 +697,7 @@ test('incoming data and its ACK wait for the current multipart uplink to finish'
   const firstUplink = decodeFrame(at(h.saved, 0))!;
   expect(firstUplink.flags & 2).toBe(0);
   const data = Result.getOrThrow(
-    encodeMessage(prepareDownlink(snapshot(1)).body, DOWNLINK_KIND, 77, 0, true),
+    encodeMessage(Result.getOrThrow(prepareDownlink(snapshot(1))).body, DOWNLINK_KIND, 77, 0, true),
   );
   h.receive(at(data, 0), false);
   h.run('assert(resets==0)');

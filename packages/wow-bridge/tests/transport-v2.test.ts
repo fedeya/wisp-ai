@@ -386,7 +386,7 @@ async function drainMailbox(
     const message = decoder.add(bytes);
     const envelope =
       message && JSON.parse(Result.getOrThrow(inflateMessage(message)).toString('utf8'));
-    const state = envelope && applyDownlink(envelope, base);
+    const state = envelope && Result.getOrThrow(applyDownlink(envelope, base));
     await acknowledge(f, frame, Number(state?.rev ?? (base as { rev?: number })?.rev ?? 0));
     if (state) {
       return { state, envelope, frames: count + 1 };
