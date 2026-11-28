@@ -3,12 +3,19 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync, backup } from 'node:sqlite';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import { Effect, Layer } from 'effect';
+import { Effect, Layer, Schema } from 'effect';
 import * as Sql from '@wisp/db/sql-database';
 import { preparePrivateDatabase } from '@wisp/db/private-file';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import { ChatRepository, layer as chatLayer } from '../src/chat/repo.ts';
 import { migrateReplies } from '../src/migrations/replies.ts';
+import { errorMessage } from '../src/errors.ts';
+
+/** The database could not be backed up before the migration; nothing was changed. */
+class BackupFailed extends Schema.TaggedError<BackupFailed>()('BackupFailed', {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 // Run with Wisp stopped. The legacy JSON is imported by the chat repository if needed.
 const root = process.env.WISP_DATA_DIR || fileURLToPath(new URL('../../..', import.meta.url));
@@ -25,7 +32,10 @@ const program = Effect.gen(function* () {
     return yield* Effect.fail(Error('Wait for active turns and stop Wisp before migrating.'));
   }
   yield* preparePrivateDatabase(destination);
-  yield* Effect.promise(() => backup(snapshot, destination));
+  yield* Effect.tryPromise({
+    try: () => backup(snapshot, destination),
+    catch: (cause) => new BackupFailed({ message: errorMessage(cause), cause }),
+  });
   const result = migrateReplies(chats);
   yield* store.save(chats);
   return { ...result, backup: destination };
