@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import type { Schema } from 'effect';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
@@ -84,7 +85,7 @@ test('the connection publishes and resolves game requests without routing them t
   let sequence = 0;
   let wireSequence = 0;
   async function send(
-    packet: { type: string; session: string } & Record<string, unknown>,
+    packet: { type: string; session: string } & Record<string, Schema.Json>,
     target = file,
   ) {
     const body = Buffer.from(

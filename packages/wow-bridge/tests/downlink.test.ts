@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Result } from 'effect';
+import { Result, Schema } from 'effect';
 import { randomBytes } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import {
@@ -8,11 +8,16 @@ import {
   parseDownlinkAck,
   prepareDownlink,
 } from '../src/wire/downlink.ts';
+import { parseEnvelope } from './mailbox-fixture.ts';
 import type { DownlinkError } from '../src/wire/downlink.ts';
 import { MAX_DECODED_BYTES, MAX_ENCODED_BYTES } from '../src/wire/mailbox.ts';
 
-const unpack = (prepared: { body: Buffer }) =>
-  JSON.parse(inflateSync(prepared.body, { maxOutputLength: MAX_DECODED_BYTES }).toString('utf8'));
+const inflated = (prepared: { body: Buffer }) =>
+  inflateSync(prepared.body, { maxOutputLength: MAX_DECODED_BYTES }).toString('utf8');
+const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+const unpack = (prepared: { body: Buffer }) => parseJson(inflated(prepared));
+/** The typed fields of the envelope, for assertions on its patch. */
+const fieldsOf = (prepared: { body: Buffer }) => parseEnvelope(inflated(prepared));
 
 /** The message a downlink operation failed with, or undefined when it succeeded. */
 const failure = (result: Result.Result<unknown, DownlinkError>) =>
@@ -56,9 +61,10 @@ test('incremental chat updates avoid retransmitting acknowledged history and rep
   const prepared = Result.getOrThrow(prepareDownlink(next, base));
   expect(prepared.full).toBe(false);
   const envelope = unpack(prepared);
-  expect(envelope.b).toBe(20);
-  expect(envelope.p).toContainEqual(['s', ['chats', 29, 'status'], 'working']);
-  expect(envelope.p).toContainEqual([
+  const fields = fieldsOf(prepared);
+  expect(fields.b).toBe(20);
+  expect(fields.p).toContainEqual(['s', ['chats', 29, 'status'], 'working']);
+  expect(fields.p).toContainEqual([
     'a',
     ['chats', 29, 'messages', 0, 'text'],
     ' Respuesta nueva ❄',
@@ -161,7 +167,7 @@ test('string append sends only new streaming text and handles Unicode without ch
   const prepared = Result.getOrThrow(prepareDownlink(next, base));
   expect(prepared.full).toBe(false);
   const envelope = unpack(prepared);
-  expect(envelope.p).toEqual([
+  expect(fieldsOf(prepared).p).toEqual([
     ['s', ['rev'], 101],
     ['a', ['text'], ' 🧙 ¡Bien!'],
     ['a', ['array', 0], ' 日本語'],

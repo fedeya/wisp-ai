@@ -1,4 +1,4 @@
-import { test, expect, expectTypeOf } from 'vitest';
+import { assert, test, expect, expectTypeOf } from 'vitest';
 import { Result } from 'effect';
 import { crc32, deflateSync } from 'node:zlib';
 import {
@@ -22,7 +22,8 @@ import {
   MailboxDecoder,
   inflateMessage,
 } from '../src/wire/mailbox.ts';
-import type { MailboxError, MessageKind } from '../src/wire/mailbox.ts';
+import { at, frameOf, uplinkOf } from './mailbox-fixture.ts';
+import type { MailboxError, MailboxMessage, MessageKind } from '../src/wire/mailbox.ts';
 
 /** The message a mailbox operation failed with, or undefined when it succeeded. */
 const failure = (result: Result.Result<unknown, MailboxError>) =>
@@ -185,9 +186,9 @@ test('omitted enabled helpers decode a valid uplink and missing downlink lines a
     'Tail: enabled',
   ].join('\r\n');
   expect(readUplink(sparse)).toEqual(frame);
-  expect(decodeFrame(readUplink(sparse)!)).toMatchObject({ generation: 7 });
+  expect(frameOf(uplinkOf(sparse))).toMatchObject({ generation: 7 });
   expect(readUplink('')).toEqual(Buffer.alloc(96, 255));
-  expect(decodeFrame(readUplink('')!)).toBeNull();
+  expect(decodeFrame(uplinkOf(''))).toBeNull();
   const response = Result.getOrThrow(encodeMessage(Buffer.from('ready'), DOWNLINK_KIND, 9))[0];
   for (const text of [sparse, sparse + '\r\n', '', 'Other: disabled\n']) {
     const updated = Result.getOrThrow(replaceDownlink(text, response));
@@ -211,13 +212,14 @@ test('multilingual compression survives frame duplication and uint16 sequence wr
   }
   expect(decodeFrame(second)?.sequence).toBe(0);
   const decoder = new MailboxDecoder(UPLINK_KIND);
-  let result;
+  let result: MailboxMessage | null = null;
   for (const frame of frames) {
     result = decoder.add(frame) || result;
     expect(decoder.add(frame)).toBeNull();
   }
-  expect(result?.flags).toBe(COMPRESSED);
-  expect(Result.getOrThrow(inflateMessage(result!))).toEqual(original);
+  assert(result !== null, 'the decoder should deliver the message');
+  expect(result.flags).toBe(COMPRESSED);
+  expect(Result.getOrThrow(inflateMessage(result))).toEqual(original);
 });
 
 test('gaps never deliver a partial message, retry FIRST recovers, stale generations cannot interrupt a new one', () => {
@@ -228,7 +230,7 @@ test('gaps never deliver a partial message, retry FIRST recovers, stale generati
     expect(decoder.add(frame)).toBeNull();
   }
   const retry = Result.getOrThrow(encodeMessage(body, UPLINK_KIND, 11, 20));
-  let result;
+  let result: MailboxMessage | null = null;
   for (const frame of retry) {
     result = decoder.add(frame) || result;
   }
@@ -253,7 +255,7 @@ test('a stale startup baseline is ignored and restart requires a fresh FIRST', (
   const fresh = Result.getOrThrow(encodeMessage(Buffer.from('new session'), UPLINK_KIND, 2, 0));
   expect(decoder.add(fresh[0])?.body.toString()).toBe('new session');
   decoder.reset();
-  expect(decoder.add(frames.at(-1)!)).toBeNull();
+  expect(decoder.add(at(frames, -1))).toBeNull();
 });
 
 test('encoded and decompressed bounds prevent unbounded buffering and zlib expansion', () => {
