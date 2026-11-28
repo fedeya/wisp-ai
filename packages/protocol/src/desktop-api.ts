@@ -15,15 +15,15 @@ import { mcpSetup } from './mcp-setup.js';
 import { featureName } from './features.js';
 import { UrlString } from './checks.js';
 
-// The Desktop API: what the bridge's desktop server serves on loopback. The
-// webview reaches it through the Rust host's `bridge_request` command, which
+// The Desktop API: what the server serves on loopback. The
+// webview reaches it through the Rust host's `server_request` command, which
 // holds the bearer token; the host itself also calls the `addon` and
 // `lifecycle` groups. The server implements every endpoint with
 // `HttpApiBuilder`, and the desktop calls the webview's part with
 // `HttpApiClient`, so both sides are checked against these schemas.
 
 /**
- * The bridge refused or failed a request. On the wire it is `{ error }` with
+ * The server refused or failed a request. On the wire it is `{ error }` with
  * status 400, the message the Rust host shows as is.
  */
 export class DesktopRequestError extends Schema.TaggedError<DesktopRequestError>()(
@@ -31,7 +31,7 @@ export class DesktopRequestError extends Schema.TaggedError<DesktopRequestError>
   { message: Schema.String },
 ) {}
 
-/** A `DesktopRequestError` as the bridge sends it: `{ error }` with status 400. */
+/** A `DesktopRequestError` as the server sends it: `{ error }` with status 400. */
 export const desktopRequestRefused = Schema.Struct({ error: Schema.String }).pipe(
   Schema.decodeTo(
     DesktopRequestError,
@@ -67,7 +67,7 @@ const characterKey = Schema.String.check(Schema.isMinLength(1));
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
 const error = desktopRequestRefused;
 
-/** The account the bridge started a sign-in for, and where the player signs in. */
+/** The account the server started a sign-in for, and where the player signs in. */
 export const signInStarted = Schema.Struct({ authorizationUrl: UrlString });
 /** The body of `/search/remove-exa`: an empty object and nothing else. */
 export const removeExaInput = Schema.Record(Schema.String, Schema.Never);
@@ -291,7 +291,7 @@ export class AddonGroup extends HttpApiGroup.make('addon').add(
   }),
 ) {}
 
-/** Stops the bridge when the Rust host asks, once no turn is running. */
+/** Stops the server when the Rust host asks, once no turn is running. */
 export class LifecycleGroup extends HttpApiGroup.make('lifecycle').add(
   HttpApiEndpoint.post('stop', '/stop', { success: ok, error, disableCodecs: true }),
 ) {}

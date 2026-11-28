@@ -59,8 +59,8 @@ function DesktopShell() {
   const fixedHeight = match?.id === integrationsPage.name;
   const { busy, clearFeedback, failed, feedback, loading } = app;
   const readiness = useDesktop(desktopReadiness);
-  // An automatic update restarts the bridge, so it waits until nothing uses it.
-  // Whether WoW is open comes from the process list (see Updates), not the bridge.
+  // An automatic update restarts the server, so it waits until nothing uses it.
+  // Whether WoW is open comes from the process list (see Updates), not the server.
   const idle = useDesktop((state) => !desktopActive(state));
   useAppShortcuts(!loading && !app.onboarding);
   useNativeNotifications(busy ? '' : feedback, failed, readiness);

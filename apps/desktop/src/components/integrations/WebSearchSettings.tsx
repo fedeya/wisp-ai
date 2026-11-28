@@ -1,7 +1,7 @@
 import { useForm, useSelector } from '@tanstack/react-form';
 import { Effect } from 'effect';
 import { searchSetup } from '@wisp/protocol/search';
-import { bridge, desktop, type Status } from '../../api';
+import { callServer, desktop, type Status } from '../../api';
 import { entered } from '../../api/calls';
 import { ActionProgress } from '../ui/ActionProgress';
 import { Button, Card, Input, Select } from '../ui/Controls';
@@ -47,7 +47,7 @@ export default function WebSearchSettings() {
       const saved = await work(
         'Saving search settings',
         () =>
-          bridge((client) =>
+          callServer((client) =>
             Effect.flatMap(entered(searchSetup, searchInput(value, savedProvider)), (payload) =>
               client.search.save({ payload }),
             ),
@@ -134,7 +134,7 @@ export default function WebSearchSettings() {
               work(
                 'Testing Exa',
                 () =>
-                  bridge((client) =>
+                  callServer((client) =>
                     Effect.flatMap(
                       entered(searchSetup, searchInput(form.state.values, savedProvider)),
                       (payload) => client.search.test({ payload }),
@@ -162,7 +162,7 @@ export default function WebSearchSettings() {
                   run: () =>
                     work(
                       'Removing Exa key',
-                      () => bridge((client) => client.search.removeExa({ payload: {} })),
+                      () => callServer((client) => client.search.removeExa({ payload: {} })),
                       'Exa key removed.',
                       'search',
                     ),

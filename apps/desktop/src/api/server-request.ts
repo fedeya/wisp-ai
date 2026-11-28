@@ -12,15 +12,15 @@ HttpApi.reflect(DesktopWebviewApi, {
 });
 
 /**
- * The untyped transport under the typed `Bridge` client. The webview never
- * speaks HTTP: Rust holds the bridge token and forwards the call, so failures
- * reject with the bridge's message. `body` is the request's JSON body, if it
+ * The untyped transport under the typed `Server` client. The webview never
+ * speaks HTTP: Rust holds the server token and forwards the call, so failures
+ * reject with the server's message. `body` is the request's JSON body, if it
  * has one; only the webview's routes of the Desktop API cross IPC.
  */
-export function bridgeRequest(route: string, body?: unknown): Promise<unknown> {
+export function serverRequest(route: string, body?: unknown): Promise<unknown> {
   const method = methods.get(route);
   if (method === undefined) {
     return Promise.reject(Error('Unsupported desktop operation.'));
   }
-  return desktop('bridge_request', { method, route, body: body ?? null });
+  return desktop('server_request', { method, route, body: body ?? null });
 }

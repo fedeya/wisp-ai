@@ -4,7 +4,7 @@ import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/eve
 import { Clock, Effect, Fiber, Option, Queue } from 'effect';
 import { TestClock } from 'effect/testing';
 import { beforeEach, vi } from 'vitest';
-import { Host, run } from './bridge-lifecycle';
+import { Host, run } from './server-lifecycle';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
@@ -29,7 +29,7 @@ const recordingHost = Effect.gen(function* () {
   const requests = yield* Queue.unbounded<string>();
   const record = (request: string) => Queue.offer(requests, request);
   const host = Host.of({
-    launchBridge: record('launch'),
+    launchServer: record('launch'),
     pollStatus: Effect.flatMap(Clock.currentTimeMillis, (now) => record(`poll at ${now}`)),
     refresh: record('refresh'),
     desktopInfo: (desktop) => record(`info for ${desktop.wow}`),
@@ -45,7 +45,7 @@ const recordingHost = Effect.gen(function* () {
 /** Waits until the lifecycle has asked the host to listen for `desktop-error`. */
 const listening = Effect.promise(() => vi.waitUntil(() => vi.mocked(listen).mock.calls.length > 0));
 
-it.effect('starts the bridge, then reads the host info and the status', () =>
+it.effect('starts the server, then reads the host info and the status', () =>
   Effect.gen(function* () {
     const { next } = yield* recordingHost;
     expect(yield* next).toBe('launch');

@@ -1,24 +1,24 @@
-// @effect-migrated allow=effectRuns: the components' bridge calls are Promises their event handlers await
+// @effect-migrated allow=effectRuns: the components' server calls are Promises their event handlers await
 import { Effect } from 'effect';
-import { layer as bridgeLayer } from './bridge';
-import type { BridgeClient } from './bridge';
-import { bridgeCall } from './calls';
-import type { BridgeFailure } from './calls';
+import { layer as serverLayer } from './server';
+import type { ServerClient } from './server';
+import { serverCall } from './calls';
+import type { ServerFailure } from './calls';
 export { native, desktop } from './desktop';
 
 /**
- * A typed bridge request for a component, such as
- * `bridge((client) => client.auth.cancel())`. It rejects as the bridge client
+ * A typed server request for a component, such as
+ * `callServer((client) => client.auth.cancel())`. It rejects as the server client
  * always has: with the Rust host's message, or the schema error of a payload
  * or reply that did not fit.
  */
-export const bridge = <A, E extends BridgeFailure>(
-  request: (client: BridgeClient) => Effect.Effect<A, E>,
+export const callServer = <A, E extends ServerFailure>(
+  request: (client: ServerClient) => Effect.Effect<A, E>,
 ): Promise<A> =>
   Effect.runPromise(
-    bridgeCall(request).pipe(
+    serverCall(request).pipe(
       Effect.mapError((error) => error.cause),
-      Effect.provide(bridgeLayer),
+      Effect.provide(serverLayer),
     ),
   );
 

@@ -11,7 +11,7 @@ them. `@wisp/game-data` (`packages/game-data`) does the generation.
 - `src/datasets/` holds one module per generated file: the tables it reads,
   its output and a `build` Effect that returns plain data. Output is either Lua for
   the addon (`addon/WispAI/Data/<Name>.lua` as `ns.Data.<Name>`, listed in
-  `WispAI.toc`; it loads in game, so keep it small) or JSON for the bridge (for
+  `WispAI.toc`; it loads in game, so keep it small) or JSON for the server (for
   data the agent uses directly or that is too large for the game's memory).
   `render()` adds a header naming the dataset, build and tables.
 - Read a table with a row schema naming the columns the dataset uses

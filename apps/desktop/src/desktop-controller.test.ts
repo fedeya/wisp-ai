@@ -1,12 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { bridgeRequest } from './api/bridge-request';
+import { serverRequest } from './api/server-request';
 import { desktopStore, mountDesktop } from './desktop-controller';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
-vi.mock('./api/bridge-request', () => ({ bridgeRequest: vi.fn() }));
+vi.mock('./api/server-request', () => ({ serverRequest: vi.fn() }));
 
 const status = {
   ready: true,
@@ -32,7 +32,7 @@ const info = {
   version: '0.0.1',
 };
 const statusReads = () =>
-  vi.mocked(bridgeRequest).mock.calls.filter(([route]) => route === '/status').length;
+  vi.mocked(serverRequest).mock.calls.filter(([route]) => route === '/status').length;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -40,7 +40,7 @@ beforeEach(() => {
     command === 'desktop_info' ? info : null,
   );
   vi.mocked(listen).mockResolvedValue(vi.fn());
-  vi.mocked(bridgeRequest).mockImplementation(async (route) =>
+  vi.mocked(serverRequest).mockImplementation(async (route) =>
     route === '/status' ? status : { models: [] },
   );
 });
@@ -71,7 +71,7 @@ test('a poll tick joins a status read in flight instead of starting another', as
   let finish: (value: unknown) => void = () => {};
   const unmount = mountDesktop();
   await vi.advanceTimersByTimeAsync(0);
-  vi.mocked(bridgeRequest).mockImplementation(
+  vi.mocked(serverRequest).mockImplementation(
     (route) =>
       new Promise((resolve) => {
         if (route === '/status') finish = resolve;
