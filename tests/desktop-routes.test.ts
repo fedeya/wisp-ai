@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HttpApi, type HttpApiGroup } from 'effect/http-api';
+import { HttpApi } from 'effect/http-api';
+import type { HttpApiGroup } from 'effect/http-api';
 import { DesktopApi, DesktopWebviewApi } from '@wisp/protocol/desktop-api';
 
 const routes = <Groups extends HttpApiGroup.Constraint>(

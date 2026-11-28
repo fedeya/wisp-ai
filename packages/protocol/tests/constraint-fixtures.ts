@@ -440,7 +440,7 @@ export const constraintFixtures: Record<string, ConstraintFixture> = {
     accepts: [
       same({ action: 'pause' }),
       same({ action: 'resume' }),
-      same({ action: 'resume', wow: 'E:\\WoW' }),
+      same({ action: 'resume', wow: String.raw`E:\WoW` }),
     ],
     rejects: [{ action: 'install' }, { action: 'resume', wow: '' }, {}],
   },

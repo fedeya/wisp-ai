@@ -1,5 +1,6 @@
 import { test, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Types } from 'effect';
+import { Predicate } from 'effect';
 import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 
 import App, { createDesktopRouter } from './App';
@@ -85,24 +86,24 @@ beforeEach(() => {
     }
     // Each reply as the Desktop API sends it: the client decodes it.
     if (route === '/search/save' || route === '/search/remove-exa') {
-      return { provider: 'auto', hasExaKey: false } as never;
+      return { provider: 'auto', hasExaKey: false };
     }
     if (route === '/connections/save') {
-      return { id: '35302f8c-128a-48fb-98a1-9eb03bb71f72' } as never;
+      return { id: '35302f8c-128a-48fb-98a1-9eb03bb71f72' };
     }
     if (route === '/connections/discover') {
-      return { models: [] } as never;
+      return { models: [] };
     }
     if (route === '/mcps/save' || route === '/mcps/test') {
-      return { tools: [], count: 3 } as never;
+      return { tools: [], count: 3 };
     }
     if (route === '/auth/model') {
-      return { ok: true, ...(body as { model: string }) } as never;
+      return { ok: true, model: Predicate.hasProperty(body, 'model') ? body.model : undefined };
     }
     if (route === '/auth/cancel' || route === '/auth/select' || route === '/auth/disconnect') {
-      return status.auth as never;
+      return status.auth;
     }
-    return { ok: true } as never;
+    return { ok: true };
   });
 });
 

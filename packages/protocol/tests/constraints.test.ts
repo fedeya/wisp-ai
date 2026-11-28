@@ -5,7 +5,14 @@ import * as capabilities from '../src/capabilities.ts';
 import * as characterKey from '../src/character-key.ts';
 import { rejectUnknownKeys } from '../src/checks.ts';
 import * as desktop from '../src/desktop.ts';
-import * as desktopApi from '../src/desktop-api.ts';
+import {
+  appUpdateInput,
+  connectionRemoval,
+  featureChoice,
+  removeExaInput,
+  signInStarted,
+  wowTransportInput,
+} from '../src/desktop-api.ts';
 import * as features from '../src/features.ts';
 import * as mcpSetup from '../src/mcp-setup.ts';
 import * as providers from '../src/providers.ts';
@@ -45,12 +52,12 @@ const schemas: Record<string, Contract> = {
   'search.searchState': search.searchState,
   'desktop.desktopInfoSchema': desktop.desktopInfoSchema,
   'desktop.statusSchema': desktop.statusSchema,
-  'desktop-api.signInStarted': desktopApi.signInStarted,
-  'desktop-api.removeExaInput': desktopApi.removeExaInput,
-  'desktop-api.appUpdateInput': desktopApi.appUpdateInput,
-  'desktop-api.connectionRemoval': desktopApi.connectionRemoval,
-  'desktop-api.featureChoice': desktopApi.featureChoice,
-  'desktop-api.wowTransportInput': desktopApi.wowTransportInput,
+  'desktop-api.signInStarted': signInStarted,
+  'desktop-api.removeExaInput': removeExaInput,
+  'desktop-api.appUpdateInput': appUpdateInput,
+  'desktop-api.connectionRemoval': connectionRemoval,
+  'desktop-api.featureChoice': featureChoice,
+  'desktop-api.wowTransportInput': wowTransportInput,
 };
 
 it('every fixture names a schema', () => {

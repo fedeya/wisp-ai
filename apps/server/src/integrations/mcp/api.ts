@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
-import * as McpManager from '@wisp/agent/mcp-manager';
+import { Service as McpManager } from '@wisp/agent/mcp-manager';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
 import { CapabilitySettings } from '#/capabilities';
 import { refused } from '../../errors.ts';
@@ -9,11 +9,11 @@ import { SnapshotPublisher } from '../../game/snapshot-publisher.ts';
 import { McpCapabilities } from './mcp-capabilities.ts';
 
 /** The Desktop API's MCP servers: testing, saving and removing one. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const mcpHandlers = HttpApiBuilder.group(
   DesktopApi,
   'mcps',
   Effect.fnUntraced(function* (handlers) {
-    const mcpManager = yield* McpManager.Service;
+    const mcpManager = yield* McpManager;
     const mcpCapabilities = yield* McpCapabilities;
     const capabilitySettings = yield* CapabilitySettings;
     const snapshot = yield* SnapshotPublisher;

@@ -13,7 +13,7 @@ import {
   HttpServerResponse,
 } from 'effect/http';
 import { HttpApiBuilder, HttpApiError } from 'effect/http-api';
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
+import { layerHttpServices } from '@effect/platform-node/NodeHttpServer';
 import {
   DesktopApi,
   DesktopAuthorization,
@@ -22,9 +22,10 @@ import {
 } from '@wisp/protocol/desktop-api';
 import type { Status } from '@wisp/protocol/desktop';
 import { SessionState } from '#/session';
-import * as JsonFile from '#/platform/json-file';
+import { write as writeJson } from '#/platform/json-file';
 import { isWorking } from '../chat/chat-lifecycle.ts';
-import { refused, type HostOperationError } from '../errors.ts';
+import { refused } from '../errors.ts';
+import type { HostOperationError } from '../errors.ts';
 import { listener } from './loopback.ts';
 
 /** What the Desktop API serves that only the composition root has yet. */
@@ -44,7 +45,7 @@ export class DesktopToken extends Context.Service<DesktopToken, Redacted.Redacte
 ) {}
 
 /** A new random token: 32 bytes, as hex. */
-export const tokenLayer = Layer.effect(
+export const desktopTokenLayer = Layer.effect(
   DesktopToken,
   Effect.map(
     Effect.flatMap(SecureRandom.SecureRandom, (random) => random.randomBytes(32)),
@@ -53,7 +54,7 @@ export const tokenLayer = Layer.effect(
 );
 
 /** The largest body a request may send, in bytes. */
-const MAX_BODY_BYTES = 100000;
+const MAX_BODY_BYTES = 100_000;
 
 const forbidden = (body: string) =>
   HttpServerResponse.text(body, { status: 403, contentType: 'text/plain; charset=UTF-8' });
@@ -119,7 +120,7 @@ const requestRefused = Effect.fnUntraced(function* (error: HttpApiError.HttpApiS
 });
 
 /** The Desktop API's security and error middleware, on the session's token. */
-export const middlewareLayer = Layer.mergeAll(
+export const desktopMiddlewareLayer = Layer.mergeAll(
   Layer.effect(
     DesktopAuthorization,
     Effect.map(expectedHeader, (expected) =>
@@ -217,7 +218,7 @@ const identityLayer = (runtime: string) =>
       const path = yield* Path.Path;
       const { address } = yield* HttpServer.HttpServer;
       const token = yield* DesktopToken;
-      yield* JsonFile.write(path.join(runtime, 'desktop.json'), Identity, {
+      yield* writeJson(path.join(runtime, 'desktop.json'), Identity, {
         port: address._tag === 'UnixPathAddress' ? 0 : address.port,
         token: Redacted.value(token),
         pid: process.pid,
@@ -237,7 +238,7 @@ export interface DesktopServerOptions {
  * Each domain's handlers, the middleware and the token are provided by the
  * caller; closing the layer stops the server.
  */
-export const layer = (options: DesktopServerOptions) =>
+export const desktopServerLayer = (options: DesktopServerOptions) =>
   identityLayer(options.runtime).pipe(
     Layer.provide(
       HttpRouter.serve(
@@ -248,5 +249,5 @@ export const layer = (options: DesktopServerOptions) =>
         { disableLogger: true, disableListenLog: true },
       ),
     ),
-    Layer.provide([listener(options.port), NodeHttpServer.layerHttpServices]),
+    Layer.provide([listener(options.port), layerHttpServices]),
   );

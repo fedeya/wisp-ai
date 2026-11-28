@@ -2,32 +2,37 @@
 import { expect, layer } from '@effect/vitest';
 import { Context, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
-import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
-import * as NodeServices from '@effect/platform-node/NodeServices';
-import * as McpManager from '@wisp/agent/mcp-manager';
+import { layerSecureRandom } from '@effect/platform-node/NodeCrypto';
+import { layer as nodeServices } from '@effect/platform-node/NodeServices';
+import { Service as McpManager } from '@wisp/agent/mcp-manager';
 import type { Status } from '@wisp/protocol/desktop';
 import { AccountOperations } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { WebSearch } from '#/integrations/search';
 import { initialSession, layerFrom, SessionState } from '#/session';
-import * as AuthApi from '../../src/auth/api.ts';
+import { authHandlers } from '../../src/auth/api.ts';
 import { ChatGPTAuth } from '../../src/auth/chatgpt.ts';
-import * as CapabilitiesApi from '../../src/capabilities/api.ts';
+import { capabilityHandlers } from '../../src/capabilities/api.ts';
 import { HostOperationError } from '../../src/errors.ts';
-import * as FeaturesApi from '../../src/features/api.ts';
+import { featureHandlers } from '../../src/features/api.ts';
 import { Features } from '../../src/features/flags.ts';
-import * as GameApi from '../../src/game/api.ts';
+import { addonHandlers, appUpdateHandlers, GameControl } from '../../src/game/api.ts';
 import { SnapshotPublisher } from '../../src/game/snapshot-publisher.ts';
-import * as DesktopServer from '../../src/http/desktop.ts';
-import * as McpApi from '../../src/integrations/mcp/api.ts';
+import {
+  DesktopHost,
+  desktopMiddlewareLayer,
+  desktopServerLayer,
+  desktopTokenLayer,
+} from '../../src/http/desktop.ts';
+import { mcpHandlers } from '../../src/integrations/mcp/api.ts';
 import { McpCapabilities } from '../../src/integrations/mcp/mcp-capabilities.ts';
-import * as SearchApi from '../../src/integrations/search/api.ts';
-import * as SimulationApi from '../../src/integrations/simulation/api.ts';
-import * as ModelsApi from '../../src/models/api.ts';
+import { searchHandlers } from '../../src/integrations/search/api.ts';
+import { SimulationCharacter, simulatorHandlers } from '../../src/integrations/simulation/api.ts';
+import { connectionHandlers } from '../../src/models/api.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
-import * as PanelsApi from '../../src/panels/api.ts';
+import { panelHandlers } from '../../src/panels/api.ts';
 import { PanelRepository } from '../../src/panels/repo.ts';
-import * as RoutinesApi from '../../src/routines/api.ts';
+import { routineHandlers } from '../../src/routines/api.ts';
 import { RoutineRepository } from '../../src/routines/repo.ts';
 
 const authState = {
@@ -101,8 +106,8 @@ const doubles = Layer.unwrap(
         }),
       ),
       Layer.succeed(
-        GameApi.GameControl,
-        GameApi.GameControl.of({
+        GameControl,
+        GameControl.of({
           setAppUpdate: (version) => record('appUpdate ' + String(version)),
           setWowTransport: (input) =>
             input.action === 'resume' && input.wow === 'stopping'
@@ -111,8 +116,8 @@ const doubles = Layer.unwrap(
         }),
       ),
       Layer.succeed(
-        DesktopServer.DesktopHost,
-        DesktopServer.DesktopHost.of({
+        DesktopHost,
+        DesktopHost.of({
           status: Effect.succeed(status),
           requestStop: record('stop'),
         }),
@@ -131,8 +136,8 @@ const doubles = Layer.unwrap(
         }),
       ),
       Layer.succeed(
-        SimulationApi.SimulationCharacter,
-        SimulationApi.SimulationCharacter.of({
+        SimulationCharacter,
+        SimulationCharacter.of({
           read: Effect.fail(
             new HostOperationError({
               cause: Error('Connect WoW and enable Character readings first.'),
@@ -158,7 +163,7 @@ const doubles = Layer.unwrap(
         set: (id, enabled) => record(`feature ${id} ${String(enabled)}`),
       }),
       Layer.mock(WebSearch, {}),
-      Layer.mock(McpManager.Service, { bundled: [] }),
+      Layer.mock(McpManager, { bundled: [] }),
       Layer.mock(CapabilitySettings, { agentFile: '' }),
       Layer.mock(RoutineRepository, {}),
     );
@@ -180,22 +185,22 @@ const desktop = Layer.effect(
     const path = yield* Path.Path;
     const runtime = yield* fs.makeTempDirectoryScoped();
     yield* Layer.build(
-      DesktopServer.layer({ runtime, port: 0 }).pipe(
+      desktopServerLayer({ runtime, port: 0 }).pipe(
         Layer.provide([
-          AuthApi.desktopHandlers,
-          ModelsApi.desktopHandlers,
-          SearchApi.desktopHandlers,
-          CapabilitiesApi.desktopHandlers,
-          McpApi.desktopHandlers,
-          PanelsApi.desktopHandlers,
-          RoutinesApi.desktopHandlers,
-          SimulationApi.desktopHandlers,
-          GameApi.appUpdateHandlers,
-          GameApi.addonHandlers,
-          FeaturesApi.desktopHandlers,
+          authHandlers,
+          connectionHandlers,
+          searchHandlers,
+          capabilityHandlers,
+          mcpHandlers,
+          panelHandlers,
+          routineHandlers,
+          simulatorHandlers,
+          appUpdateHandlers,
+          addonHandlers,
+          featureHandlers,
         ]),
-        Layer.provide(DesktopServer.middlewareLayer),
-        Layer.provide(DesktopServer.tokenLayer),
+        Layer.provide(desktopMiddlewareLayer),
+        Layer.provide(desktopTokenLayer),
       ),
     );
     const identity = yield* Schema.decodeEffect(Schema.fromJsonString(Identity))(
@@ -225,13 +230,13 @@ const send = Effect.fnUntraced(function* (route: string, sent: Sent = {}) {
   const authorization = sent.authorization ?? 'Bearer ' + token;
   let request = HttpClientRequest.make(sent.method ?? (sent.body === undefined ? 'GET' : 'POST'))(
     url(route),
-    {
-      headers: {
-        ...(authorization === false ? {} : { authorization }),
-        ...(sent.origin === undefined ? {} : { origin: sent.origin }),
-      },
-    },
   );
+  if (authorization !== false) {
+    request = HttpClientRequest.setHeader(request, 'authorization', authorization);
+  }
+  if (sent.origin !== undefined) {
+    request = HttpClientRequest.setHeader(request, 'origin', sent.origin);
+  }
   if (sent.body !== undefined) {
     request = HttpClientRequest.bodyText(
       request,
@@ -255,6 +260,17 @@ const refusal = (status: number, error: string) => ({
   body: JSON.stringify({ error }),
 });
 
+const forbidden = (body: string) => ({
+  status: 403,
+  contentType: 'text/plain; charset=UTF-8',
+  cacheControl: undefined,
+  body,
+});
+
+const showPanel = (characterKey: string, id = 'materials') => ({
+  body: { characterKey, id, action: 'show' },
+});
+
 const ok = {
   status: 200,
   contentType: 'application/json',
@@ -268,7 +284,7 @@ layer(
     Layer.provideMerge(layerFrom({ ...initialSession(), currentCharacterKey: 'mage' })),
     Layer.provideMerge(calls),
     Layer.provideMerge(FetchHttpClient.layer),
-    Layer.provide([NodeServices.layer, NodeCrypto.layerSecureRandom]),
+    Layer.provide([nodeServices, layerSecureRandom]),
   ),
 )('desktop server', (it) => {
   it.effect('tells the Rust host its port, token and process in desktop.json', () =>
@@ -281,12 +297,6 @@ layer(
 
   it.effect('admits only the session token without a browser origin', () =>
     Effect.gen(function* () {
-      const forbidden = (body: string) => ({
-        status: 403,
-        contentType: 'text/plain; charset=UTF-8',
-        cacheControl: undefined,
-        body,
-      });
       const { token } = yield* Desktop;
       expect(yield* send('/status', { authorization: false })).toEqual(forbidden('Forbidden'));
       expect(yield* send('/status', { authorization: 'Bearer wrong' })).toEqual(
@@ -410,16 +420,13 @@ layer(
 
   it.effect('sends panel commands only for the logged-in character', () =>
     Effect.gen(function* () {
-      const panel = (characterKey: string, id = 'materials') => ({
-        body: { characterKey, id, action: 'show' },
-      });
-      expect(yield* send('/panels/action', panel('warrior'))).toEqual(
+      expect(yield* send('/panels/action', showPanel('warrior'))).toEqual(
         refusal(400, 'Log into this character first'),
       );
-      expect(yield* send('/panels/action', panel('mage', 'nope'))).toEqual(
+      expect(yield* send('/panels/action', showPanel('mage', 'nope'))).toEqual(
         refusal(400, 'Panel not found'),
       );
-      expect(yield* send('/panels/action', panel('mage'))).toEqual(ok);
+      expect(yield* send('/panels/action', showPanel('mage'))).toEqual(ok);
       expect((yield* (yield* SessionState).get).panelCommand).toEqual(
         expect.objectContaining({ id: 'materials', characterKey: 'mage', action: 'show' }),
       );

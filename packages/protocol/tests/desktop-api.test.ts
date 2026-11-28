@@ -76,9 +76,9 @@ describe('Desktop API', () => {
 
   it('guards every route and refuses with status 400', () => {
     for (const route of routes(DesktopApi)) {
-      expect(route.middleware.includes(DesktopAuthorization.key), route.route).toBe(true);
-      expect(route.middleware.includes(DesktopRequestErrors.key), route.route).toBe(true);
-      expect(route.errorStatuses, route.route).toEqual([400]);
+      expect(route.middleware.includes(DesktopAuthorization.key)).toBe(true);
+      expect(route.middleware.includes(DesktopRequestErrors.key)).toBe(true);
+      expect(route.errorStatuses).toEqual([400]);
     }
   });
 

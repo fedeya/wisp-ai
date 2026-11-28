@@ -7,7 +7,7 @@ import { refused } from '../../errors.ts';
 import { WebSearch } from './index.ts';
 
 /** The Desktop API's web search settings; each runs as an account change. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const searchHandlers = HttpApiBuilder.group(
   DesktopApi,
   'search',
   Effect.fnUntraced(function* (handlers) {

@@ -8,7 +8,7 @@ import { AccountOperations } from './accounts.ts';
 import { ChatGPTAuth } from './chatgpt.ts';
 
 /** The Desktop API's account routes: the ChatGPT sign-in and the default model. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const authHandlers = HttpApiBuilder.group(
   DesktopApi,
   'auth',
   Effect.fnUntraced(function* (handlers) {

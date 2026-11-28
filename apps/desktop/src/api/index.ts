@@ -1,7 +1,9 @@
 // @effect-migrated allow=effectRuns: the components' bridge calls are Promises their event handlers await
 import { Effect } from 'effect';
-import * as Bridge from './bridge';
-import { bridgeCall, type BridgeFailure } from './calls';
+import { layer as bridgeLayer } from './bridge';
+import type { BridgeClient } from './bridge';
+import { bridgeCall } from './calls';
+import type { BridgeFailure } from './calls';
 export { native, desktop } from './desktop';
 
 /**
@@ -11,12 +13,12 @@ export { native, desktop } from './desktop';
  * or reply that did not fit.
  */
 export const bridge = <A, E extends BridgeFailure>(
-  request: (client: Bridge.BridgeClient) => Effect.Effect<A, E>,
+  request: (client: BridgeClient) => Effect.Effect<A, E>,
 ): Promise<A> =>
   Effect.runPromise(
     bridgeCall(request).pipe(
       Effect.mapError((error) => error.cause),
-      Effect.provide(Bridge.layer),
+      Effect.provide(bridgeLayer),
     ),
   );
 

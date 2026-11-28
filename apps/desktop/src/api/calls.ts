@@ -4,7 +4,8 @@ import type { NativeCommand } from '@wisp/protocol/native-commands';
 import type { DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { Effect, Option, Queue, Schema, Stream } from 'effect';
 import { HttpClientError } from 'effect/http';
-import { Bridge, type BridgeClient } from './bridge';
+import { Bridge } from './bridge';
+import type { BridgeClient } from './bridge';
 import { desktop } from './desktop';
 
 /**
@@ -33,21 +34,22 @@ export type BridgeFailure =
   | DesktopRequestError;
 
 /**
- * What a bridge request rejected with as the UI always saw it: the Rust
- * host's message when it refused the call, else the error itself.
+ * A failed bridge request with what it rejected with as the UI always saw
+ * it: the Rust host's message when it refused the call, else the error itself.
  */
-const rejection = (failure: BridgeFailure): unknown =>
-  HttpClientError.isHttpClientError(failure) && failure.reason._tag === 'TransportError'
-    ? failure.reason.cause
-    : failure;
+const callError = (failure: BridgeFailure) =>
+  new DesktopCallError({
+    cause:
+      HttpClientError.isHttpClientError(failure) && failure.reason._tag === 'TransportError'
+        ? failure.reason.cause
+        : failure,
+  });
 
 /** Typed bridge requests on `client`, such as `call((client) => client.status.read())`. */
 export const bridgeCallWith =
   (client: BridgeClient) =>
   <A, E extends BridgeFailure>(request: (client: BridgeClient) => Effect.Effect<A, E>) =>
-    request(client).pipe(
-      Effect.mapError((failure) => new DesktopCallError({ cause: rejection(failure) })),
-    );
+    request(client).pipe(Effect.mapError(callError));
 
 /** A typed bridge request, such as `bridgeCall((client) => client.status.read())`. */
 export const bridgeCall = Effect.fnUntraced(function* <A, E extends BridgeFailure>(

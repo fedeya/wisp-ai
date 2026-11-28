@@ -6,7 +6,7 @@ import { refused } from '../errors.ts';
 import { Features } from './flags.ts';
 
 /** The Desktop API's feature flag overrides. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const featureHandlers = HttpApiBuilder.group(
   DesktopApi,
   'features',
   Effect.fnUntraced(function* (handlers) {

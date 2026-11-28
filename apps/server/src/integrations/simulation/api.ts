@@ -2,7 +2,8 @@
 import { Context, Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
-import { refused, type HostOperationError } from '../../errors.ts';
+import { refused } from '../../errors.ts';
+import type { HostOperationError } from '../../errors.ts';
 
 /**
  * Reads the logged-in character for the simulator, as the composition root
@@ -17,7 +18,7 @@ export class SimulationCharacter extends Context.Service<
 >()('@wisp/server/integrations/simulation/SimulationCharacter') {}
 
 /** The Desktop API's simulator input: the character the game reports. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const simulatorHandlers = HttpApiBuilder.group(
   DesktopApi,
   'simulator',
   Effect.fnUntraced(function* (handlers) {

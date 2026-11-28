@@ -1,8 +1,10 @@
 // @effect-migrated
 import { Context, Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
-import { DesktopApi, type WowTransportInput } from '@wisp/protocol/desktop-api';
-import { refused, type HostOperationError } from '../errors.ts';
+import { DesktopApi } from '@wisp/protocol/desktop-api';
+import type { WowTransportInput } from '@wisp/protocol/desktop-api';
+import { refused } from '../errors.ts';
+import type { HostOperationError } from '../errors.ts';
 import { SnapshotPublisher } from './snapshot-publisher.ts';
 
 /** The game connection's state the composition root still keeps. */

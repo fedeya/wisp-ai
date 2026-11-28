@@ -9,7 +9,7 @@ import { ModelConnections } from './connections.ts';
 const ok = { ok: true } as const;
 
 /** The Desktop API's model connection routes; each runs as an account change. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const connectionHandlers = HttpApiBuilder.group(
   DesktopApi,
   'connections',
   Effect.fnUntraced(function* (handlers) {

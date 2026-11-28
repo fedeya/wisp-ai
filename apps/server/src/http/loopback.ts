@@ -2,11 +2,11 @@
 import { createServer } from 'node:http';
 import { Effect, Layer, Predicate } from 'effect';
 import { HttpServer } from 'effect/http';
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
+import { make as makeNodeHttpServer } from '@effect/platform-node/NodeHttpServer';
 import type { ServeError } from 'effect/http/HttpServerError';
 
 const listen = (port: number) =>
-  NodeHttpServer.make(() => createServer(), {
+  makeNodeHttpServer(() => createServer(), {
     port,
     host: '127.0.0.1',
     // Closing ends the requests still open at once, as the listener did before.

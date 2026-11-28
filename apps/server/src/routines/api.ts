@@ -9,7 +9,7 @@ import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { RoutineRepository } from './repo.ts';
 
 /** The Desktop API's routines: pause, resume or remove one, and open a run's conversation. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const routineHandlers = HttpApiBuilder.group(
   DesktopApi,
   'routines',
   Effect.fnUntraced(function* (handlers) {

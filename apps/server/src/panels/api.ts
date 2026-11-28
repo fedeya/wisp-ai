@@ -8,7 +8,7 @@ import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { PanelRepository } from './repo.ts';
 
 /** The Desktop API's panel actions: remove a saved panel, or show or hide it in game. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const panelHandlers = HttpApiBuilder.group(
   DesktopApi,
   'panels',
   Effect.fnUntraced(function* (handlers) {

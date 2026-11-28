@@ -20,7 +20,7 @@ import { constVoid } from 'effect/Function';
 import { createStore } from 'zustand/vanilla';
 import { native, type DesktopInfo, type Mcp, type Model, type Panel, type Status } from './api';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
-import * as Bridge from './api/bridge';
+import { layer as bridgeLayer, Bridge } from './api/bridge';
 import {
   bridgeCallWith,
   entered,
@@ -133,7 +133,7 @@ const startupGraceMillis = 15_000;
 const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
   const set = (patch: Partial<DesktopState>) => Effect.sync(() => update(patch));
   return Effect.gen(function* () {
-    const bridgeCall = bridgeCallWith(yield* Bridge.Bridge);
+    const bridgeCall = bridgeCallWith(yield* Bridge);
     const loadedAccount = yield* Ref.make('');
     const startupDeadline = yield* Ref.make(0);
     const appUpdate = yield* Ref.make<string | null>(null);
@@ -451,7 +451,7 @@ function createDesktopSession() {
   // disposing it interrupts them, which stops the status poll and removes the
   // host listeners.
   const runtime = ManagedRuntime.make(
-    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(Bridge.layer)),
+    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(bridgeLayer)),
   );
   const operations = runtime.runSync(Effect.service(Session));
 

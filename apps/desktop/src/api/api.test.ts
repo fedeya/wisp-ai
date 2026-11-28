@@ -1,6 +1,6 @@
 import { test, expect, vi, beforeEach } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { connectionSetup } from '@wisp/protocol/providers';
 import { bridge, desktop } from './index';
 import { bridgeRequest } from './bridge-request';
@@ -11,7 +11,7 @@ beforeEach(() => vi.clearAllMocks());
 test('invalid desktop commands are rejected before crossing IPC', async () => {
   await expect(
     bridge((client) => client.integrations.set({ payload: { id: '', enabled: true } })),
-  ).rejects.toThrow();
+  ).rejects.toBeInstanceOf(Schema.SchemaError);
   await expect(
     bridge((client) =>
       Effect.flatMap(
@@ -19,7 +19,7 @@ test('invalid desktop commands are rejected before crossing IPC', async () => {
         (payload) => client.connections.save({ payload }),
       ),
     ),
-  ).rejects.toThrow();
+  ).rejects.toBeInstanceOf(Schema.SchemaError);
   // The Rust host's own routes are not the webview's to call.
   await expect(bridgeRequest('/addon/transport', { action: 'pause' })).rejects.toThrow(
     'Unsupported desktop operation.',
@@ -28,11 +28,11 @@ test('invalid desktop commands are rejected before crossing IPC', async () => {
 });
 test('malformed replies and native info do not become trusted UI state', async () => {
   vi.mocked(invoke).mockResolvedValue({ ready: true });
-  await expect(bridge((client) => client.status.read())).rejects.toThrow();
+  await expect(bridge((client) => client.status.read())).rejects.toBeInstanceOf(Schema.SchemaError);
   vi.mocked(invoke).mockResolvedValue({ ok: 'yes' });
   await expect(
     bridge((client) => client.routines.open({ payload: { id: 'run-one' } })),
-  ).rejects.toThrow();
+  ).rejects.toBeInstanceOf(Schema.SchemaError);
   await expect(desktop('desktop_info')).rejects.toThrow();
 });
 test('the typed client forwards through the Rust bridge command', async () => {

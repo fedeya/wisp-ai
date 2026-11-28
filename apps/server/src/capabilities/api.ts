@@ -7,7 +7,7 @@ import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { McpCapabilities } from '../integrations/mcp/mcp-capabilities.ts';
 
 /** The Desktop API's capability switches; the addon shows them on its next snapshot. */
-export const desktopHandlers = HttpApiBuilder.group(
+export const capabilityHandlers = HttpApiBuilder.group(
   DesktopApi,
   'integrations',
   Effect.fnUntraced(function* (handlers) {

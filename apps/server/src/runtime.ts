@@ -28,18 +28,23 @@ import { createCharacterAdoption } from './chat/character-adoption.ts';
 import * as CharacterKeys from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
 import type { Status } from '@wisp/protocol/desktop';
-import * as DesktopServer from './http/desktop.ts';
-import * as AuthApi from './auth/api.ts';
+import {
+  DesktopHost,
+  desktopMiddlewareLayer,
+  desktopServerLayer,
+  desktopTokenLayer,
+} from './http/desktop.ts';
+import { authHandlers } from './auth/api.ts';
 import { AccountOperations } from './auth/accounts.ts';
-import * as ModelsApi from './models/api.ts';
-import * as SearchApi from './integrations/search/api.ts';
-import * as CapabilitiesApi from './capabilities/api.ts';
-import * as McpApi from './integrations/mcp/api.ts';
-import * as PanelsApi from './panels/api.ts';
-import * as RoutinesApi from './routines/api.ts';
-import * as SimulationApi from './integrations/simulation/api.ts';
-import * as GameApi from './game/api.ts';
-import * as FeaturesApi from './features/api.ts';
+import { connectionHandlers } from './models/api.ts';
+import { searchHandlers } from './integrations/search/api.ts';
+import { capabilityHandlers } from './capabilities/api.ts';
+import { mcpHandlers } from './integrations/mcp/api.ts';
+import { panelHandlers } from './panels/api.ts';
+import { routineHandlers } from './routines/api.ts';
+import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
+import { addonHandlers, appUpdateHandlers, GameControl } from './game/api.ts';
+import { featureHandlers } from './features/api.ts';
 import { createAgentHandler } from './agent/agent-server.ts';
 import * as WowBridge from '@wisp/wow-bridge';
 import { createServer } from 'node:http';
@@ -465,19 +470,22 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
     );
     const engine = Agent.make(agentLayer);
-    async function readSimulationCharacter(chat = 'desktop-simulation'): Promise<unknown> {
+    const readCharacter = Effect.fn('Server.readSimulationCharacter')(function* (chat: string) {
       const { activeTransport } = session();
       if (!activeTransport || !capabilityReads.enabled('tool:query_character')) {
-        throw Error('Connect WoW and enable Character readings first.');
+        return yield* hostFailure(Error('Connect WoW and enable Character readings first.'));
       }
-      return runPromise(
-        transport.request({
+      return yield* transport
+        .request({
           chat,
           session: activeTransport,
           operation: { kind: 'read', sections: ['character', 'talents', 'spells', 'gear'] },
-        }),
-      );
-    }
+        })
+        .pipe(Effect.mapError(hostFailure));
+    });
+    // For the agent server: rejects with what the read failed with, as before.
+    const readSimulationCharacter = (chat = 'desktop-simulation'): Promise<unknown> =>
+      runPromise(readCharacter(chat).pipe(Effect.mapError((error) => error.cause)));
     // A saved override changed a flag: the agent reads it on its next turn, the
     // addon on its next snapshot and the desktop on its next status poll. The
     // capabilities read the flags from `Features`, so they only need publishing.
@@ -655,7 +663,6 @@ export const makeServer = Effect.fn('Server.make')(
     const stopRequest = yield* FiberHandle.make();
     // Adapters for the Desktop API's ports, built here from what is not a
     // service yet. Remove each one when what it adapts migrates.
-    const hostFailure = (cause: unknown) => new HostOperationError({ cause });
     const desktopPorts = Layer.mergeAll(
       Layer.succeed(
         AccountOperations,
@@ -679,8 +686,8 @@ export const makeServer = Effect.fn('Server.make')(
         }),
       ),
       Layer.succeed(
-        GameApi.GameControl,
-        GameApi.GameControl.of({
+        GameControl,
+        GameControl.of({
           setAppUpdate: (version) =>
             Effect.sync(() => {
               appUpdateVersion = version;
@@ -709,14 +716,14 @@ export const makeServer = Effect.fn('Server.make')(
         }),
       ),
       Layer.succeed(
-        SimulationApi.SimulationCharacter,
-        SimulationApi.SimulationCharacter.of({
-          read: Effect.tryPromise({ try: () => readSimulationCharacter(), catch: hostFailure }),
+        SimulationCharacter,
+        SimulationCharacter.of({
+          read: readCharacter('desktop-simulation'),
         }),
       ),
       Layer.succeed(
-        DesktopServer.DesktopHost,
-        DesktopServer.DesktopHost.of({
+        DesktopHost,
+        DesktopHost.of({
           status: desktopStatus.pipe(Effect.mapError(hostFailure)),
           requestStop: stopping.open.pipe(
             // Let the desktop response reach the caller before we close its listener.
@@ -737,22 +744,22 @@ export const makeServer = Effect.fn('Server.make')(
     // End of adapters.
     // Stops with the scope, before the work it serves.
     yield* Layer.build(
-      DesktopServer.layer({ runtime, port: options.desktopPort ?? 43190 }).pipe(
+      desktopServerLayer({ runtime, port: options.desktopPort ?? 43190 }).pipe(
         Layer.provide([
-          AuthApi.desktopHandlers,
-          ModelsApi.desktopHandlers,
-          SearchApi.desktopHandlers,
-          CapabilitiesApi.desktopHandlers,
-          McpApi.desktopHandlers,
-          PanelsApi.desktopHandlers,
-          RoutinesApi.desktopHandlers,
-          SimulationApi.desktopHandlers,
-          GameApi.appUpdateHandlers,
-          GameApi.addonHandlers,
-          FeaturesApi.desktopHandlers,
+          authHandlers,
+          connectionHandlers,
+          searchHandlers,
+          capabilityHandlers,
+          mcpHandlers,
+          panelHandlers,
+          routineHandlers,
+          simulatorHandlers,
+          appUpdateHandlers,
+          addonHandlers,
+          featureHandlers,
         ]),
-        Layer.provide(DesktopServer.middlewareLayer),
-        Layer.provide(DesktopServer.tokenLayer),
+        Layer.provide(desktopMiddlewareLayer),
+        Layer.provide(desktopTokenLayer),
         Layer.provide([desktopPorts, NodeCrypto.layerSecureRandom]),
       ),
     );
@@ -803,6 +810,9 @@ export const makeServer = Effect.fn('Server.make')(
   Effect.uninterruptible,
   Effect.catchDefect((error) => Effect.fail(error)),
 );
+
+/** For the Desktop API's ports: work that failed outside Effect, as it failed. */
+const hostFailure = (cause: unknown) => new HostOperationError({ cause });
 
 function startup<A>(operation: () => Promise<A>) {
   return Effect.tryPromise({ try: operation, catch: (error) => error });
