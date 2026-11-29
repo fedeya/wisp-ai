@@ -124,7 +124,7 @@ const turnQuests = new WeakMap<
   }
 >();
 
-// Readings stay in bridge memory, separate from prompts and persisted chats.
+// Readings stay in server memory, separate from prompts and persisted chats.
 // A new turn always replaces its reading, even when the snapshot is missing.
 export function rememberTurnQuests(chat: QuestOwner, context: unknown) {
   turnQuests.delete(chat);

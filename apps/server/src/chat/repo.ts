@@ -93,7 +93,7 @@ export class ChatRepository extends Context.Service<
     readonly instanceId: string;
     /**
      * Reads the conversations once, after importing `chats.json` if the
-     * database has none yet, as a bridge restores them: a turn that was
+     * database has none yet, as a server restores them: a turn that was
      * running is interrupted. Saving needs it to have succeeded.
      */
     readonly load: Effect.Effect<Chat[], ChatLoadFailed | ChatStoreMisuse>;
@@ -526,7 +526,7 @@ const make = Effect.fnUntraced(function* (options: ChatRepositoryOptions) {
             chat.status === 'working' && records.get(chat.id)?.state ? 'interrupted' : chat.status,
           usage: chat.usage ? { ...chat.usage, compacting: false } : undefined,
         };
-        // The turn died with the previous bridge, and so did its calls.
+        // The turn died with the previous server, and so did its calls.
         if (restored.status === 'interrupted') {
           cancelRunningCalls(restored);
         }

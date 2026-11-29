@@ -8,7 +8,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { Cause, Console, Effect, Exit, Option } from 'effect';
 import { Argument, Command } from 'effect/cli';
-import { bridgeLogging } from '../logger.ts';
+import { serverLogging } from '../logger.ts';
 import { authLayer, EvalBridgeError, failureMessage, options, serve, signIn } from './bridge.ts';
 
 const evalBridge = Command.make(
@@ -39,7 +39,7 @@ evalBridge.pipe(
       ? Effect.void
       : Console.error(failureMessage(Cause.squash(cause))),
   ),
-  Effect.provide([NodeServices.layer, NodeCrypto.layerSecureRandom, bridgeLogging]),
+  Effect.provide([NodeServices.layer, NodeCrypto.layerSecureRandom, serverLogging]),
   NodeRuntime.runMain({
     disableErrorReporting: true,
     // A failure exits with 1; stopping it, as the evals do once they finish, exits with 0.

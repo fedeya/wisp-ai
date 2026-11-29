@@ -248,7 +248,7 @@ test(
             }),
           ),
         ),
-        // Presentations reach the reply of the running turn, as the bridge's do.
+        // Presentations reach the reply of the running turn, as the server's do.
         Layer.provide(
           Layer.succeed(
             ReplyPresentation.Service,

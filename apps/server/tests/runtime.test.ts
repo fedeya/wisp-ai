@@ -9,7 +9,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { ServerServices, startServerEffect, type ServerOptions } from '../src/runtime.ts';
 import { withChats } from './storage-fixture.ts';
 import { SecretVault } from '../src/platform/secret-vault.ts';
-import { bridgeLogging } from '../src/logger.ts';
+import { serverLogging } from '../src/logger.ts';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';
@@ -52,7 +52,7 @@ function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = 
   return Effect.runPromise(
     // The migrated services, ChatGPTAuth among them, use the fake vault.
     startServerEffect(
-      Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), bridgeLogging),
+      Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), serverLogging),
       options,
     ).pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, f.config),
@@ -64,7 +64,7 @@ function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = 
 
 test('addon maintenance switches WoW folders without stopping the agent or the desktop API', async () => {
   const f = await fixture(false, { WISP_DEFER_WOW_TRANSPORT: '1' });
-  let bridge: Awaited<ReturnType<typeof start>> | undefined;
+  let server: Awaited<ReturnType<typeof start>> | undefined;
   async function game(name: string) {
     const folder = path.join(f.dataDirectory, name);
     const addon = path.join(folder, 'Interface/AddOns/WispAI');
@@ -93,7 +93,7 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
     const config = path.join(f.dataDirectory, 'config.local.json');
     await writeFile(config, JSON.stringify({ wow: first.folder }));
     const started = await start(f);
-    bridge = started;
+    server = started;
     const state = () => Effect.runSync(started.session.get);
     const { port, token } = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
@@ -141,7 +141,7 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
     expect((await request('/status')).status).toBe(200);
     expect((await request('/status')).data.ready).toBe(true);
   } finally {
-    await bridge?.stop();
+    await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
   }
 });
@@ -150,9 +150,9 @@ test('a fresh addon installation starts before a default model is selected', asy
   const f = await fixture();
   const config = { wow: path.join(f.dataDirectory, 'wow'), model: '' };
   await writeFile(path.join(f.dataDirectory, 'config.local.json'), JSON.stringify(config));
-  let bridge: Awaited<ReturnType<typeof start>> | undefined;
+  let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    bridge = await start(f);
+    server = await start(f);
     const identity = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
@@ -166,7 +166,7 @@ test('a fresh addon installation starts before a default model is selected', asy
       modelConnected: false,
     });
   } finally {
-    await bridge?.stop();
+    await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
   }
 });
@@ -200,9 +200,9 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     }
     return actualFetch(input, init);
   });
-  let bridge: Awaited<ReturnType<typeof start>> | undefined;
+  let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    bridge = await start(f);
+    server = await start(f);
     const identity = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
@@ -221,14 +221,14 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
       baseURL: 'http://localhost:1234/v1',
       models: [{ id: 'local', contextWindow: 64000 }],
     });
-    bridge.receive(gameEvent({ type: 'hello', session: 'live', seq: 1, at: 1 }));
+    server.receive(gameEvent({ type: 'hello', session: 'live', seq: 1, at: 1 }));
     const chat = newChat('search-chat', 'live');
     chat.agentSession = 'eve-search';
     chat.status = 'working';
     chat.modelSettings = { model: `connection:${id}:local`, effort: 'provider-default' };
-    Effect.runSync(bridge.session.update((state) => ({ ...state, chats: [...state.chats, chat] })));
+    Effect.runSync(server.session.update((state) => ({ ...state, chats: [...state.chats, chat] })));
     // The agent's web search tool, as the in-process agent calls it.
-    const { agentPorts } = bridge;
+    const { agentPorts } = server;
     // The model the in-process agent reads for the chat's session.
     const selected = () =>
       Effect.runPromise(
@@ -288,7 +288,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     chat.status = 'working';
     expect((await selected()).webSearchAvailable).toBe(true);
   } finally {
-    await bridge?.stop();
+    await server?.stop();
     vi.unstubAllGlobals();
     await rm(f.dataDirectory, { recursive: true, force: true });
   }
@@ -296,9 +296,9 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
 
 test('the assembled runtime serves validated status, receives packets, persists and stops its process', async () => {
   const f = await fixture();
-  let bridge: Awaited<ReturnType<typeof start>> | undefined;
+  let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    bridge = await start(f);
+    server = await start(f);
     const identity = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
@@ -306,16 +306,16 @@ test('the assembled runtime serves validated status, receives packets, persists 
       headers: { authorization: 'Bearer ' + identity.token },
     });
     expect(decodeStatus(await response.json()).auth.status).toBe('signed_out');
-    bridge.receive(gameEvent({ type: 'hello', session: 'test', seq: 1, at: 1 }));
-    bridge.receive(gameEvent({ type: 'new', session: 'test', chat: 'chat', seq: 2, at: 2 }));
-    Effect.runSync(bridge.session.get)
+    server.receive(gameEvent({ type: 'hello', session: 'test', seq: 1, at: 1 }));
+    server.receive(gameEvent({ type: 'new', session: 'test', chat: 'chat', seq: 2, at: 2 }));
+    Effect.runSync(server.session.get)
       .chats.find((chat) => chat.id === 'chat')!
       .messages.push({
         role: 'user',
         text: 'Hello',
       });
-    bridge.receive(gameEvent({ type: 'new', session: 'test', chat: 'draft', seq: 3, at: 3 }));
-    await bridge.stop();
+    server.receive(gameEvent({ type: 'new', session: 'test', chat: 'draft', seq: 3, at: 3 }));
+    await server.stop();
     const saved = await Effect.runPromise(
       withChats(path.join(f.dataDirectory, 'runtime/wisp.sqlite'), (store) => store.load).pipe(
         Effect.provide(NodeServices.layer),
@@ -326,9 +326,9 @@ test('the assembled runtime serves validated status, receives packets, persists 
       { role: 'user', text: 'Hello' },
     ]);
     expect(saved.map((chat: { id: string }) => chat.id)).not.toContain('draft');
-    await bridge.stop();
+    await server.stop();
   } finally {
-    await bridge?.stop();
+    await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
   }
 });
@@ -338,16 +338,16 @@ test('an occupied desktop port falls back to a free one the desktop can reach', 
   const occupied = createServer();
   await new Promise<void>((resolve) => occupied.listen(0, '127.0.0.1', resolve));
   const port = (occupied.address() as { port: number }).port;
-  let bridge: Awaited<ReturnType<typeof start>> | undefined;
+  let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    bridge = await start(f, { ...f.options, desktopPort: port });
+    server = await start(f, { ...f.options, desktopPort: port });
     const desktop = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
     expect(desktop.port).not.toBe(port);
     const missing = await Effect.runPromise(
       Effect.flip(Effect.flatMap(ModelHost, (host) => host.selected('missing'))).pipe(
-        Effect.provideContext(bridge.agentPorts),
+        Effect.provideContext(server.agentPorts),
       ),
     );
     expect(missing.cause).toEqual(Error('No model selected for this turn.'));
@@ -360,7 +360,7 @@ test('an occupied desktop port falls back to a free one the desktop can reach', 
       Exit.isSuccess(Schema.decodeUnknownExit(statusSchema)(await desktopResponse.json())),
     ).toBe(true);
   } finally {
-    await bridge?.stop();
+    await server?.stop();
     await new Promise<void>((resolve) => occupied.close(() => resolve()));
     await rm(f.dataDirectory, { recursive: true, force: true });
   }
@@ -379,9 +379,9 @@ test('a late startup failure closes the agent and already-started runtime resour
 
 test('desktop API saves a provider and model without WoW', async () => {
   const f = await fixture(false);
-  let bridge: Awaited<ReturnType<typeof start>> | undefined;
+  let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    bridge = await start(f);
+    server = await start(f);
     const identity = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
@@ -430,7 +430,7 @@ test('desktop API saves a provider and model without WoW', async () => {
     await request('/connections/remove', { id });
     expect((await request('/status')).modelConnected).toBe(false);
   } finally {
-    await bridge?.stop();
+    await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
   }
 });

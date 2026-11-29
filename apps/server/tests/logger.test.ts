@@ -1,12 +1,12 @@
 import { Effect, Fiber } from 'effect';
 import { expect, test } from 'vitest';
-import { bridgeLogging } from '../src/logger.ts';
+import { serverLogging } from '../src/logger.ts';
 import { captureLogs } from './capture-logs.ts';
 
-test('bridge callbacks write JSON with structured fields and no credentials', async () => {
+test('server callbacks write JSON with structured fields and no credentials', async () => {
   const logs = captureLogs();
   const runFork = Effect.runSync(
-    Effect.context<never>().pipe(Effect.map(Effect.runForkWith), Effect.provide(bridgeLogging)),
+    Effect.context<never>().pipe(Effect.map(Effect.runForkWith), Effect.provide(serverLogging)),
   );
   const logged = runFork(
     Effect.logWarning('Test warning').pipe(
@@ -41,7 +41,7 @@ test('native Effect logs use the same format and preserve their severity', () =>
       yield* Effect.logError('Agent error').pipe(
         Effect.annotateLogs({ event: 'agent.test', token: 'secret' }),
       );
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
   expect(logs()).toEqual([
     {

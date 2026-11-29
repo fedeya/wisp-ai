@@ -13,12 +13,12 @@ import { effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 
-/** The player's choices as the bridge saves them. */
+/** The player's choices as the server saves them. */
 const SavedSwitches = Schema.fromJsonString(
   Schema.Struct({ enabled: Schema.Record(Schema.String, Schema.Boolean) }),
 );
 
-/** Saves `switches` as the player's choices before the bridge reads them. */
+/** Saves `switches` as the player's choices before the server reads them. */
 const saveSwitches = (file: string, switches: Record<string, boolean>) =>
   FileSystem.FileSystem.use((fs) =>
     fs.writeFileString(file, JSON.stringify({ enabled: switches })),

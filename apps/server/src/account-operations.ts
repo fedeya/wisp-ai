@@ -2,7 +2,7 @@ export interface AccountOperationsOptions {
   isStopping: () => boolean;
   /** Whether a chat turn is running; account changes wait for it. */
   hasActiveTurn: () => boolean;
-  /** Runs after each operation unless the bridge is stopping. */
+  /** Runs after each operation unless the server is stopping. */
   afterOperation: () => void;
 }
 

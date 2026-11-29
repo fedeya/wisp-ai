@@ -932,7 +932,7 @@ layer(testLayer)('ModelConnections', (it) => {
   );
 
   it.effect.each(providerDefinitions)(
-    '$name native adapter reaches its permitted route with bridge-owned credentials',
+    '$name native adapter reaches its permitted route with server-owned credentials',
     (definition) => {
       let upstream: { url: string; headers: Headers; body: Record<string, unknown> } | undefined;
       return Effect.gen(function* () {

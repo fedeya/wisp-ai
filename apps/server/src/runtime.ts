@@ -57,7 +57,7 @@ import * as Chats from '#/chat';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import * as Turns from './turns/index.ts';
 import { errorMessage, HostOperationError } from './errors.ts';
-import { bridgeLogging } from './logger.ts';
+import { serverLogging } from './logger.ts';
 import * as MemoryRepository from './memory/repo.ts';
 import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
@@ -408,7 +408,7 @@ export const makeServer = Effect.fn('Server.make')(
       Effect.forkScoped({ startImmediately: true }),
     );
     if (yield* modelConnections.hasProvider) refreshModelCatalog();
-    const bridge = Context.get(
+    const wowBridge = Context.get(
       yield* Layer.build(WowBridge.layer.pipe(Layer.provide(wowPlatform))),
       WowBridge.WowBridge,
     );
@@ -476,7 +476,7 @@ export const makeServer = Effect.fn('Server.make')(
       Layer.provide(Layer.succeed(Game.Service, gameAccess)),
       Layer.provide(Layer.succeed(Memory.Service, memoryAccess)),
       Layer.provide(Layer.succeedContext(agentPorts)),
-      Layer.provideMerge(bridgeLogging),
+      Layer.provideMerge(serverLogging),
       // Turns run in the engine's own runtime: give it the server's configuration so
       // its environment reads match what the MCP manager saw when it was tested.
       Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
@@ -568,7 +568,7 @@ export const makeServer = Effect.fn('Server.make')(
       }
     });
     const transport: TransportConnection = yield* createTransportConnection({
-      bridge,
+      wowBridge,
       integrationState,
       capabilitySettings,
       receive,
@@ -811,7 +811,7 @@ function startup<A>(operation: () => Promise<A>) {
 }
 
 export function startServer(options: ServerOptions = {}) {
-  const server = startServerEffect(Layer.merge(ServerLayer, bridgeLogging), options);
+  const server = startServerEffect(Layer.merge(ServerLayer, serverLogging), options);
   return Effect.runPromise(
     options.configProvider
       ? server.pipe(Effect.provideService(ConfigProvider.ConfigProvider, options.configProvider))
@@ -834,7 +834,7 @@ export const startServerEffect = Effect.fnUntraced(function* <ROut, E>(
     makeServer(options, () => {
       void stop().catch((error: unknown) =>
         runFork(
-          Effect.logError('Bridge shutdown failed').pipe(
+          Effect.logError('Server shutdown failed').pipe(
             Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
           ),
         ),
@@ -847,7 +847,7 @@ export const startServerEffect = Effect.fnUntraced(function* <ROut, E>(
       Exit.isFailure(exit)
         ? startup(() => resources.close(exit)).pipe(
             Effect.catch((error) =>
-              Effect.logError('Bridge cleanup failed').pipe(
+              Effect.logError('Server cleanup failed').pipe(
                 Effect.annotateLogs({ event: 'bridge.cleanup_failed', error: errorMessage(error) }),
               ),
             ),

@@ -108,7 +108,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (!establishesSession && packet.session !== before.activeTransport) {
       return;
     }
-    // The bridge has already selected the window that owns the connection.
+    // The server has already selected the window that owns the connection.
     const beforeIntegrations = JSON.stringify(yield* capabilitySettings.snapshot);
     const newTransport = establishesSession && before.activeTransport !== packet.session;
     if (newTransport) {

@@ -292,7 +292,7 @@ end
 for _=1,100 do step() end
 -- The host answers. Every game save writes its stale in-memory downlink bits,
 -- so the host rewrites its control after each finished uplink packet (it holds
--- off while a packet's last frame is still pending, as the bridge does).
+-- off while a packet's last frame is still pending, as the server does).
 publishRevision(1)
 local published={}
 for name,value in pairs(disk)do published[name]=value end

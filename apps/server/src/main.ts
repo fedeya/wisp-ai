@@ -3,9 +3,9 @@ import { Cause, Deferred, Effect, Exit, Layer, Runtime, Scope } from 'effect';
 import { makeServer, ServerLayer } from './runtime.ts';
 import { closeRuntimeScope } from './runtime-resources.ts';
 import { errorMessage } from './errors.ts';
-import { bridgeLogging } from './logger.ts';
+import { serverLogging } from './logger.ts';
 
-/** How long a crashing bridge may spend releasing SQLite and the agent before it exits. */
+/** How long a crashing server may spend releasing SQLite and the agent before it exits. */
 const CRASH_SHUTDOWN_MS = 5000;
 let crashing = false;
 
@@ -79,9 +79,9 @@ const program = Effect.gen(function* () {
       // Startup can also fail while the services load, before `makeServer`
       // runs (an unreadable config.local.json): log that the same way.
       ServerLayer.pipe(
-        Layer.tapError((error) => startupFailed(error).pipe(Effect.provide(bridgeLogging))),
+        Layer.tapError((error) => startupFailed(error).pipe(Effect.provide(serverLogging))),
       ),
-      bridgeLogging,
+      serverLogging,
     ),
   ),
 );

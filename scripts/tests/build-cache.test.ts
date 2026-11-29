@@ -54,7 +54,7 @@ layer(NodeServices.layer)((it) => {
         const original = yield* nativeBuildKey(root, context);
         yield* writeFiles(root, {
           'apps/agent/src/wisp/tools/example.ts': 'new agent tool',
-          'apps/server/src/main.ts': 'updated bridge',
+          'apps/server/src/main.ts': 'updated server',
           'addon/WispAI/UI/Window.lua': 'updated addon',
           'apps/desktop/src-tauri/resources/payload/BUILD.json': 'new release commit',
           'apps/desktop/src-tauri/target/release/wisp.exe': 'old build output',

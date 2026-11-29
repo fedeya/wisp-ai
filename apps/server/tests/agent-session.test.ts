@@ -34,7 +34,7 @@ function fixture() {
       assert.equal(
         chat.agentSession,
         id,
-        'bridge lookup must be updated before memory recall runs',
+        'server lookup must be updated before memory recall runs',
       );
       return delivery;
     },

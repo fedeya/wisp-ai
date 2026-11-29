@@ -1,10 +1,10 @@
 import { onTestFinished, vi } from 'vitest';
 import { Effect } from 'effect';
 import { z } from 'zod';
-import { bridgeLogging } from '../src/logger.ts';
+import { serverLogging } from '../src/logger.ts';
 
-export function runBridgeEffect<A, E>(effect: Effect.Effect<A, E>) {
-  return Effect.runSync(effect.pipe(Effect.provide(bridgeLogging)));
+export function runServerEffect<A, E>(effect: Effect.Effect<A, E>) {
+  return Effect.runSync(effect.pipe(Effect.provide(serverLogging)));
 }
 
 const logRecord = z.looseObject({});

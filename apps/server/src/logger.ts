@@ -2,7 +2,7 @@
 import { Formatter, Logger, Predicate, Record } from 'effect';
 
 // Keep the existing bridge.log format and redact credentials from structured fields.
-export const bridgeLogging = Logger.layer([
+export const serverLogging = Logger.layer([
   Logger.withConsoleLog(
     Logger.map(
       Logger.formatStructured,

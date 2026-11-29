@@ -12,7 +12,7 @@ import { ModelConnections } from './connections.ts';
 import type { ModelFailures } from './model-failures.ts';
 import { proxyModel } from './proxy.ts';
 
-/** A failure the agent reads as its cause's message, as the bridge's error text was. */
+/** A failure the agent reads as its cause's message, as the server's error text was. */
 const failure = (error: unknown) =>
   new HostError({ cause: new Error(error instanceof Error ? error.message : String(error)) });
 
