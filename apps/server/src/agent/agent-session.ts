@@ -1,3 +1,5 @@
+// @effect-migrated
+import { Effect } from 'effect';
 import type * as Agent from '@wisp/agent/engine';
 import { withConversationHistory } from '#/chat';
 import type { Chat } from '#/session';
@@ -25,23 +27,26 @@ export function withAgentSession(
 }
 
 /**
- * Starts a turn on the agent session `session` of the chat. The turn carries
- * the recent visible conversation; the engine logs it only when the session
- * has no log yet.
+ * A turn on the agent session `session` of the chat, as the engine streams it.
+ * The turn carries the recent visible conversation; the engine logs it only
+ * when the session has no log yet.
  */
 export function sendChatTurn(
-  engine: AgentEngine,
+  engine: Pick<AgentEngine, 'send'>,
   chat: Chat,
   session: string,
   input: Agent.TurnInput,
-  signal: AbortSignal,
 ) {
-  return engine.send(session, withConversationHistory(input, chat.messages), signal, chat.id);
+  return engine.send(session, withConversationHistory(input, chat.messages), chat.id);
 }
 
-/** Forgets a session's model history; failures only leave unused rows behind. */
-export function endSession(engine: Pick<AgentEngine, 'end'>, session: string | undefined) {
-  if (session) {
-    void engine.end(session).catch(() => {});
-  }
-}
+/**
+ * Forgets a session's model history in a fiber of its own, which nothing
+ * waits for; failures only leave unused rows behind.
+ */
+export const endSession = (engine: Pick<AgentEngine, 'end'>, session: string | undefined) =>
+  session
+    ? engine
+        .end(session)
+        .pipe(Effect.ignore, Effect.forkDetach({ startImmediately: true }), Effect.asVoid)
+    : Effect.void;

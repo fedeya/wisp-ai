@@ -1,0 +1,3 @@
+kind: Improved
+body: When the AI takes more than three minutes to answer, the chat now says so instead of "The operation was aborted due to timeout".
+time: 2026-11-29T18:13:14.5469314-03:00
