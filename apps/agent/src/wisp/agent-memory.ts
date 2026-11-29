@@ -5,8 +5,8 @@ import type * as Memory from '../contract/memory.ts';
 import {
   defineTool,
   effectToolInput,
-  interruptAfter,
   hostToolError,
+  toolDeadline,
   type ToolContext,
   type TurnTool,
 } from '@wisp/agent/tool';
@@ -29,7 +29,7 @@ export function localMemory(slot: MemorySlot, access: Memory.Service['Service'])
     access.update(ctx.session.id, slot, input).pipe(
       Effect.map((entries) => ({ entries })),
       Effect.mapError(hostToolError),
-      interruptAfter(35_000),
+      toolDeadline('Memory', 35_000),
     );
   return {
     slot,

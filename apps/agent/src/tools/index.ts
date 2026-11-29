@@ -6,8 +6,8 @@ export {
   effectToolInput,
   hostDeadline,
   hostToolError,
-  interruptAfter,
   SKILL,
+  toolDeadline,
   toolError,
   toolOutput,
 } from './tool.ts';

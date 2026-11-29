@@ -873,9 +873,12 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `process.env`; they call the host's ports directly ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in
       [#423](https://github.com/fedeya/wisp-ai/pull/423)).
 - [ ] Tool deadlines: say which call timed out. A game or memory call past its
-      budget reads Effect's "All fibers interrupted without error" ([#410](https://github.com/fedeya/wisp-ai/pull/410)),
-      and a call to a host port past its deadline reads "The operation was
-      aborted due to timeout" ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+      budget now fails with a `ToolError` that reads "The game did not answer
+      within 35 seconds." or "Memory did not answer within 35 seconds." instead
+      of Effect's "All fibers interrupted without error" ([#410](https://github.com/fedeya/wisp-ai/pull/410)); stopping the turn
+      still interrupts the call. What remains is a call to a host port past its
+      `hostDeadline`, which reads "The operation was aborted due to timeout"
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
 - [ ] Host ports: stopping a turn lets a routine, panel or title change finish
       (`finishing`), as the old routes finished a request after the agent hung
       up; decide whether stopping the turn should interrupt it. The 32 KiB and

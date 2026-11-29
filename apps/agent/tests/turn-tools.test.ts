@@ -3,8 +3,11 @@ import { asSchema, generateText, isStepCount } from 'ai';
 import type { ToolSet } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { Deferred, Effect, Exit, Fiber, Schema, Scope } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect';
+import { TestClock } from 'effect/testing';
+import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
+import { runGame } from '../src/tools/game-tool.ts';
 import { defineTool, effectToolInput, SKILL, ToolError } from '../src/tools/tool.ts';
 import { stepUsage } from '../src/execution/usage.ts';
 import { TurnEvents } from '../src/execution/turn-events.ts';
@@ -245,6 +248,78 @@ it.effect('a call is interrupted when its signal aborts', () =>
     yield* Scope.close(turn, Exit.void);
     expect(yield* Deferred.await(interrupted)).toBeUndefined();
     yield* Fiber.join(call);
+  }),
+);
+
+/**
+ * A tool whose game call never answers: it signals when the call starts and
+ * when the call is interrupted.
+ */
+const waitingOnGame = (started: Deferred.Deferred<void>, interrupted?: Deferred.Deferred<void>) =>
+  defineTool({
+    description: 'Reads the game.',
+    inputSchema: effectToolInput(NoArgs),
+    execute: () =>
+      runGame((game) => game.readTarget('session', {})).pipe(
+        Effect.provide(
+          Layer.succeed(
+            Game,
+            Game.of({
+              ...unavailableGameAccess,
+              readTarget: () =>
+                Effect.andThen(Deferred.succeed(started, undefined), Effect.never).pipe(
+                  Effect.onInterrupt(() =>
+                    interrupted ? Deferred.succeed(interrupted, undefined) : Effect.void,
+                  ),
+                ),
+            }),
+          ),
+        ),
+      ),
+  });
+
+it.effect('a game call past its budget reaches the model as a tool error that says so', () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { waiting: waitingOnGame(started) },
+      deferred: [],
+      skills: [],
+    });
+    const call = yield* Effect.forkChild(callTool(tools, 'waiting', {}));
+    yield* Deferred.await(started);
+    yield* TestClock.adjust('35 seconds');
+    expect(yield* Fiber.join(call)).toMatchObject({
+      type: 'tool-error',
+      error: { _tag: 'ToolError', message: 'The game did not answer within 35 seconds.' },
+    });
+  }),
+);
+
+it.effect('a game call is still interrupted, not failed, when the turn stops it', () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const interrupted = yield* Deferred.make<void>();
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { waiting: waitingOnGame(started, interrupted) },
+      deferred: [],
+      skills: [],
+    });
+    const turn = yield* Scope.make();
+    const signal = yield* Effect.abortSignal.pipe(Scope.provide(turn));
+    const call = yield* Effect.forkChild(Effect.exit(callTool(tools, 'waiting', {}, signal)));
+    yield* Deferred.await(started);
+    yield* TestClock.adjust('10 seconds');
+    yield* Scope.close(turn, Exit.void);
+    // The game call stops with the turn, well before its budget.
+    expect(yield* Deferred.await(interrupted)).toBeUndefined();
+    const exit = yield* Fiber.join(call);
+    // The model reads no timeout from it.
+    expect(Exit.isSuccess(exit) ? JSON.stringify(exit.value) : '').not.toContain('did not answer');
   }),
 );
 
