@@ -6,7 +6,6 @@ import type { LanguageModelV4, SharedV4ProviderOptions } from '@ai-sdk/provider'
 import { Effect, Schema } from 'effect';
 import { HttpIncomingMessage, HttpServerRequest } from 'effect/http';
 import type { HostError } from '../contract/errors.ts';
-import { normalizeModelError } from '../contract/model-errors.ts';
 import { MODEL_ORIGIN, MODEL_SESSION_HEADER } from '../contract/agent-rpc.ts';
 import type { ModelRequest, SelectedModel } from '../contract/agent-rpc.ts';
 import { subscriptionCallOptions, filterWebSearch } from './model-tools.ts';
@@ -148,11 +147,10 @@ export const connectionModel = Effect.fnUntraced(function* ({
       signal,
     );
     // Like a fetch body, the response fails with the signal's reason once it aborts.
-    const response =
-      signal && sent.body
-        ? new Response(sent.body.pipeThrough(new TransformStream(), { signal }), sent)
-        : sent;
-    return native ? response : yield* normalizeModelError(response);
+    // The host already gave a failed response the form the AI SDK reads.
+    return signal && sent.body
+      ? new Response(sent.body.pipeThrough(new TransformStream(), { signal }), sent)
+      : sent;
   });
   const options = {
     apiKey: 'wisp-host',
