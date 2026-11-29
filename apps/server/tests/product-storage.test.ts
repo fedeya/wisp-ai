@@ -68,7 +68,7 @@ const memoryName = sha256(JSON.stringify([memory.slot, memory.owner])) + '.json'
 const importer = (file: string) =>
   Layer.merge(ProductImport.layer, Memory.repositoryLayer).pipe(
     Layer.provide(Sql.layer(file)),
-    Layer.provide(NodeCrypto.layerSecureRandom),
+    Layer.provide([NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
   );
 /** Runs the legacy import on `file`, as starting Wisp does; answers whether it imported. */
 const runImport = (file: string) =>
@@ -175,7 +175,12 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
       }),
   );
 
-  for (const invalid of ['null', '{invalid', '[{}]']) {
+  for (const [invalid, reason] of [
+    ['null', 'Expected array'],
+    // Schema's message, where the JSON.parse in Effect.try read "An error occurred in Effect.try".
+    ['{invalid', 'Expected a valid JSON string'],
+    ['[{}]', 'Missing key at [0]["id"]'],
+  ]) {
     it.effect(
       `invalid panels ${invalid} stop the whole import and retry succeeds after repair`,
       () =>
@@ -185,7 +190,9 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
           const panels = path.join(path.dirname(file), 'panels.json');
           yield* legacy(file);
           yield* fs.writeFileString(panels, invalid);
-          expect((yield* Effect.flip(runImport(file)))._tag).toBe('ProductImportError');
+          const failure = yield* Effect.flip(runImport(file));
+          expect(failure._tag).toBe('ProductImportError');
+          expect(failure.message).toBe(reason);
           expect(count(file, 'routines')).toBe(0);
           expect(marker(file)).toBeUndefined();
           expect(yield* fs.readFileString(panels)).toBe(invalid);
@@ -373,6 +380,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
         const source = `
         import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
         import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
+        import * as NodePath from '@effect/platform-node/NodePath';
         import { Effect, Layer } from 'effect';
         import * as Sql from '@wisp/db/sql-database';
         import * as Memory from '@wisp/server/memory-repository';
@@ -389,7 +397,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
         await Effect.runPromise(edit.pipe(Effect.provide(
           Layer.merge(Memory.layer, ProductImport.layer).pipe(
             Layer.provide(Sql.layer(file)),
-            Layer.provide([NodeFileSystem.layer, NodeCrypto.layerSecureRandom]),
+            Layer.provide([NodeFileSystem.layer, NodePath.layer, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
           ),
         )));
       `;

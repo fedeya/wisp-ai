@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
-import path from 'node:path';
+// @effect-migrated
 import { eq } from 'drizzle-orm';
-import { Context, Effect, FileSystem, Layer, Schema } from 'effect';
+import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect';
+import { Digest } from 'effect/crypto';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine, routineRun } from '@wisp/protocol/routines';
 import { panelContent } from '@wisp/agent/contract/panels';
@@ -21,12 +21,17 @@ import { encodePanel } from '#/panels';
 import { encodeRoutine, encodeRun } from '#/routines';
 import { errorMessage } from '#/platform/errors';
 
+/** Keys a legacy file kept besides the ones Wisp reads; the import keeps them. */
+const extensions = Schema.Record(Schema.String, Schema.Unknown);
+
 // zod's `safeExtend` kept the panel's checks, which hold with these fields added.
 const savedPanel = panelContent.mapFields(
   (fields) => ({ ...fields, characterKey: Schema.NonEmptyString, updatedAt: Schema.Finite }),
   { unsafePreserveChecks: true },
 );
 const decodeSavedPanels = Schema.decodeUnknownEffect(Schema.Array(savedPanel));
+/** `panels.json` as saved, so each panel keeps the keys the panel schema does not read. */
+const decodeLegacyPanels = Schema.decodeUnknownEffect(Schema.Array(extensions));
 export const productImportMarker = 'product-json-import-v1';
 const LegacyMemory = Schema.StructWithRest(
   Schema.Struct({
@@ -34,18 +39,25 @@ const LegacyMemory = Schema.StructWithRest(
     owner: Schema.NonEmptyString,
     entries: Schema.Array(StoredMemoryEntry),
   }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
+  [extensions],
 );
 const decodeLegacyMemory = Schema.decodeUnknownEffect(LegacyMemory);
 // Saved routines are strict and runs are not, so each list decodes on its own.
 const decodeLegacyRoutines = Schema.decodeUnknownEffect(
-  Schema.Struct({ routines: Schema.Array(Schema.Unknown), runs: Schema.Array(Schema.Unknown) }),
+  Schema.StructWithRest(
+    Schema.Struct({ routines: Schema.Array(Schema.Unknown), runs: Schema.Array(Schema.Unknown) }),
+    [extensions],
+  ),
 );
 const decodeSavedRoutines = Schema.decodeUnknownEffect(
   Schema.Array(savedRoutine),
   rejectUnknownKeys,
 );
-const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(routineRun));
+// A run keeps the keys the run schema does not read.
+const decodeRuns = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.StructWithRest(routineRun, [extensions])),
+);
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** The legacy JSON could not be imported; the files and the database were left as they were. */
 export class ProductImportError extends Schema.TaggedError<ProductImportError>()(
@@ -56,36 +68,44 @@ export class ProductImportError extends Schema.TaggedError<ProductImportError>()
 /** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
 const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
-const sha256 = (contents: Uint8Array | string) =>
-  createHash('sha256').update(contents).digest('hex');
-
 const readProductFiles = Effect.fnUntraced(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const digest = yield* Digest.Digest;
+  const sha256 = (contents: Uint8Array) => digest.digestHex(Digest.sha256, contents);
   const sources: { file: string; original: Uint8Array }[] = [];
+  /** The file's JSON, or none when it does not exist. */
   const read = (file: string) =>
     fs.readFile(file).pipe(
       Effect.flatMap((original) => {
         sources.push({ file, original });
-        return Effect.try(() => JSON.parse(utf8.decode(original)));
+        return decodeJson(utf8.decode(original));
       }),
-      Effect.catchReason('PlatformError', 'NotFound', () => Effect.undefined),
+      Effect.asSome,
+      Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeedNone),
     );
   const root = path.dirname(file);
-  const rawRoutines = yield* read(path.join(root, 'routines.json'));
   const legacyRoutines = yield* decodeLegacyRoutines(
-    rawRoutines === undefined ? { routines: [], runs: [] } : rawRoutines,
-  );
-  const routineData = {
-    routines: yield* decodeSavedRoutines(legacyRoutines.routines),
-    runs: (yield* decodeRuns(legacyRoutines.runs)).map((run, i) => ({
-      ...rawRoutines?.runs[i],
-      ...run,
+    Option.getOrElse(yield* read(path.join(root, 'routines.json')), () => ({
+      routines: [],
+      runs: [],
     })),
+  );
+  const { routines: savedRoutines, runs: savedRuns, ...routineExtensions } = legacyRoutines;
+  const routineData = {
+    routines: yield* decodeSavedRoutines(savedRoutines),
+    runs: yield* decodeRuns(savedRuns),
   };
-  const rawPanels = yield* read(path.join(root, 'panels.json'));
-  const panelData = rawPanels === undefined ? [] : rawPanels;
+  const panelData = yield* decodeLegacyPanels(
+    Option.getOrElse(yield* read(path.join(root, 'panels.json')), () => []),
+  );
   const validatedPanels = yield* decodeSavedPanels(panelData);
+  // A panel keeps its keys and values as saved, in their order, with the
+  // bindings and references the schema filled in. The decoded panel in the
+  // middle only gives the value its type: the saved one is spread over it.
   const importedPanels = validatedPanels.map((panel, i) => ({
+    ...panelData[i],
+    ...panel,
     ...panelData[i],
     bindings: panel.bindings,
     references: panel.references,
@@ -95,29 +115,30 @@ const readProductFiles = Effect.fnUntraced(function* (file: string) {
     .pipe(Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeed([])));
   const memories: (typeof LegacyMemory.Type)[] = [];
   for (const name of [...names].sort().filter((name) => /^[a-f0-9]{64}\.json$/.test(name))) {
-    const parsed = yield* decodeLegacyMemory(yield* read(path.join(root, 'memory', name)));
-    if (sha256(JSON.stringify([parsed.slot, parsed.owner])) + '.json' !== name) {
+    const parsed = yield* decodeLegacyMemory(
+      Option.getOrUndefined(yield* read(path.join(root, 'memory', name))),
+    );
+    const identity = new TextEncoder().encode(JSON.stringify([parsed.slot, parsed.owner]));
+    if ((yield* sha256(identity)) + '.json' !== name) {
       return yield* new ProductImportError({
         message: 'Memory source identity does not match its filename',
       });
     }
     memories.push(parsed);
   }
-  for (const { file, original } of sources) {
-    const backup = file.replace(/\.json$/, `.pre-sqlite-${sha256(original)}.json`);
-    yield* writeMigrationBackup(backup, original);
+  const hashed = yield* Effect.forEach(sources, ({ file, original }) =>
+    Effect.map(sha256(original), (sha) => ({ file, original, sha })),
+  );
+  for (const { file, original, sha } of hashed) {
+    yield* writeMigrationBackup(file.replace(/\.json$/, `.pre-sqlite-${sha}.json`), original);
   }
-  const { routines: _routines, runs: _runs, ...routineExtensions } = rawRoutines ?? {};
   return {
     routineRows: routineData.routines.map(encodeRoutine),
     runRows: routineData.runs.map(encodeRun),
     panelRows: importedPanels.map(encodePanel),
     memories,
     markerValue: JSON.stringify({
-      sources: sources.map(({ file, original }) => ({
-        file: path.relative(root, file),
-        sha256: sha256(original),
-      })),
+      sources: hashed.map(({ file, sha }) => ({ file: path.relative(root, file), sha256: sha })),
       routineExtensions,
     }),
   };
@@ -139,7 +160,7 @@ const importProductData = Effect.fn('ProductImport.import')(function* (file: str
 
   const { routineRows, runRows, panelRows, memories, markerValue } = yield* readProductFiles(
     file,
-  ).pipe(Effect.catchTag(['PlatformError', 'SchemaError', 'UnknownError'], failed));
+  ).pipe(Effect.catchTag(['PlatformError', 'SchemaError'], failed));
   return yield* db.$client.withTransaction(
     Effect.gen(function* () {
       // Another process may have imported the files since the first check.
