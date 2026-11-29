@@ -3,6 +3,7 @@
   "include": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
   "compilerOptions": {
     "exactOptionalPropertyTypes": false,
+    "noUncheckedIndexedAccess": true,
     "resolveJsonModule": true
   }
 }

@@ -7,6 +7,7 @@ import type { Chat } from '#/session';
 import { migrateReplies } from '../src/migrations/replies.ts';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';
+import { defined, first } from './support.ts';
 const record = (value: unknown) => JSON.stringify(value) + '\n';
 const text = (value: string) => record({ type: 'text_delta', text: value });
 const chat = (): Chat => ({
@@ -20,7 +21,7 @@ const chat = (): Chat => ({
 function display(reply: ReplyStream) {
   const c: Chat = { ...chat(), messages: [{ role: 'assistant', ...reply.view() }] };
   const state = { ...initialSession([c]), activeChat: c.id };
-  return projectChats(state).chats[0].messages![0];
+  return first(first(projectChats(state).chats).messages);
 }
 test('one long text event becomes visible before its JSON string closes, with no duplicate at commit', () => {
   const reply = new ReplyStream();
@@ -61,7 +62,7 @@ test('arbitrary stream boundaries preserve escapes, Unicode and late references 
     }
     reply.finish();
     assert.equal(reply.view().text, 'Sí, "usá" [[ref:nova]].\nDespués seguí.');
-    assert.equal(reply.view().references.nova.kind, 'spell');
+    assert.equal(reply.view().references.nova?.kind, 'spell');
     assert.equal(reply.errors.length, 0);
   }
 });
@@ -85,7 +86,7 @@ test('invalid references, conflicting keys and missing IDs fail once without gue
   reply.finish();
   reply.finish();
   assert.equal(reply.view().text, '[[ref:missing]] [[ref:s]] `[[ref:example]]`');
-  const spell = reply.view().references.s;
+  const spell = defined(reply.view().references.s);
   assert.equal(spell.kind === 'spell' && spell.id, 122);
   assert.equal(reply.view().references.pin, undefined);
   assert.equal(reply.errors.length, 3);
@@ -105,7 +106,7 @@ test('reference presentation never rewrites Markdown source in code, prose or pa
   const after = reply.view();
   assert.equal(after.text, source, 'late metadata only updates the separate reference catalog');
   assert.deepEqual(after.parts, before.parts);
-  assert.equal(after.references.late.kind, 'spell');
+  assert.equal(after.references.late?.kind, 'spell');
   assert.deepEqual(before.references, {}, 'earlier snapshots remain independent');
   reply.finish();
   assert.equal(reply.view().text, source);
@@ -176,9 +177,9 @@ test('unfinished Markdown cells reach the addon after many partial updates witho
     assert.equal(projection.flush(now), true);
     now += 600;
     const stored = JSON.stringify(c);
-    const view = projectChats(state()).chats[0].messages![0];
+    const view = first(first(projectChats(state()).chats).messages);
     assert.equal(JSON.stringify(c), stored);
-    assert.equal(c.messages[0].ui?.length, 0);
+    assert.equal(first(c.messages).ui?.length, 0);
     assert.equal(view.streaming, true);
     assert.deepEqual(view.ui, []);
     return view;
@@ -201,7 +202,7 @@ test('unfinished Markdown cells reach the addon after many partial updates witho
   }
   c = projection.text(c, 'answer', undefined, false);
   assert.equal(projection.flush(now), true);
-  const view = projectChats(state()).chats[0].messages![0];
+  const view = first(first(projectChats(state()).chats).messages);
   assert.equal(view.streaming, false);
   assert.equal(view.text, 'Antes. '.repeat(9) + markdown);
   assert.deepEqual(view.parts, [{ type: 'text', text: view.text }]);
@@ -248,18 +249,18 @@ test('migration preserves user links and tools, converts verified references, an
       },
     ],
   };
-  const originalUser = legacy.messages[0].text;
+  const originalUser = first(legacy.messages).text;
   const { chats: migrated, ...counts } = migrateReplies([legacy]);
   assert.deepEqual(counts, { messages: 1, references: 3 });
   const [c] = migrated;
   assert.ok(c);
-  const message = c.messages[2];
-  assert.equal(c.messages[0].text, originalUser);
-  assert.equal(c.messages[1].text, 'Reading');
+  const message = defined(c.messages[2]);
+  assert.equal(first(c.messages).text, originalUser);
+  assert.equal(c.messages[1]?.text, 'Reading');
   assert.ok(message.text.includes('**[[ref:ref3]]**'));
   assert.ok(message.text.includes('`Descarga de Escarcha mejorada`'));
   assert.equal(
-    message.references?.ref3.kind === 'spell' && message.references.ref3.payload,
+    message.references?.ref3?.kind === 'spell' && message.references.ref3.payload,
     'spell:11070:0',
   );
   const again = migrateReplies([c]);
