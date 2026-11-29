@@ -1,11 +1,7 @@
 import { onTestFinished, vi } from 'vitest';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
+import { TestConsole } from 'effect/testing';
 import { z } from 'zod';
-import { serverLogging } from '#/platform/logger';
-
-export function runServerEffect<A, E>(effect: Effect.Effect<A, E>) {
-  return Effect.runSync(effect.pipe(Effect.provide(serverLogging)));
-}
 
 const logRecord = z.looseObject({});
 
@@ -20,3 +16,18 @@ export function captureLogs() {
       })
       .filter((log) => event === undefined || log.event === event);
 }
+
+const decodeLogLine = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+/**
+ * The JSON lines `serverLogging` wrote to an Effect test's `TestConsole`, the
+ * ones of `event` when it is given. A line that is not a JSON object fails the test.
+ */
+export const testLogs = (event?: string) =>
+  TestConsole.logLines.pipe(
+    Effect.flatMap(Effect.forEach((line) => decodeLogLine(line))),
+    Effect.map((logs) => logs.filter((log) => event === undefined || log.event === event)),
+    Effect.orDie,
+  );

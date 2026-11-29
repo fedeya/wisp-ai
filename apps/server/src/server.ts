@@ -193,7 +193,13 @@ const turns = Turns.engineLayer.pipe(
   ]),
 );
 const packets = Game.packetsLayer.pipe(
-  Layer.provide([turns, publisher, Game.connectionLayer, mcpCapabilities]),
+  Layer.provide([
+    turns,
+    publisher,
+    Game.connectionLayer,
+    mcpCapabilities,
+    NodeCrypto.layerSecureRandom,
+  ]),
 );
 // It disconnects before the packets and the turns it hands work to stop.
 const transport = Game.transportLayer.pipe(
