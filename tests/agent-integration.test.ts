@@ -15,12 +15,12 @@ import {
   layer as agentLayer,
   EngineConfig,
   HostError,
+  MemoryHistory,
   SessionHistory,
 } from '@wisp/agent/engine';
 import * as ReplyPresentation from '@wisp/agent/contract/reply-presentation';
 import * as ToolPorts from '@wisp/agent/contract/tool-ports';
 import type { TurnInput } from '@wisp/agent/engine';
-import * as MemoryHistory from '@wisp/agent/memory-history';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';

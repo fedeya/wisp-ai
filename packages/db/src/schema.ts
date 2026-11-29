@@ -255,7 +255,7 @@ export const agentSessions = sqliteTable(
 
 /**
  * A session's log, in order. `data` is an entry in Wisp's session format
- * (`agent_sessions.format`, `wisp-1`: `@wisp/agent/session-message`),
+ * (`agent_sessions.format`, `wisp-1`: `apps/agent/src/session/session-message.ts`),
  * plain JSON that does not depend on any model library; `type` repeats its
  * `type`:
  *

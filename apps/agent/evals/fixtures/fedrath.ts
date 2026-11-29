@@ -1,4 +1,4 @@
-import type { TurnInput } from '../../src/engine.ts';
+import type { TurnInput } from '@wisp/agent/engine';
 import type { ItemSourcesResult } from '../../src/contract/game.ts';
 import type { ToolStub } from '../runtime/harness.ts';
 
