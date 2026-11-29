@@ -54,7 +54,7 @@ function engineLayer(
           SessionModels,
           SessionModels.of({
             selected: () => Effect.succeed({ model: 'mock', effort: 'medium' }),
-            model: () => model,
+            model: () => Effect.succeed(model),
           }),
         ),
         Layer.succeed(

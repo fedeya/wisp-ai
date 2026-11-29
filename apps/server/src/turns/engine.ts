@@ -1,6 +1,16 @@
-// @effect-migrated allow=effectPromises: the agent engine's Promise API, which apps/agent keeps until engine.ts migrates (phase 6)
+// @effect-migrated
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import { ConfigProvider, Context, Effect, Fiber, FileSystem, Layer, Path } from 'effect';
+import {
+  ConfigProvider,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Path,
+  Scope,
+} from 'effect';
 import * as Agent from '@wisp/agent/engine';
 import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
 import type * as AgentModels from '@wisp/agent/contract/agent-rpc';
@@ -117,9 +127,11 @@ export const layer = Layer.effectContext(
       // its environment reads match what the MCP manager saw when it was tested.
       Layer.provideMerge(ConfigProvider.layer(yield* ConfigProvider.ConfigProvider)),
     );
-    const engine = Agent.make(agentLayer);
+    const engineScope = yield* Scope.fork(yield* Scope.Scope, 'sequential');
+    const engine = yield* Agent.make(agentLayer).pipe(Scope.provide(engineScope));
 
-    const turns = yield* makeTurnRunner({
+    // Typed here: the presentation above calls it before it exists.
+    const turns: TurnRunner['Service'] = yield* makeTurnRunner({
       engine,
       ready,
       stopping,
@@ -134,7 +146,7 @@ export const layer = Layer.effectContext(
     });
     // Registered after the runner, so the engine closes before the runner drains:
     // the turns were interrupted when Wisp started stopping.
-    yield* Effect.addFinalizer(() => Effect.promise(() => engine.close()));
+    yield* Effect.addFinalizer(() => Scope.close(engineScope, Exit.void));
 
     yield* Effect.all(
       [
@@ -161,10 +173,7 @@ export const layer = Layer.effectContext(
         ),
       ),
     );
-    const loading = yield* Effect.tryPromise({
-      try: () => engine.preload(),
-      catch: (error) => error,
-    }).pipe(
+    const loading = yield* engine.preload.pipe(
       Effect.matchEffect({
         onSuccess: () => Effect.asVoid(ready.open),
         onFailure: (error) =>
