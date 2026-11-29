@@ -9,8 +9,8 @@ import { WebSearch } from '#/integrations/search';
 import { SessionState } from '#/session';
 import { chooseChatModel } from '#/chat';
 import { ModelConnections } from './connections.ts';
-import type { ModelFailures } from './model-failures.ts';
-import { LatestFailures } from './latest-failures.ts';
+import { ModelFailures } from './model-failures.ts';
+import type { ModelFailuresService } from './model-failures.ts';
 import { layer as timingLayer, ModelTiming } from './model-timing.ts';
 import { proxyModel } from './proxy.ts';
 
@@ -26,7 +26,7 @@ const bodiless = new Set([101, 204, 205, 304]);
  * model proxy, which adds the player's credentials. Model requests never leave
  * the process on their way to the proxy.
  */
-export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
+export const make = Effect.fnUntraced(function* (failures: ModelFailuresService) {
   const session = yield* SessionState;
   const connections = yield* ModelConnections;
   const capabilities = yield* CapabilitySettings;
@@ -99,10 +99,10 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
   });
 });
 
-/** The in-process agent's models, recording their failures in `LatestFailures`. */
+/** The in-process agent's models, recording their failures in `ModelFailures`. */
 export const layer = Layer.effect(
   ModelHost,
   Effect.gen(function* () {
-    return yield* make(yield* LatestFailures);
+    return yield* make(yield* ModelFailures);
   }),
 ).pipe(Layer.provide(timingLayer));
