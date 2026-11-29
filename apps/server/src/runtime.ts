@@ -36,7 +36,7 @@ import { authHandlers } from './auth/api.ts';
 import { AccountOperations } from './auth/accounts.ts';
 import { connectionHandlers, modelHandlers } from './models/api.ts';
 import { searchHandlers } from './integrations/search/api.ts';
-import { mcpHandlers, mcpLayer, createMcpCapabilities, McpCapabilities } from '#/integrations/mcp';
+import * as Mcp from '#/integrations/mcp';
 import { panelHandlers } from './panels/api.ts';
 import { routineHandlers } from './routines/api.ts';
 import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
@@ -154,7 +154,7 @@ const modelConnectionsLayer = ModelConnections.layer.pipe(
 export const ServerServices = Layer.mergeAll(
   AppConfig.layer,
   AgentConfig.layer,
-  mcpLayer.pipe(
+  Mcp.layer.pipe(
     Layer.provide([
       AppConfig.layer,
       AgentConfig.layer,
@@ -331,7 +331,7 @@ export const makeServer = Effect.fn('Server.make')(
         reason: 'Experimental local mage engine, levels 1–60.',
       },
     });
-    const mcpCapabilities = createMcpCapabilities(mcpManager, capabilitySettings);
+    const mcpCapabilities = Mcp.createMcpCapabilities(mcpManager, capabilitySettings);
     yield* mcpCapabilities.refreshCatalog;
     yield* mcpCapabilities.applySavedSettings();
     yield* capabilitySettings.publish;
@@ -731,7 +731,7 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         }),
       ),
-      Layer.succeed(McpCapabilities, mcpCapabilities),
+      Layer.succeed(Mcp.McpCapabilities, mcpCapabilities),
       Layer.succeed(SnapshotPublisher.SnapshotPublisher, publisher),
     );
     // End of adapters.
@@ -743,7 +743,7 @@ export const makeServer = Effect.fn('Server.make')(
           connectionHandlers,
           searchHandlers,
           modelHandlers,
-          mcpHandlers,
+          Mcp.mcpHandlers,
           panelHandlers,
           routineHandlers,
           simulatorHandlers,
