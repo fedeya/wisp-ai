@@ -3,7 +3,7 @@ import { withConversationHistory } from '#/chat';
 import type { Chat } from '#/session';
 import { resetContextUsage } from '@wisp/agent/contract/context-usage';
 
-export type AgentEngine = Pick<ReturnType<typeof Agent.make>, 'newSessionId' | 'send' | 'end'>;
+export type AgentEngine = Pick<Agent.EngineRuntime, 'newSessionId' | 'send' | 'end'>;
 
 /**
  * Starts a turn on the chat's agent session, or a new one when the chat has
