@@ -1,7 +1,16 @@
 // @effect-migrated
 import { Schema } from 'effect';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import { DesktopRequestError } from '@wisp/protocol/desktop-api';
+
+/** An error's text as the player and the logs may read it: no credentials, one line, at most 500 characters. */
+export function safeErrorMessage(message: string): string {
+  return message
+    .replaceAll(/Bearer\s+[^\s"',}]+/gi, 'Bearer [redacted]')
+    .replaceAll(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted token]')
+    .replaceAll(/\s+/g, ' ')
+    .slice(0, 500);
+}
+
 export function errorMessage(error: unknown): string {
   // Tagged errors such as the agent's HostError carry no message of their own.
   if (error instanceof Error && !error.message && error.cause !== undefined) {
