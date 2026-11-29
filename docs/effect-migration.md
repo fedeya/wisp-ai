@@ -980,13 +980,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
       never sees the model's raw `tool_call` input; that changes when labels show
       ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#419](https://github.com/fedeya/wisp-ai/pull/419)). `wisp/dungeon-loot.json` is typed by its JSON import,
       not decoded with `Schema` ([#410](https://github.com/fedeya/wisp-ai/pull/410)).
-- [ ] Model proxy: when a provider's stream breaks after its status, the agent
+- [x] Model proxy: when a provider's stream breaks after its status, the agent
       reads what the transport failed with, or the deadline's `TimeoutError`,
       where the closed loopback socket read "terminated"; a model request that
       is not JSON fails with Schema's message instead of `JSON.parse`'s; and a
       tool or model call that arrives while the turns drain now reaches the host
       until the turn is interrupted, where closing the agent server refused it
-      ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
+      ([#427](https://github.com/fedeya/wisp-ai/pull/427), done in [#550](https://github.com/fedeya/wisp-ai/pull/550)). The deadline reads "The AI did not finish its answer
+      within 180 seconds.", a request that is not JSON "Invalid model request";
+      a broken stream keeps the transport's text, and calls during shutdown still
+      reach the host until their turn is interrupted.
 - [x] Desktop API: three differences from Hono. A request without
       `content-type` has its body parsed as JSON, where Hono ignored it and
       decoded `{}`, and a JSON request with another `content-type` answers 415 as

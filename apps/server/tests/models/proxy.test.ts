@@ -1,6 +1,7 @@
 import { assert, it } from '@effect/vitest';
 import { createOpenAI } from '@ai-sdk/openai';
-import { Effect, Layer, Ref, Schema, Stream } from 'effect';
+import { Effect, Fiber, Layer, Ref, Schema, Stream } from 'effect';
+import { TestClock } from 'effect/testing';
 import type { Scope } from 'effect';
 import { HttpClientRequest, HttpClientResponse } from 'effect/http';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';
@@ -364,5 +365,66 @@ it.effect('cancelling a connection stream releases it', () =>
     assert.isTrue(
       yield* Ref.get(released).pipe(Effect.repeat({ until: (done) => done, times: 100 })),
     );
+  }),
+);
+
+it.effect('a request that is not JSON is an invalid model request', () =>
+  Effect.gen(function* () {
+    const auth = Layer.mock(ChatGPTAuth, {
+      models: Effect.succeed([{ slug: 'gpt-test', displayName: 'Test', efforts: [] }]),
+    });
+    const models = yield* host(Layer.merge(auth, unusedConnections));
+    const refused = yield* Effect.flip(
+      models.send({ path: '/model/responses', headers: new Headers(), body: '{"model":' }),
+    );
+    assert.deepStrictEqual(
+      refused.cause,
+      new ModelProxyFailure({ message: 'Invalid model request', kind: 'wisp_rejected' }),
+    );
+  }),
+);
+
+/** A provider's stream that sends one event and then nothing. */
+const silentStream = (request: HttpClientRequest.HttpClientRequest) =>
+  answer(
+    request,
+    new Response(
+      Stream.toReadableStream(
+        Stream.concat(Stream.make(new TextEncoder().encode('data: {}\n\n')), Stream.never),
+      ),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    ),
+  );
+
+it.effect('a model request past its deadline says it did not finish in time', () =>
+  Effect.gen(function* () {
+    const answering = yield* Ref.make(false);
+    const models = yield* host(
+      Layer.merge(
+        unusedAuth,
+        forwarding((request) =>
+          Effect.flatMap(Ref.get(answering), (answers) =>
+            answers ? Effect.succeed(silentStream(request)) : Effect.never,
+          ),
+        ),
+      ),
+    );
+    const message = 'The AI did not finish its answer within 180 seconds.';
+    // No answer at all: the agent reads why, and the turn reads a timeout.
+    const waiting = yield* Effect.forkChild(Effect.flip(models.send(connectionRequest)));
+    yield* TestClock.adjust('180 seconds');
+    const refused = (yield* Fiber.join(waiting)).cause;
+    assert.deepStrictEqual(refused, new ModelProxyFailure({ message, kind: 'timeout' }));
+    // An answer whose stream stops: its body fails with the deadline's TimeoutError.
+    yield* Ref.set(answering, true);
+    const response = yield* models.send(connectionRequest);
+    const reading = yield* Effect.forkChild(Effect.flip(Effect.tryPromise(() => response.text())));
+    yield* TestClock.adjust('180 seconds');
+    const broken = (yield* Fiber.join(reading)).cause;
+    assert.instanceOf(broken, Error);
+    if (broken instanceof Error) {
+      assert.strictEqual(broken.name, 'TimeoutError');
+      assert.strictEqual(broken.message, message);
+    }
   }),
 );
