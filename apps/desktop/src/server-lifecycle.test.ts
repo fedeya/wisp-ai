@@ -101,12 +101,12 @@ it.effect('host errors reach the session until the lifecycle stops and removes t
     expect(listen).toHaveBeenCalledWith('desktop-error', expect.any(Function));
     yield* Effect.repeat(next, { until: (request) => request === 'refresh' });
 
-    deliver({ event: 'desktop-error', id: 1, payload: 'The bridge stopped.' });
-    expect(yield* next).toBe('error: The bridge stopped.');
+    deliver({ event: 'desktop-error', id: 1, payload: 'The Wisp server stopped.' });
+    expect(yield* next).toBe('error: The Wisp server stopped.');
     // A payload of another shape is not shown.
     deliver({ event: 'desktop-error', id: 2, payload: { message: 'Not text.' } });
-    deliver({ event: 'desktop-error', id: 3, payload: 'Wisp restarted the bridge.' });
-    expect(yield* next).toBe('error: Wisp restarted the bridge.');
+    deliver({ event: 'desktop-error', id: 3, payload: 'Wisp restarted the server.' });
+    expect(yield* next).toBe('error: Wisp restarted the server.');
 
     expect(stop).not.toHaveBeenCalled();
     yield* Fiber.interrupt(lifecycle);

@@ -118,14 +118,14 @@ impl Host {
             .map_err(|e| e.to_string())?
             .map_err(|_| "The Wisp service is not running.")?;
         let identity: Value =
-            serde_json::from_slice(&raw).map_err(|_| "Invalid bridge identity.")?;
+            serde_json::from_slice(&raw).map_err(|_| "Invalid server identity.")?;
         let port = identity["port"]
             .as_u64()
             .filter(|p| *p > 0 && *p < 65536)
-            .ok_or("Invalid bridge port.")?;
+            .ok_or("Invalid server port.")?;
         let token = identity["token"]
             .as_str()
-            .ok_or("Invalid bridge identity.")?;
+            .ok_or("Invalid server identity.")?;
         let request = self
             .client
             .request(
@@ -149,12 +149,12 @@ impl Host {
         }
         .send()
         .await
-        .map_err(|_| "The Wisp bridge is not responding.")?;
+        .map_err(|_| "The Wisp server is not responding.")?;
         let ok = response.status().is_success();
         let value: Value = response
             .json()
             .await
-            .map_err(|_| "Unexpected bridge response.")?;
+            .map_err(|_| "Unexpected server response.")?;
         if !ok {
             return Err(value["error"]
                 .as_str()
@@ -343,7 +343,7 @@ async fn start_host(host: &Host) -> Result<(), String> {
             component = "desktop",
             event = "bridge.spawn_failed",
             kind = ?error.kind(),
-            "Could not spawn the bridge"
+            "Could not spawn the Wisp server"
         );
         format!("Cannot start Wisp: {error}")
     })?;
@@ -351,7 +351,7 @@ async fn start_host(host: &Host) -> Result<(), String> {
         component = "desktop",
         event = "bridge.spawned",
         pid = process.id(),
-        "Spawned the bridge"
+        "Spawned the Wisp server"
     );
     *child = Some(process);
     host.mark_stop_requested(false);
@@ -401,7 +401,7 @@ impl Host {
                 component = "desktop",
                 event = "bridge.stop_marker_failed",
                 error = %error,
-                "Could not update the bridge stop marker"
+                "Could not update the server stop marker"
             );
         }
     }
@@ -429,7 +429,7 @@ impl Host {
             tracing::info!(
                 component = "desktop",
                 event = "bridge.stopped_elsewhere",
-                "The bridge was stopped on request by another Wisp process"
+                "The Wisp server was stopped on request by another Wisp process"
             );
             return Ok(None);
         }
@@ -457,7 +457,7 @@ async fn supervise_server(app: tauri::AppHandle) {
                         component = "desktop",
                         event = "bridge.exited_unexpectedly",
                         code = ?status.code(),
-                        "The bridge exited without a stop request"
+                        "The Wisp server exited without a stop request"
                     );
                 }
                 Ok(None) => continue,
@@ -466,7 +466,7 @@ async fn supervise_server(app: tauri::AppHandle) {
                         component = "desktop",
                         event = "bridge.supervise_failed",
                         error = %error,
-                        "Bridge supervision failed"
+                        "Wisp server supervision failed"
                     );
                     continue;
                 }
@@ -494,7 +494,7 @@ async fn supervise_server(app: tauri::AppHandle) {
                     component = "desktop",
                     event = "bridge.relaunched",
                     attempt = crashes,
-                    "Relaunched the bridge"
+                    "Relaunched the Wisp server"
                 );
             }
             Err(error) => tracing::error!(
@@ -502,7 +502,7 @@ async fn supervise_server(app: tauri::AppHandle) {
                 event = "bridge.relaunch_failed",
                 attempt = crashes,
                 error = %error,
-                "Could not relaunch the bridge"
+                "Could not relaunch the Wisp server"
             ),
         }
     }
@@ -538,7 +538,7 @@ async fn request_server_stop(host: &Host) -> Result<(), String> {
             Ok(_) => break,
             Err(error)
                 if error == "The Wisp service is not running."
-                    || error == "The Wisp bridge is not responding." =>
+                    || error == "The Wisp server is not responding." =>
             {
                 if !host.child_running()? {
                     return Ok(());
@@ -553,7 +553,7 @@ async fn request_server_stop(host: &Host) -> Result<(), String> {
     tracing::info!(
         component = "desktop",
         event = "bridge.stop_requested",
-        "Bridge accepted the stop request"
+        "The Wisp server accepted the stop request"
     );
     // The listener closes before the child releases SQLite and the agent.
     while host.child_running()? {
@@ -823,13 +823,13 @@ fn prepare_update() -> Result<(), String> {
             let process = OpenProcess(0x00100000, 0, pid as u32); // SYNCHRONIZE access only.
             if process.is_null() {
                 if GetLastError() != ERROR_INVALID_PARAMETER {
-                    return Err("Cannot wait for the previous Wisp bridge.".into());
+                    return Err("Cannot wait for the previous Wisp server.".into());
                 }
             } else {
                 let result = WaitForSingleObject(process, 20000);
                 CloseHandle(process);
                 if result != WAIT_OBJECT_0 {
-                    return Err("The previous Wisp bridge is still stopping.".into());
+                    return Err("The previous Wisp server is still stopping.".into());
                 }
             }
         }

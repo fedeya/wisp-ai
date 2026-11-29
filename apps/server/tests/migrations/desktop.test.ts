@@ -188,7 +188,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
           yield* TestClock.adjust('10 seconds');
           assert.strictEqual(
             failure(yield* Fiber.join(fiber)),
-            'The previous Wisp bridge is still stopping. Try again in a moment.',
+            'The previous Wisp server is still stopping. Try again in a moment.',
           );
           const requests = yield* Queue.takeAll(received);
           assert.strictEqual(requests.filter((request) => request === 'GET /status').length, 50);
