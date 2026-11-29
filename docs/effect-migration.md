@@ -1087,11 +1087,15 @@ its description; it is added here, with a link to that PR, after the PR merges.
       ([#490](https://github.com/fedeya/wisp-ai/pull/490), done in [#536](https://github.com/fedeya/wisp-ai/pull/536)). `turnFailureKind` reads the
       proxy's `ModelProxyFailure`, a provider's status or a broken model call
       from `TurnFailed's` causes; a turn that failed for another reason names none.
-- [ ] Session log: `session-message.ts` stores a tool's `content` output as
+- [x] Session log: `session-message.ts` stores a tool's `content` output as
       `Array(Unknown)`, and `session/replay.ts` checks the parts when it replays
       them ([#471](https://github.com/fedeya/wisp-ai/pull/471)). Giving the log's `ToolOutput` the part schema would
       reject a malformed row when the session loads instead; that changes which
-      stored rows load.
+      stored rows load (done in [#535](https://github.com/fedeya/wisp-ai/pull/535)). The parts decode when the session
+      loads; a result that does not decode still loads and replays as the
+      error text the model read before, so it never stops the rest of the
+      session. A new result whose parts JSON cannot hold is logged as a failed
+      call with that text.
 - [ ] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
       `ENOTDIR` code on the platform error's cause. A `Path` or `FileSystem`
       stat of each entry would say it directly, but pkg's snapshot `readdir` is
