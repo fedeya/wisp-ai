@@ -1,5 +1,4 @@
 // @effect-migrated allow=effectPromises: the agent engine settles a turn's result with a Promise, and apps/agent stays as it is in this change
-import { randomUUID } from 'node:crypto';
 import {
   Cause,
   Clock,
@@ -22,6 +21,7 @@ import {
   Scope,
   Stream,
 } from 'effect';
+import { SecureRandom } from 'effect/crypto';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
@@ -282,6 +282,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const capabilities = yield* CapabilitySettings;
   const telemetry = yield* UsageTelemetry;
   const publisher = yield* ReplyPublisher;
+  const random = yield* SecureRandom.SecureRandom;
   const { engine, ready, stopping, defaultModel, accountBusy, modelFailures } = options;
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? TURN_IDLE_TIMEOUT);
   const idleMinutes = Math.round(Duration.toMillis(idleTimeout) / 60_000) || 1;
@@ -395,7 +396,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           owner,
           characterKey: characterIdentity(context),
           text,
-          messageId: messageId ?? randomUUID(),
+          messageId: messageId ?? (yield* random.uuidV4()),
           now: yield* Clock.currentTimeMillis,
         };
         let running: TurnAlreadyRunning | undefined;

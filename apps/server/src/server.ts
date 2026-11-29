@@ -190,6 +190,7 @@ const turns = Turns.engineLayer.pipe(
     Models.modelFailuresLayer,
     chats,
     mcpCapabilities,
+    NodeCrypto.layerSecureRandom,
   ]),
 );
 const packets = Game.packetsLayer.pipe(
