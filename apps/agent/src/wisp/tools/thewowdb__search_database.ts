@@ -18,7 +18,6 @@ export default enabledTool(
       'Primary external catalog: search TheWoWDB for Forever items, spells, quests, NPCs or zones by name. Version is fixed to Forever by Wisp. Search first to resolve IDs, then thewowdb__get_database_entity for details. Preserve attribution, source links and build; missing results are missing coverage, not proof of absence.',
     inputSchema: effectToolInput(Database.databaseSearch, {
       parseOptions: rejectUnknownKeys,
-      layout: 'zod',
     }),
     label: {
       start: ({ kind }) => 'Searching Forever ' + kind + ' database',

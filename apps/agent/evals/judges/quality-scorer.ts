@@ -36,7 +36,7 @@ const keys = Record.keys(criteria);
 const score = IntBetween(0, 2);
 const grades = Schema.Struct({ ...Record.map(criteria, () => score), notes: Schema.String });
 // The judge's structured output, with the JSON Schema zod wrote for it.
-const gradesOutput = effectToolInput(grades, { layout: 'zod' });
+const gradesOutput = effectToolInput(grades);
 const decodeGrades = Schema.decodeUnknownSync(grades);
 
 /** The judge: the eval model through the eval bridge, at the grading effort. */
