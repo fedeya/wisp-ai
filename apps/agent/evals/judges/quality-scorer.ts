@@ -7,7 +7,6 @@ import type { JudgeHarnessInput, ToolCall } from 'vitest-evals';
 import { Effect, Record, Schema } from 'effect';
 import { IntBetween } from '../../src/contract/tool-inputs.ts';
 import { connectionModel } from '../../src/models/connection-model.ts';
-import { hostSend } from '../../src/models/session-models.ts';
 import { evalModelHost } from '../runtime/model-host.ts';
 import { effectToolInput } from '@wisp/agent/tool';
 import type { WispInput } from '../runtime/harness.ts';
@@ -44,10 +43,12 @@ const decodeGrades = Schema.decodeUnknownSync(grades);
 export function judgeModel(origin: string, token: string, model: string) {
   const effort = process.env.WISP_GRADE_EFFORT || 'medium';
   return wrapLanguageModel({
-    model: connectionModel(
-      { model, effort },
-      hostSend(evalModelHost({ origin, token }), Effect.runPromise),
-      async () => false,
+    model: Effect.runSync(
+      connectionModel(
+        { model, effort },
+        evalModelHost({ origin, token }).send,
+        Effect.succeed(false),
+      ),
     ),
     middleware: {
       specificationVersion: 'v4',

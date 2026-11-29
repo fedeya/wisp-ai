@@ -95,7 +95,7 @@ export class AgentEngine extends Context.Service<
         emit: Emit,
       ) {
         const selected = yield* models.selected(session);
-        const model = models.model(session, selected, false);
+        const model = yield* models.model(session, selected, false);
         const loaded = yield* history.load(session);
         if (!(yield* compactHistory(history, session, loaded, model, selected.model, emit))) {
           return yield* new CompactionFailed();

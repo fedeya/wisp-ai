@@ -5,8 +5,7 @@ import { Schema } from 'effect';
 import { generateText } from 'ai';
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 
-import { connectionModel } from '../src/models/connection-model.ts';
-import { fetchSend } from './model-send.ts';
+import { fetchSend, searchEnabled, testModel } from './model-send.ts';
 import { withAnthropicCache } from '../src/models/prompt-cache.ts';
 
 const cached = { anthropic: { cacheControl: { type: 'ephemeral' } } };
@@ -83,7 +82,7 @@ test('an Anthropic connection sends the breakpoints as cache_control', async () 
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('The test server has no port.');
     const origin = 'http://127.0.0.1:' + address.port;
-    const model = connectionModel(
+    const model = testModel(
       {
         model: 'anthropic/claude-test',
         effort: 'provider-default',
@@ -92,7 +91,7 @@ test('an Anthropic connection sends the breakpoints as cache_control', async () 
         modelId: 'claude-test',
       },
       fetchSend(origin),
-      async () => false,
+      searchEnabled(false),
       'cache-key',
     );
     await generateText({
