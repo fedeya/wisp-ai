@@ -2,7 +2,7 @@
   "apps/server": {
     "zodImports": 0,
     "honoImports": 0,
-    "nodeIoImports": 3,
+    "nodeIoImports": 1,
     "fetchCalls": 0,
     "timers": 1,
     "processEnv": 0,
