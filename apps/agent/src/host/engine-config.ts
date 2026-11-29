@@ -2,11 +2,8 @@
 import { Context } from 'effect';
 import type { ToolStub } from '../tools/turn-tools.ts';
 
-/** What the engine needs from its host. */
+/** What the engine needs from its host besides the ports. */
 export interface EngineHost {
-  /** The bridge's loopback agent endpoint and its token. */
-  readonly origin: () => string;
-  readonly token: string;
   /** Evals answer tools from fixtures: a stub result replaces the tool's own. */
   readonly stub?: ToolStub;
 }

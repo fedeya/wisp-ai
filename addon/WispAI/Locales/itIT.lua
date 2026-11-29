@@ -245,7 +245,7 @@ ns.Locales.itIT = {
     ["memory.character"] = "Personaggio",
     ["memory.editTitle"] = "Modifica ricordo salvato",
     ["integrations.title"] = "Integrazioni",
-    ["integrations.waiting"] = "In attesa del bridge...",
+    ["integrations.waiting"] = "In attesa del server...",
     ["integrations.savingChanges"] = "Salvataggio modifiche...",
     ["integrations.hint"] = "Le nuove chiamate usano queste impostazioni. Quelle in corso possono terminare.",
 
@@ -276,7 +276,7 @@ ns.Locales.itIT = {
     ["link.viewQuest"] = "Clicca per vedere la missione. Maiusc-clic per collegarla.",
 
     -- Message rows
-    ["message.waitingBridge"] = "In attesa del bridge",
+    ["message.waitingBridge"] = "In attesa del server",
     ["message.retry"] = "Riprova",
     ["message.toolInput"] = "Input",
     ["message.toolResult"] = "Risultato",

@@ -29,9 +29,7 @@ import { Jwk, Jwt } from 'effect/jose';
 import { TestClock } from 'effect/testing';
 import * as ChatGPTAuth from '../../src/auth/index.ts';
 import { MAX_ID_TOKEN_LENGTH } from '../../src/auth/issuer.ts';
-import { thrownFailureKind } from '#/models';
 import { SecretVault } from '../../src/platform/secret-vault.ts';
-import { promiseChatGPTAuth } from '../../src/runtime.ts';
 
 const HostFile = Schema.fromJsonString(Schema.Struct({ hostId: Schema.String }));
 
@@ -267,18 +265,6 @@ const fixture = Effect.gen(function* () {
 const eventually = <E, R>(check: Effect.Effect<boolean, E, R>) =>
   TestClock.withLive(
     check.pipe(Effect.repeat({ until: (done) => done, schedule: Schedule.spaced('10 millis') })),
-  );
-
-/** A controller standing in for an unmigrated caller's signal, such as the model proxy's. */
-const stopper = () => new AbortController();
-
-/** Settles a Promise from the adapter into a value or the rejection it carried. */
-const run = <A>(promise: () => Promise<A>) =>
-  Effect.promise(() =>
-    promise().then(
-      (value) => ({ ok: true as const, value }),
-      (error: unknown) => ({ ok: false as const, error }),
-    ),
   );
 
 layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSignature, FetchHttpClient.layer))(
@@ -706,70 +692,6 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSignature, FetchHttpCli
           const next = yield* f.start();
           assert.strictEqual(next.searchParams.get('client_id'), 'oaiapp_one');
         }),
-    );
-
-    it.effect('the Promise adapter rejects with what the unmigrated consumers check', () =>
-      Effect.gen(function* () {
-        const f = yield* fixture;
-        const auth = promiseChatGPTAuth(f.auth, yield* Effect.context<never>());
-        assert.isFalse(auth.pending);
-        const signedOut = yield* run(() => auth.accessToken());
-        assert.isFalse(signedOut.ok);
-        const error = signedOut.ok ? undefined : signedOut.error;
-        assert.instanceOf(error, ChatGPTAuth.ChatGPTAuthError);
-        assert.instanceOf(error, Error);
-        assert.strictEqual(error instanceof Error ? error.name : undefined, 'ChatGPTAuthError');
-        assert.strictEqual(
-          error instanceof ChatGPTAuth.ChatGPTAuthError ? error._tag : undefined,
-          'ChatGPTAuthError',
-        );
-        assert.strictEqual(
-          error instanceof Error ? error.message : undefined,
-          'Sign in with ChatGPT in Wisp desktop.',
-        );
-        assert.strictEqual(thrownFailureKind(error), 'auth');
-
-        const { authorizationUrl } = yield* Effect.promise(() => auth.beginSignIn());
-        f.issuer.nonce = new URL(authorizationUrl).searchParams.get('nonce') ?? '';
-        assert.isTrue(auth.pending);
-        yield* f.redirect(new URL(authorizationUrl));
-        assert.strictEqual(auth.state().status, 'connected');
-        assert.strictEqual(yield* Effect.promise(() => auth.accessToken()), 'access-private');
-
-        const answered = yield* Effect.promise(() =>
-          auth
-            .authorized('https://api.openai.com/v1/responses', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: '{}',
-            })
-            .then((response) => response.text()),
-        );
-        assert.strictEqual(answered, JSON.stringify({ answered: 'Bearer access-private' }));
-
-        f.issuer.api = 'unreachable';
-        const offline = yield* run(() => auth.models());
-        const failure = offline.ok ? undefined : offline.error;
-        assert.instanceOf(failure, TypeError);
-        assert.strictEqual(failure instanceof Error ? failure.message : undefined, 'fetch failed');
-        assert.strictEqual(thrownFailureKind(failure), 'network');
-
-        f.issuer.api = 'stalled';
-        const controller = stopper();
-        const reason = new DOMException('The operation timed out.', 'TimeoutError');
-        const stalled = yield* run(() =>
-          auth.authorized('https://api.openai.com/v1/responses', {
-            method: 'POST',
-            body: '{}',
-            signal: controller.signal,
-          }),
-        ).pipe(Effect.forkChild);
-        yield* TestClock.withLive(Effect.sleep('20 millis'));
-        controller.abort(reason);
-        const aborted = yield* Fiber.join(stalled);
-        assert.strictEqual(aborted.ok ? undefined : aborted.error, reason);
-        assert.strictEqual(thrownFailureKind(aborted.ok ? undefined : aborted.error), 'timeout');
-      }),
     );
   },
 );

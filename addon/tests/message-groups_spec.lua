@@ -196,7 +196,7 @@ for _, surfaceName in ipairs({ "main", "inline" }) do
             UI_TEST.now = 15
             delivery.scripts.OnUpdate(delivery)
             assert(
-                delivery.waiting:IsShown() and delivery.waiting:GetText() == "Waiting for bridge"
+                delivery.waiting:IsShown() and delivery.waiting:GetText() == "Waiting for server"
             )
             assert(question:GetHeight() == bubbleHeight + delivery:GetHeight())
             pending.acknowledged = true

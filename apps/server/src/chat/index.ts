@@ -1,4 +1,5 @@
 // @effect-migrated
+export { make as makeTitleAccess } from './agent-access.ts';
 export { CharacterKeys, layer as characterKeysLayer } from './character-keys.ts';
 export { createCharacterAdoption } from './character-adoption.ts';
 export { accountModel, chooseChatModel, resolveDefaultModel } from './chat-model.ts';
@@ -21,12 +22,7 @@ export {
   withConversationHistory,
 } from './context.ts';
 export type { CharacterProfile } from './context.ts';
-export {
-  conversationTitle,
-  TITLE_INSTRUCTIONS,
-  titleFromCompletion,
-  titleRequest,
-} from './conversation-title.ts';
+export { TITLE_INSTRUCTIONS, titleFromCompletion, titleRequest } from './conversation-title.ts';
 export { applyEvent } from './events.ts';
 export { linkedReferences } from './references.ts';
 export { PresentationRejected, ReplyProjection } from './replies/projection.ts';

@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { Effect, Exit, Scope } from 'effect';
 import type { TestProject } from 'vitest/node';
-import type { AgentHost } from '../../src/host/agent-host.ts';
+import type { EvalModels } from './model-host.ts';
 import { startModelBridge } from './model-bridge.ts';
 
 declare module 'vitest' {
   interface ProvidedContext {
-    evalBridge: AgentHost & { model: string };
+    evalBridge: EvalModels & { model: string };
   }
 }
 

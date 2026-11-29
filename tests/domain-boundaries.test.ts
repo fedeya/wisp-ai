@@ -21,7 +21,6 @@ const rootFiles = new Set([
   'errors.ts',
   'json-file.ts',
   'logger.ts',
-  'loopback-server.ts',
   'main.ts',
   'runtime-resources.ts',
   'runtime.ts',
