@@ -76,5 +76,5 @@ export const savedPanels = Effect.flatMap(Sql.SqlDatabase, ({ db }) =>
     .select()
     .from(panels)
     .orderBy(panels.sortIndex)
-    .pipe(Effect.map((rows) => rows.map(decodePanel))),
+    .pipe(Effect.flatMap((rows) => Effect.forEach(rows, decodePanel))),
 );

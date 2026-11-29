@@ -1,6 +1,16 @@
 // @effect-migrated
 import { and, asc, desc, eq, lte, ne, or, sql } from 'drizzle-orm';
-import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect';
+import {
+  Array as Arr,
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Schema,
+  Stream,
+} from 'effect';
 import { SecureRandom } from 'effect/crypto';
 import {
   matchesRoutineEvent,
@@ -9,6 +19,7 @@ import {
   type RoutineInput,
   type RoutineRun,
 } from '@wisp/protocol/routines';
+import { CorruptRecord, decodeSkippingCorrupt, logSkipped } from '@wisp/db/corrupt-record';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { routineRuns, routines } from '@wisp/db/schema';
@@ -71,12 +82,16 @@ export class RoutineRepository extends Context.Service<
       id: string,
       characterKey?: string,
     ) => Effect.Effect<Option.Option<RoutineRun>, RoutineStorageError>;
-    /** Saves, pauses, resumes or removes a routine; answers the character's routines. */
+    /**
+     * Saves, pauses, resumes or removes a routine; answers the character's
+     * routines. Saving over, pausing or resuming a damaged routine fails with
+     * `CorruptRecord` and leaves it as it is.
+     */
     readonly mutate: (
       characterKey: string,
       input: RoutineInput,
       sourceChatId?: string,
-    ) => Effect.Effect<Routine[], RoutineRejected | RoutineStorageError>;
+    ) => Effect.Effect<Routine[], RoutineRejected | RoutineStorageError | CorruptRecord>;
     /** Marks the character's enabled routines that `event` triggers as pending. */
     readonly observe: (
       characterKey: string,
@@ -122,6 +137,23 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const mutated = yield* PubSub.unbounded<void>();
 
+  /** Each saved routine of `rows` with its row; a damaged one is logged and left out. */
+  const decodeRows = (rows: readonly RoutineRow[]) =>
+    decodeSkippingCorrupt(rows, (saved) =>
+      decodeRoutine(saved).pipe(Effect.map((routine) => ({ saved, routine }))),
+    );
+
+  /** The saved routine of `saved`, or none when it is damaged, which is logged. */
+  const decodeOrSkip = (saved: RoutineRow | undefined) =>
+    saved === undefined
+      ? Effect.succeedNone
+      : decodeRoutine(saved).pipe(
+          Effect.asSome,
+          Effect.catchTag('CorruptRecord', (error) =>
+            logSkipped(error).pipe(Effect.as(Option.none<Routine>())),
+          ),
+        );
+
   const list = Effect.fn('RoutineRepository.list')((characterKey?: string) =>
     db
       .select()
@@ -129,8 +161,8 @@ const make = Effect.gen(function* () {
       .where(characterKey === undefined ? undefined : eq(routines.characterKey, characterKey))
       .orderBy(routines.sortIndex)
       .pipe(
-        Effect.map((rows) => rows.map(decodeRoutine)),
         Effect.mapError(readFailure),
+        Effect.flatMap((rows) => decodeSkippingCorrupt(rows, decodeRoutine)),
       ),
   );
 
@@ -149,8 +181,8 @@ const make = Effect.gen(function* () {
         .orderBy(desc(routineRuns.sortIndex))
         .limit(Math.max(1, Math.min(200, Math.floor(limit))))
         .pipe(
-          Effect.map((rows) => rows.reverse().map(decodeRun)),
           Effect.mapError(readFailure),
+          Effect.flatMap((rows) => decodeSkippingCorrupt(rows.reverse(), decodeRun)),
         ),
   );
 
@@ -166,8 +198,10 @@ const make = Effect.gen(function* () {
       )
       .get()
       .pipe(
-        Effect.map((row) => Option.map(Option.fromUndefinedOr(row), decodeRun)),
         Effect.mapError(readFailure),
+        // A damaged run reads as missing, as it does in `history`.
+        Effect.flatMap((row) => decodeSkippingCorrupt(row === undefined ? [] : [row], decodeRun)),
+        Effect.map(Arr.head),
       ),
   );
 
@@ -176,6 +210,18 @@ const make = Effect.gen(function* () {
       .select()
       .from(routines)
       .where(and(eq(routines.characterKey, characterKey), eq(routines.id, id)))
+      .get();
+
+  /** The run's identity and start, from its columns, so a run whose other fields are damaged still ends. */
+  const runOf = (tx: SqlOrm, id: string) =>
+    tx
+      .select({
+        characterKey: routineRuns.characterKey,
+        routineId: routineRuns.routineId,
+        startedAt: routineRuns.startedAt,
+      })
+      .from(routineRuns)
+      .where(eq(routineRuns.id, id))
       .get();
 
   const update = (tx: SqlOrm, saved: RoutineRow, value: Routine) =>
@@ -206,7 +252,8 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (input.operation === 'save') {
             const saved = yield* row(tx, characterKey, input.routine.id);
-            const old = saved && decodeRoutine(saved);
+            // A damaged routine is not written over: the save fails with `CorruptRecord`.
+            const old = saved && (yield* decodeRoutine(saved));
             if (!old && (yield* list(characterKey)).length >= 20) {
               return yield* new RoutineRejected({
                 message: 'Keep at most 20 routines per character',
@@ -232,15 +279,17 @@ const make = Effect.gen(function* () {
               return yield* new RoutineRejected({ message: 'Routine not found' });
             }
             if (input.operation === 'remove') {
+              // Removing needs nothing from the row, so a damaged routine can be removed.
               yield* tx
                 .delete(routines)
                 .where(and(eq(routines.characterKey, characterKey), eq(routines.id, input.id)));
             } else {
+              const routine = yield* decodeRoutine(saved);
               yield* update(tx, saved, {
-                ...decodeRoutine(saved),
+                ...routine,
                 enabled: input.operation === 'resume',
                 pending: undefined,
-                nextAt: now + interval(decodeRoutine(saved).triggers),
+                nextAt: now + interval(routine.triggers),
                 updatedAt: now,
               });
             }
@@ -265,8 +314,7 @@ const make = Effect.gen(function* () {
             .select()
             .from(routines)
             .where(and(eq(routines.characterKey, characterKey), eq(routines.enabled, true)));
-          for (const saved of rows) {
-            const routine = decodeRoutine(saved);
+          for (const { saved, routine } of yield* decodeRows(rows)) {
             if (routine.triggers.some((t) => matchesRoutineEvent(t, event))) {
               yield* update(tx, saved, {
                 ...routine,
@@ -286,7 +334,7 @@ const make = Effect.gen(function* () {
       const id = 'routine-' + (yield* random.uuidV4());
       return yield* transact((tx) =>
         Effect.gen(function* () {
-          const saved = yield* tx
+          const due = yield* tx
             .select()
             .from(routines)
             .where(
@@ -303,13 +351,14 @@ const make = Effect.gen(function* () {
             .orderBy(
               asc(sql`json_extract(${routines.content}, '$.lastStartedAt')`),
               routines.sortIndex,
-            )
-            .limit(1)
-            .get();
-          if (!saved) {
+            );
+          // The first due routine that is not damaged; a damaged one would otherwise
+          // be picked again on every tick and hold the others back.
+          const first = Arr.head(yield* decodeRows(due));
+          if (Option.isNone(first)) {
             return Option.none<ClaimedRoutine>();
           }
-          const routine = decodeRoutine(saved);
+          const { saved, routine } = first.value;
           const event = routine.pending || { event: 'interval', values: {}, at: now };
           const next = {
             ...routine,
@@ -362,23 +411,24 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       yield* transact((tx) =>
         Effect.gen(function* () {
-          const run = yield* getRun(id);
-          if (Option.isNone(run)) {
+          const run = yield* runOf(tx, id);
+          if (!run) {
             return;
           }
           yield* tx
             .update(routineRuns)
             .set({ status, summary: summary.slice(0, 1500), finishedAt: now })
             .where(eq(routineRuns.id, id));
-          const saved = yield* row(tx, run.value.characterKey, run.value.routineId);
-          const routine = saved && decodeRoutine(saved);
+          const saved = yield* row(tx, run.characterKey, run.routineId);
+          const routine = yield* decodeOrSkip(saved);
           if (
             status === 'done' &&
             saved &&
-            routine?.once &&
-            routine.updatedAt <= run.value.startedAt
+            Option.isSome(routine) &&
+            routine.value.once &&
+            routine.value.updatedAt <= run.startedAt
           ) {
-            yield* update(tx, saved, { ...routine, enabled: false, pending: undefined });
+            yield* update(tx, saved, { ...routine.value, enabled: false, pending: undefined });
           }
         }),
       );
@@ -396,16 +446,16 @@ const make = Effect.gen(function* () {
     (id: string, event: PendingEvent) =>
       transact((tx) =>
         Effect.gen(function* () {
-          const run = yield* getRun(id);
-          if (Option.isNone(run)) {
+          const run = yield* runOf(tx, id);
+          if (!run) {
             return;
           }
-          const saved = yield* row(tx, run.value.characterKey, run.value.routineId);
-          const routine = saved && decodeRoutine(saved);
-          if (saved && routine && routine.updatedAt <= run.value.startedAt) {
+          const saved = yield* row(tx, run.characterKey, run.routineId);
+          const routine = yield* decodeOrSkip(saved);
+          if (saved && Option.isSome(routine) && routine.value.updatedAt <= run.startedAt) {
             yield* update(tx, saved, {
-              ...routine,
-              pending: routine.pending ?? event,
+              ...routine.value,
+              pending: routine.value.pending ?? event,
               lastStartedAt: undefined,
             });
           }
@@ -441,6 +491,8 @@ const make = Effect.gen(function* () {
 /**
  * The routine repository on the application database, once the legacy JSON is
  * imported (`ProductImport`). Building it marks the runs left running by a
- * previous Wisp as interrupted.
+ * previous Wisp as interrupted. Rows are checked against their schemas when
+ * read: a read that lists them leaves a damaged one out and logs it, and a
+ * change to a damaged routine other than removing it fails with `CorruptRecord`.
  */
 export const layer = Layer.effect(RoutineRepository, make);
