@@ -1,6 +1,6 @@
 // @effect-migrated
 import { expect, layer } from '@effect/vitest';
-import { Context, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect';
+import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { layerSecureRandom } from '@effect/platform-node/NodeCrypto';
 import { layer as nodeServices } from '@effect/platform-node/NodeServices';
@@ -97,7 +97,9 @@ const doubles = Layer.unwrap(
       Layer.succeed(
         AccountOperations,
         AccountOperations.of({
+          busy: Effect.succeed(false),
           run: (operation) => record('account').pipe(Effect.andThen(operation)),
+          completed: Stream.empty,
           saveModel: (model) => record('saveModel ' + model),
         }),
       ),

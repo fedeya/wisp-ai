@@ -7,3 +7,4 @@ export type { ModelProvider } from './connections.ts';
 export { ModelConnectionError, ModelRequestError } from './errors.ts';
 export { httpFailureKind, ModelFailures } from './model-failures.ts';
 export { proxyChatGPT } from './proxy.ts';
+export { layer as sessionCatalogLayer } from './session-catalog.ts';
