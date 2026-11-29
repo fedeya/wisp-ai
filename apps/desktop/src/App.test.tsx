@@ -918,6 +918,26 @@ test('routines replace suggestion toggles and expose run history with character-
   );
   await fireEvent.click(screen.getByRole('button', { name: 'Open in game' }));
   await waitFor(() => expect(request).toHaveBeenCalledWith('/routines/open', { id: 'run-one' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete' }).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  const confirmation = within(await screen.findByRole('alertdialog'));
+  expect(confirmation.getByText('Delete “Mage review”?')).toBeTruthy();
+  expect(request).not.toHaveBeenCalledWith(
+    '/routines/action',
+    expect.objectContaining({ operation: 'remove' }),
+  );
+  fireEvent.click(confirmation.getByRole('button', { name: 'Confirm' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/routines/action', {
+      characterKey: routine.characterKey,
+      id: 'mage-review',
+      operation: 'remove',
+    }),
+  );
+  await screen.findByText('Routine deleted.');
 });
 
 test('provider-neutral navigation and per-chat default model controls use the server contract', async () => {

@@ -21,6 +21,8 @@ import { createStore } from 'zustand/vanilla';
 import { native, type DesktopInfo, type Mcp, type Model, type Panel, type Status } from './api';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
 import { layer as serverLayer, Server } from './api/server';
+import type { ServerClient } from './api/server';
+import type { ServerFailure } from './api/calls';
 import {
   serverCallWith,
   entered,
@@ -32,7 +34,8 @@ import {
 } from './api/calls';
 import * as ServerLifecycle from './server-lifecycle';
 
-type Confirmation = { label: string; run: () => Promise<unknown> };
+/** A destructive action the player confirms first; the dialog runs `action` with `run`. */
+type Confirmation = { label: string; action: Effect.Effect<unknown, never, DesktopSession> };
 type DesktopState = {
   status: Status | null;
   info: DesktopInfo | null;
@@ -340,6 +343,13 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       loadModels,
       /** A typed server request, such as `call((client) => client.auth.cancel())`. */
       call: serverCall,
+      /** A server request as a write the store shows as busy: `work` over `call`. */
+      write: <A, E extends ServerFailure>(
+        label: string,
+        request: (client: ServerClient) => Effect.Effect<A, E>,
+        success?: string | null,
+        target?: string,
+      ) => work(label, serverCall(request), success, target),
       /**
        * Runs an operation for as long as the session lives, whatever started it:
        * a write a dialog started still finishes after the dialog closes.
@@ -462,6 +472,15 @@ export class DesktopSession extends Context.Service<
   Effect.Success<ReturnType<typeof makeSession>>
 >()('@wisp/desktop/DesktopSession') {}
 
+/**
+ * An operation on the desktop session, such as
+ * `withDesktopSession((session) => session.panelAction(panel, 'remove'))`.
+ * It is `DesktopSession.use`, which React's hook rules mistake for `use`.
+ */
+export const withDesktopSession = <A, E, R>(
+  operation: (session: DesktopSession['Service']) => Effect.Effect<A, E, R>,
+) => Effect.flatMap(Effect.service(DesktopSession), operation);
+
 function createDesktopSession() {
   let disposed = false;
 
@@ -554,7 +573,7 @@ function createDesktopSession() {
         update({
           confirm: {
             label: `Remove “${server.name}”?`,
-            run: () => settle(Effect.map(operations.removeMcp(server), Option.isSome), false),
+            action: operations.removeMcp(server),
           },
         });
       },

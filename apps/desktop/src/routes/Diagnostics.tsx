@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { desktop } from '../api';
+import { nativeCall } from '../api/calls';
 import { ActionProgress } from '../components/ui/ActionProgress';
 import Icon from '../components/ui/Icon';
 import { Button, Card } from '../components/ui/Controls';
-import { desktopReadiness } from '../desktop-controller';
-import { useDesktop } from '../use-desktop';
+import { desktopReadiness, withDesktopSession } from '../desktop-controller';
+import { useDesktop, useDesktopRun } from '../use-desktop';
 import { diagnosticsReport } from './diagnostics-report';
 
 export default function Diagnostics() {
   const app = useDesktop((state) => ({
     busyTarget: state.busyTarget,
     busy: state.busy,
-    work: state.actions.work,
     connectionError: state.connectionError,
     logs: state.logs,
     info: state.info,
@@ -20,6 +19,7 @@ export default function Diagnostics() {
     showLogs: state.actions.showLogs,
   }));
   const { showLogs } = app;
+  const run = useDesktopRun();
   const [copied, setCopied] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
@@ -70,7 +70,15 @@ export default function Diagnostics() {
             <Icon name="refresh" size={16} />
             Refresh
           </Button>
-          <Button onClick={() => app.work('Opening logs', () => desktop('open_logs'))}>
+          <Button
+            onClick={() =>
+              void run(
+                withDesktopSession((session) =>
+                  session.work('Opening logs', nativeCall('open_logs')),
+                ),
+              )
+            }
+          >
             Open folder
           </Button>
         </div>
