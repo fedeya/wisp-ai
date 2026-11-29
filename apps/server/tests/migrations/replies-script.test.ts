@@ -98,4 +98,25 @@ layer(NodeServices.layer)('scripts/migrate-replies.ts', (it) => {
       assert.isUndefined(chat?.messages[1]?.references);
     }),
   );
+
+  it.effect('refuses a working turn that only the legacy chats.json held', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-migrate-replies-' });
+      yield* fs.makeDirectory(path.join(root, 'runtime'));
+      // No database yet: loading the chats imports this file first.
+      yield* fs.writeFileString(
+        path.join(root, 'runtime', 'chats.json'),
+        JSON.stringify([legacyReply, { ...newChat('working', 'game'), status: 'working' }]),
+      );
+      const ran = yield* migrateRepliesIn(root);
+      assert.strictEqual(ran.code, 1);
+      assert.match(
+        ran.stderr.split('\n')[0] ?? '',
+        /Wait for active turns and stop Wisp before migrating\.$/,
+      );
+      assert.deepStrictEqual(yield* backups(root), []);
+    }),
+  );
 });
