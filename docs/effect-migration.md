@@ -1024,14 +1024,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
       its mark from the same clock, and the tests use `TestClock`. It replaces
       `LatestFailures`, which only wrapped it
       ([#479](https://github.com/fedeya/wisp-ai/pull/479), done in [#490](https://github.com/fedeya/wisp-ai/pull/490)).
-- [ ] Model failures: carry the failure kind in the turn's error instead of the
+- [x] Model failures: carry the failure kind in the turn's error instead of the
       `ModelFailures` side store, then delete `ModelFailures`. The proxy records
       a failure's kind per session and the turn runner reads it back with
       `since`, because the AI SDK wraps the proxy's fetch rejection and the kind
       is lost on the way. The runner can recover it from the error's `cause`
       chain. It removes `modelFailuresLayer`, the proxy's recorder and the
       runner's `modelFailures` option; the owner agreed to it on 2026-11-29
-      ([#490](https://github.com/fedeya/wisp-ai/pull/490)).
+      ([#490](https://github.com/fedeya/wisp-ai/pull/490), done in [#536](https://github.com/fedeya/wisp-ai/pull/536)). `turnFailureKind` reads the
+      proxy's `ModelProxyFailure`, a provider's status or a broken model call
+      from `TurnFailed's` causes; a turn that failed for another reason names none.
 - [ ] Session log: `session-message.ts` stores a tool's `content` output as
       `Array(Unknown)`, and `session/replay.ts` checks the parts when it replays
       them ([#471](https://github.com/fedeya/wisp-ai/pull/471)). Giving the log's `ToolOutput` the part schema would
