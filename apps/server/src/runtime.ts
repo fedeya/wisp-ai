@@ -36,9 +36,8 @@ import {
 } from './http/desktop.ts';
 import { authHandlers } from './auth/api.ts';
 import { AccountOperations } from './auth/accounts.ts';
-import { connectionHandlers } from './models/api.ts';
+import { connectionHandlers, modelHandlers } from './models/api.ts';
 import { searchHandlers } from './integrations/search/api.ts';
-import { capabilityHandlers } from './capabilities/api.ts';
 import { mcpHandlers } from './integrations/mcp/api.ts';
 import { panelHandlers } from './panels/api.ts';
 import { routineHandlers } from './routines/api.ts';
@@ -756,7 +755,7 @@ export const makeServer = Effect.fn('Server.make')(
           authHandlers,
           connectionHandlers,
           searchHandlers,
-          capabilityHandlers,
+          modelHandlers,
           mcpHandlers,
           panelHandlers,
           routineHandlers,

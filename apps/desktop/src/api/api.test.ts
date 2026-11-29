@@ -10,7 +10,7 @@ beforeEach(() => vi.clearAllMocks());
 
 test('invalid desktop commands are rejected before crossing IPC', async () => {
   await expect(
-    callServer((client) => client.integrations.set({ payload: { id: '', enabled: true } })),
+    callServer((client) => client.mcps.setCapability({ payload: { id: '', enabled: true } })),
   ).rejects.toBeInstanceOf(Schema.SchemaError);
   await expect(
     callServer((client) =>
@@ -40,7 +40,7 @@ test('malformed replies and native info do not become trusted UI state', async (
 test('the typed client forwards through the Rust server command', async () => {
   vi.mocked(invoke).mockResolvedValue({ ok: true, model: 'sol' });
   await expect(
-    callServer((client) => client.auth.model({ payload: { model: 'sol' } })),
+    callServer((client) => client.models.setDefault({ payload: { model: 'sol' } })),
   ).resolves.toEqual({ ok: true, model: 'sol' });
   expect(invoke).toHaveBeenCalledWith('server_request', {
     method: 'POST',
@@ -55,7 +55,7 @@ test('the typed client forwards through the Rust server command', async () => {
     body: null,
   });
   vi.mocked(invoke).mockResolvedValue({ models: [] });
-  await callServer((client) => client.auth.models());
+  await callServer((client) => client.models.list());
   expect(invoke).toHaveBeenLastCalledWith('server_request', {
     method: 'GET',
     route: '/auth/models',
@@ -87,7 +87,7 @@ test('what the player entered is sent as the server decodes it', async () => {
 test('server failures reject with the server message', async () => {
   vi.mocked(invoke).mockRejectedValue('Choose an available model.');
   await expect(
-    callServer((client) => client.auth.model({ payload: { model: 'nope' } })),
+    callServer((client) => client.models.setDefault({ payload: { model: 'nope' } })),
   ).rejects.toBe('Choose an available model.');
 });
 test('every native reply is decoded with its command contract', async () => {

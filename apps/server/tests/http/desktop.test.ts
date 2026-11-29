@@ -12,7 +12,6 @@ import { WebSearch } from '#/integrations/search';
 import { initialSession, layerFrom, SessionState } from '#/session';
 import { authHandlers } from '../../src/auth/api.ts';
 import { ChatGPTAuth } from '../../src/auth/chatgpt.ts';
-import { capabilityHandlers } from '../../src/capabilities/api.ts';
 import { HostOperationError } from '../../src/errors.ts';
 import { featureHandlers } from '../../src/features/api.ts';
 import { Features } from '../../src/features/flags.ts';
@@ -28,7 +27,7 @@ import { mcpHandlers } from '../../src/integrations/mcp/api.ts';
 import { McpCapabilities } from '../../src/integrations/mcp/mcp-capabilities.ts';
 import { searchHandlers } from '../../src/integrations/search/api.ts';
 import { SimulationCharacter, simulatorHandlers } from '../../src/integrations/simulation/api.ts';
-import { connectionHandlers } from '../../src/models/api.ts';
+import { connectionHandlers, modelHandlers } from '../../src/models/api.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import { panelHandlers } from '../../src/panels/api.ts';
 import { PanelRepository } from '../../src/panels/repo.ts';
@@ -190,7 +189,7 @@ const desktop = Layer.effect(
           authHandlers,
           connectionHandlers,
           searchHandlers,
-          capabilityHandlers,
+          modelHandlers,
           mcpHandlers,
           panelHandlers,
           routineHandlers,
