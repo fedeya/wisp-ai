@@ -1030,11 +1030,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       chain. It removes `modelFailuresLayer`, the proxy's recorder and the
       runner's `modelFailures` option; the owner agreed to it on 2026-11-29
       ([#490](https://github.com/fedeya/wisp-ai/pull/490)).
-- [ ] Session log: `session-message.ts` stores a tool's `content` output as
+- [x] Session log: `session-message.ts` stores a tool's `content` output as
       `Array(Unknown)`, and `session/replay.ts` checks the parts when it replays
       them ([#471](https://github.com/fedeya/wisp-ai/pull/471)). Giving the log's `ToolOutput` the part schema would
       reject a malformed row when the session loads instead; that changes which
-      stored rows load.
+      stored rows load (done in [#535](https://github.com/fedeya/wisp-ai/pull/535)). A malformed row fails the load
+      with `HistoryError`, and a new result whose parts JSON cannot hold is
+      logged as a failed call with the text its replay read before.
 - [ ] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
       `ENOTDIR` code on the platform error's cause. A `Path` or `FileSystem`
       stat of each entry would say it directly, but pkg's snapshot `readdir` is
