@@ -39,7 +39,12 @@ simulation adapters). Effect code calls it directly.
    callbacks (`createX({ changed, saveChats, ... })`) are not used.
 4. **Observable state, not callbacks.** Shared state lives in a service backed
    by `SubscriptionRef`. Whatever reacts to it (the addon snapshot publisher,
-   chat persistence) subscribes to its changes; nothing calls `changed()`.
+   chat persistence) subscribes to its changes; nothing calls `changed()`. A
+   command that has to finish before the caller goes on is a port, not a
+   subscription: the turn runner's `ReplyPublisher.publishNow` (implemented by
+   `SnapshotPublisher.flush`) is awaited, because a subscriber could publish
+   after the next engine event replaced the preview it was meant to show
+   ([#422](https://github.com/fedeya/wisp-ai/pull/422)).
 5. **Typed failures.** Expected failures are `Schema.TaggedError`s in the error
    channel. `Error` and `unknown` error types appear only at a boundary that
    maps them right away.
@@ -158,7 +163,7 @@ and `auth/`; and `integrations/` holds settings that every domain reads.
 main.ts           process entry: Layer.launch(ServerLayer) with NodeRuntime.runMain
 server.ts         ServerLayer, the layer graph (today's runtime.ts)
 platform/         config, http-client, json-file, logger, errors, secret-vault
-http/             desktop (Desktop HttpApi server), agent (model proxy, MCP relay)
+http/             desktop (Desktop HttpApi server), loopback (its listener)
 routines/         index (Routines service), repo, scheduler, gate, api
 chat/             index, repo, lifecycle, projection, history, titles, references, replies, api
 session/          index: SessionState on SubscriptionRef and its change stream
@@ -174,10 +179,8 @@ memory/  panels/  features/  telemetry/  settings/  migrations/  evals/
 | Today                                                                                               | Target                                            |
 | --------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | `runtime.ts`                                                                                        | `server.ts` (phase 5)                             |
-| `runtime-resources.ts`, `application-database.ts`, `loopback-server.ts`                             | Deleted by phases 3–5                             |
+| `runtime-resources.ts`                                                                              | Deleted by phase 5                                |
 | `app-config.ts`, `http-client.ts`, `json-file.ts`, `logger.ts`, `errors.ts`, `auth/secret-vault.ts` | `platform/` (`app-config.ts` becomes `config.ts`) |
-| `api/desktop-server.ts`; the listener in `agent/agent-server.ts`                                    | `http/`                                           |
-| `api/desktop-handler.ts`                                                                            | Each domain's `api.ts` (phase 4)                  |
 | `session-state.ts`                                                                                  | `session/`                                        |
 | `features.ts`, `telemetry.ts`, `bridge-config.ts`                                                   | `features/`, `telemetry/`, `settings/`            |
 | `account-operations.ts`                                                                             | `auth/`                                           |
@@ -192,7 +195,13 @@ Already moved: `session/` [#378](https://github.com/fedeya/wisp-ai/pull/378), `f
 `capabilities/` [#360](https://github.com/fedeya/wisp-ai/pull/360), `turns/` ([#383](https://github.com/fedeya/wisp-ai/pull/383), [#384](https://github.com/fedeya/wisp-ai/pull/384)), `integrations/search/`
 [#343](https://github.com/fedeya/wisp-ai/pull/343) and `integrations/mcp/` [#362](https://github.com/fedeya/wisp-ai/pull/362), `reply/*` into `chat/replies/` ([#394](https://github.com/fedeya/wisp-ai/pull/394),
 [#396](https://github.com/fedeya/wisp-ai/pull/396), [#400](https://github.com/fedeya/wisp-ai/pull/400)), `migrations/` and `evals/` ([#379](https://github.com/fedeya/wisp-ai/pull/379), [#380](https://github.com/fedeya/wisp-ai/pull/380)); `application-database.ts`
-is deleted [#384](https://github.com/fedeya/wisp-ai/pull/384). `agent/agent-session.ts` and `chat/context.ts` have not
+is deleted [#384](https://github.com/fedeya/wisp-ai/pull/384). `http/` and each domain's `api.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)); the agent server and
+`loopback-server.ts` are deleted, and the model proxy is `models/proxy.ts` ([#427](https://github.com/fedeya/wisp-ai/pull/427)). The domain
+cycles are gone: `session/` owns the chat and model shapes a session holds
+([#424](https://github.com/fedeya/wisp-ai/pull/424)) and the agent's host-call helpers ([#439](https://github.com/fedeya/wisp-ai/pull/439)), `telemetry/` the model failure kinds
+([#440](https://github.com/fedeya/wisp-ai/pull/440)), and each domain announces its changes instead of calling the snapshot
+publisher ([#422](https://github.com/fedeya/wisp-ai/pull/422), [#425](https://github.com/fedeya/wisp-ai/pull/425)). Doors: `#/integrations/mcp` ([#431](https://github.com/fedeya/wisp-ai/pull/431)), `#/game` ([#432](https://github.com/fedeya/wisp-ai/pull/432)),
+`#/models` ([#433](https://github.com/fedeya/wisp-ai/pull/433)) and `#/chat` ([#434](https://github.com/fedeya/wisp-ai/pull/434)). `agent/agent-session.ts` and `chat/context.ts` have not
 reached `turns/` yet.
 
 ### `apps/agent/src`
@@ -217,8 +226,8 @@ each other in one cycle. Three spots caused it:
   files imported `tools/` (`engine-config.ts`) and `wisp/` (`agent-config.ts`).
 
 The contract was split as well: the ports were in `host/` and the data they
-carry in `contract/`. `Game` and `Memory` still fail with a plain `Error`
-rather than `HostError`. The package has 24 single-file exports besides
+carry in `contract/`. `Game` and `Memory` fail with `HostError` like every other
+port ([#444](https://github.com/fedeya/wisp-ai/pull/444)). The package has 24 single-file exports besides
 `./contract/*`: `./memory`, `./agent-memory` and `./memory-history` are a port,
 the memory slots the tools use and an in-memory history store, and nothing
 imports `./tools`.
@@ -259,7 +268,9 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
   own files. `tool-inputs.ts` stays in it, because most contract schemas are
   built from it.
 - **Only the contract lives in `contract/`.** What only the server uses moves to
-  the server, as `contract/model-errors.ts` does after phase 4.
+  the server, as `contract/model-errors.ts` will once the server's proxy
+  normalizes failed model responses (phase 9; it stays in the agent while
+  `normalizeModelError` runs in `models/connection-model.ts`).
   `recordContextUsage` stays: the server and the evals both read the agent's
   usage events with it.
 - **One door per area.** The package exports `./engine`, `./contract/*`,
@@ -267,7 +278,7 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
   bridge), `./mcp`, `./tool` and `./content`. The catalog reaches the tool API
   only through `@wisp/agent/tool`, and integration tests use the same doors.
 
-| Today                                                                                          | Target                                                                     |
+| Before                                                                                         | Target                                                                     |
 | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `tools/turn-tools.ts`, `tools/turn-toolbox.ts`                                                 | `execution/`; `SKILL` stays in `tools/`                                    |
 | `ToolStub` and `ToolStubOutcome` in `tools/turn-tools.ts`                                      | `contract/engine-config.ts`, with the port that takes them                 |
@@ -280,7 +291,7 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 | `TurnError`, `turnCause` and `CompactionFailed` in it                                          | `execution/errors.ts`                                                      |
 | `integrations/mcp-*.ts`, `integrations/everloot.ts`                                            | `integrations/mcp/`                                                        |
 | `contract/agent-rpc.ts`                                                                        | Keeps `ModelHost`, `selectedModel` and `MODEL_SESSION_HEADER`              |
-| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 4                           |
+| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 9's normalization           |
 | 24 single-file exports besides `./contract/*`                                                  | The doors above                                                            |
 
 `errorText` goes with `HostError` rather than to `tools/`, because
@@ -288,7 +299,8 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 moved: the turn's tool assembly to `execution/`, `host/` to `contract/` and
 `config/` ([#436](https://github.com/fedeya/wisp-ai/pull/436), [#437](https://github.com/fedeya/wisp-ai/pull/437)), the errors to the folders that own
 them [#438](https://github.com/fedeya/wisp-ai/pull/438), and the MCP files to `integrations/mcp/`
-[#441](https://github.com/fedeya/wisp-ai/pull/441); [phase 6](#6-agent) lists the PRs.
+[#441](https://github.com/fedeya/wisp-ai/pull/441), and `Game` and `Memory` fail with `HostError`
+[#444](https://github.com/fedeya/wisp-ai/pull/444). Only the last two rows are still ahead; [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
 
@@ -332,23 +344,43 @@ merges.
       [#348](https://github.com/fedeya/wisp-ai/pull/348)), and no workspace that extends it repeats them.
       `apps/desktop/src/tsconfig.json` and `apps/web/tsconfig.json` do not extend
       the base, so they keep their own.
+- [x] Every rule at `warn` is ratcheted: `tests/lint-baseline.test.ts` fails
+      when its count in a workspace rises above `tests/lint-baseline.json`, which
+      is lowered with `pnpm --filter @wisp/tests lint:baseline` after merging,
+      and the rule goes to `error` at zero ([#406](https://github.com/fedeya/wisp-ai/pull/406)). The seven rules that had no
+      findings left are errors ([#404](https://github.com/fedeya/wisp-ai/pull/404)). `import/no-namespace` is off, with its
+      reason in `oxlint.config.ts`: `AGENTS.md` asks for namespace imports at
+      composition points ([#417](https://github.com/fedeya/wisp-ai/pull/417)). The type-aware rules read the built `dist` of
+      `@wisp/protocol`, `@wisp/wow-bridge` and `@wisp/agent`, so `lint:baseline`
+      builds them first, the ratchet test fails when one is missing, and the CI lint job runs
+      `turbo run build --filter=@wisp/tests^...` before `pnpm lint` ([#411](https://github.com/fedeya/wisp-ai/pull/411)).
 - [ ] The type-aware lint rules (`no-unsafe-*`, `no-unsafe-type-assertion`,
       `consistent-type-assertions`, `no-non-null-assertion`, `no-explicit-any`) go
-      from `warn` to `error` repo-wide once their counts reach zero. Every rule
-      at `warn` is ratcheted: `tests/lint-baseline.test.ts` fails when its count
-      in a workspace rises above `tests/lint-baseline.json`, which is lowered
-      with `pnpm --filter @wisp/tests lint:baseline` after merging, and the rule
-      goes to `error` at zero.
-- [ ] Mark the files that are already clean with `// @effect-migrated`, so they
+      from `warn` to `error` repo-wide once their counts reach zero. Left in
+      `tests/lint-baseline.json`: `consistent-type-assertions` 137,
+      `no-non-null-assertion` 103, `no-unsafe-type-assertion` 97,
+      `no-unsafe-member-access` 72, `no-unsafe-assignment` 59, `no-explicit-any`
+      19, `no-unsafe-return` 12, `no-unsafe-argument` 11 and `no-unsafe-call` 3.
+      `packages/wow-bridge` ([#416](https://github.com/fedeya/wisp-ai/pull/416)) and the transport tests in `tests/addon`
+      ([#418](https://github.com/fedeya/wisp-ai/pull/418)) have none of them, and `apps/agent` is down to
+      `ToolDefinition`'s `any` defaults and one cast in `session/replay.ts`
+      ([#419](https://github.com/fedeya/wisp-ai/pull/419)); the rest is in `apps/server` (mostly its tests), `apps/desktop`,
+      `apps/web`, `scripts` and `tests`. Rules whose count reaches zero in every
+      workspace leave the `warn` block as in [#404](https://github.com/fedeya/wisp-ai/pull/404).
+- [x] Mark the files that are already clean with `// @effect-migrated`, so they
       cannot regress (`pnpm --filter @wisp/tests effect:audit` reports them as
-      clean): in `apps/agent`, `execution/turn-input.ts`,
-      `models/{context-windows,prompt-cache,tool-support}.ts`,
-      `wisp/tool-registry.ts` and the tools `wow__get_settings`,
-      `wow__query_character` and `wow__query_training`; in `apps/server`,
-      `chat/{chat-projection,conversation-title,sessions}.ts`, `errors.ts`,
-      `game/addon-version.ts` and `integrations/simulation/adapters/`; and
-      `packages/db/src/schema.ts` and `packages/protocol/src/addon-helpers.ts`.
-      One small PR.
+      clean) ([#415](https://github.com/fedeya/wisp-ai/pull/415)). It also marked `game/addon-snapshot.ts` and
+      `integrations/mcp/mcp-capabilities.ts`, which the audit reported clean
+      too, and `packages/releases/src/index.ts` was marked in [#405](https://github.com/fedeya/wisp-ai/pull/405).
+- [ ] Extend the restricted-imports rule (no `zod`, Hono or Node I/O) to the
+      agent folders that are clean now: `config/`, `models/`, `tools/`, `wisp/`
+      and `integrations/mcp/` ([#412](https://github.com/fedeya/wisp-ai/pull/412)). `integrations/web/` keeps its Node
+      socket in `public-web-tunnel.ts`, an allowed edge.
+- [ ] Count the Effect language service's warnings. `pnpm typecheck` reports
+      `effect(globalErrorInEffectFailure)` for a failure channel typed `Error`
+      (`packages/wow-bridge/src/game-requests.ts` has three), and no ratchet
+      counts it. Ratchet them like the lint rules, or give those failures tagged
+      errors.
 
 ### 1. Schema
 
@@ -369,12 +401,11 @@ merges.
       from Schema except the refinement messages (kept word for word), and the
       server decodes `polestar_guide`'s `{ kind, args }` envelope closed, where
       zod dropped an unknown envelope key.
-- [ ] The remaining `zod` in `apps/server` and `apps/agent`; drop the
-      dependency. Left in `apps/agent`: the zod branch of `ToolDefinition`
-      (`tools/tool.ts`) and its handling in `tool_call` and `tool_search`
-      (`execution/turn-tools.ts`), which no authored tool uses anymore. Left in
-      `apps/server`: `session/chat.ts`, `chat/context.ts`, `chat/events.ts`,
-      `game/packet-receiver.ts` and `agent/agent-server.ts`.
+- [ ] The remaining `zod` in `apps/server`; drop the dependency. `apps/agent`
+      has none and dropped it ([#412](https://github.com/fedeya/wisp-ai/pull/412)): `ToolDefinition` takes only Schema-based
+      inputs. Left in `apps/server`: `session/chat.ts`, `chat/context.ts`,
+      `chat/events.ts` and `game/packet-receiver.ts`. The AI SDK's own `zod`
+      peer still resolves in the lockfile.
 
 ### 2. Platform adapters
 
@@ -382,8 +413,9 @@ merges.
 - [x] `json-file.ts` and the bridge config on `FileSystem` and `Schema`, with
       the same file formats: `platform/json-file.ts` and the `Settings` service
       for `config.local.json` ([#341](https://github.com/fedeya/wisp-ai/pull/341)). Capabilities [#360](https://github.com/fedeya/wisp-ai/pull/360), the MCP manager [#362](https://github.com/fedeya/wisp-ai/pull/362) and
-      model connections [#371](https://github.com/fedeya/wisp-ai/pull/371) moved to it. The root `json-file.ts` stays only
-      for the desktop server and goes with it in phase 4.
+      model connections [#371](https://github.com/fedeya/wisp-ai/pull/371) moved to it. The root `json-file.ts` served only
+      the old desktop server; nothing imports it since phase 4 (see phase 3's
+      small server files).
 - [x] `SecretVault` on `ChildProcess`, secrets as `Redacted`.
 - [x] `Simulator` on `ChildProcess` and `Stream`.
 - [x] One `HttpClient` layer; TheWoWDB, web search (Exa and public) and model
@@ -440,83 +472,124 @@ merges.
       `ChildProcess` and `effect/cli`, with typed failures and the same files
       written. The eval bridge sets no environment variable anymore:
       `SecretVault.HelperOptions` gains `env` for the vault helper.
+- [x] The addon snapshot publisher follows the domains' change streams instead
+      of being called after each change: `CapabilitySettings`,
+      `PanelRepository` and `RoutineRepository` announce a change on `changes`,
+      and `runtime.ts` hands the streams to `SnapshotPublisher`. This ended the
+      cycles `capabilities` ↔ `game`, `turns` ↔ `game` and `mcp` → `game` →
+      `capabilities` → `mcp` ([#422](https://github.com/fedeya/wisp-ai/pull/422)); [#424](https://github.com/fedeya/wisp-ai/pull/424) and [#425](https://github.com/fedeya/wisp-ai/pull/425) ended `chat` ↔ `session`, `auth` ↔
+      `models` and `integrations/mcp` ↔ `capabilities`, and [#439](https://github.com/fedeya/wisp-ai/pull/439) and [#440](https://github.com/fedeya/wisp-ai/pull/440) the two cycles
+      phase 4 added. `invalidate` stays for what has no stream yet: flags, the
+      app update, engine readiness and the game's reports (see phase 9).
+- [x] Public entry points for four domains, so other domains import `#/<domain>`
+      instead of their private files: `#/integrations/mcp` ([#431](https://github.com/fedeya/wisp-ai/pull/431)), `#/game`
+      ([#432](https://github.com/fedeya/wisp-ai/pull/432)), `#/models` ([#433](https://github.com/fedeya/wisp-ai/pull/433)) and `#/chat` ([#434](https://github.com/fedeya/wisp-ai/pull/434)). Imports and an `index.ts`
+      each, with no behavior change; `runtime.ts` imports them as namespaces.
 - [ ] Immutable `Chat`: the reply projection returns the next chat and
       `SessionState.updateChat(id, f)` stores it, so `SessionState.commit` and
       the packet receiver's `stage` become one `update` per packet. Today the
       reply projection, the `chat-lifecycle` helpers, the turn runner and the
       packet receiver edit a chat in place and call `commit` ([#378](https://github.com/fedeya/wisp-ai/pull/378), [#383](https://github.com/fedeya/wisp-ai/pull/383)).
 - [ ] `chat/` on Effect: `chat/events.ts` first (zod, casts), then `context.ts`,
-      `chat.ts`, `chat-model.ts`, `chat-lifecycle.ts`, `history.ts` and
-      `references.ts`, with a `chat/index.ts` door. After `events.ts`, the reply
+      `chat-model.ts`, `chat-lifecycle.ts`, `history.ts` and `references.ts`,
+      and `session/chat.ts` (zod, which moved there in [#424](https://github.com/fedeya/wisp-ai/pull/424)); the `#/chat` door is
+      done ([#434](https://github.com/fedeya/wisp-ai/pull/434)). After `events.ts`, the reply
       projection becomes a scoped service the runner builds in each turn's scope,
       its presentation waiters complete through Effect instead of
       `Deferred.doneUnsafe`, and its `flush` takes `Clock` time, so the runner
       test that mocks `Date.now` moves to `TestClock` ([#400](https://github.com/fedeya/wisp-ai/pull/400)). The preview
       `WeakMap` in `chat/replies/content.ts` stays module state [#394](https://github.com/fedeya/wisp-ai/pull/394).
 - [ ] `game/`: `packet-receiver.ts` (zod, Node I/O, thrown failures),
-      `transport-connection.ts`, `addon-snapshot.ts`, `item-loading.ts` and
+      `transport-connection.ts`, `item-loading.ts` and
       `agent-game-access.ts`, the agent's `Game` port; with `integrations/gear-search.ts`
-      and `integrations/item-sources.ts` moving to `integrations/everloot/`.
-- [ ] `models/`: a `models/index.ts` door, with its consumers on `#/models`;
-      `model-failures.ts` (Node I/O) and `model-timing.ts`; and
-      `response-stream.ts`, whose `readCompletedResponse` has one caller left,
-      the model proxy: move its run there, which drops the file's
-      `allow=effectRuns`, and share one `completedResponse` with
-      `integrations/search/responses.ts`, which has its own copy. The model proxy
-      itself goes with phase 4.
+      and `integrations/item-sources.ts` moving to `integrations/everloot/`. The
+      `#/game` door is done ([#432](https://github.com/fedeya/wisp-ai/pull/432)).
+- [ ] `models/`: `model-failures.ts` (Node I/O) and `model-timing.ts`, whose
+      `Transform` the proxy writes each chunk to and discards the output of
+      ([#427](https://github.com/fedeya/wisp-ai/pull/427)); and `response-stream.ts`, whose `readCompletedResponse` has no
+      caller left but its own test now that the proxy is on Effect: delete it,
+      which drops the file's `allow=effectRuns`, and share one
+      `completedResponse` with `integrations/search/responses.ts`, which has its
+      own copy. The `#/models` door and its consumers are done ([#433](https://github.com/fedeya/wisp-ai/pull/433)), and the
+      proxy is `models/proxy.ts` ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
 - [ ] The small server files that are not migrated yet: `account-operations.ts`
-      (to `auth/`), `agent/agent-session.ts` and `chat/context.ts` (to `turns/`),
-      `routines/routine-gate.ts`, `migrations/replies.ts`,
-      `migrations/product-json.ts` (see phase 9) and `main.ts`'s timer. The
+      (to `auth/`, on `Semaphore`, which drops the `AccountOperations` port and
+      the `Effect.tryPromise` behind it ([#414](https://github.com/fedeya/wisp-ai/pull/414))), `agent/agent-session.ts` and
+      `chat/context.ts` (to `turns/`), `routines/routine-gate.ts`,
+      `migrations/replies.ts`, `migrations/product-json.ts` (see phase 9) and
+      `main.ts`'s timer. The root `json-file.ts` has no importer since [#414](https://github.com/fedeya/wisp-ai/pull/414): delete
+      it, and its entry in `tests/domain-boundaries.test.ts`. The
       record helpers (`routines/routine-record.ts`, `panels/panel-record.ts`) go
       with row validation in phase 9. `auth/callback-server.ts` keeps its Node
       HTTP server, an allowed edge.
 
 ### 4. HTTP
 
-- [ ] Desktop API as an `HttpApi` in `@wisp/protocol`, replacing
-      `desktop-routes.ts`: `HttpApiBuilder` handlers, bearer and no-`Origin`
-      middleware, body limit, `NodeHttpServer`. Compatible with what the Rust
-      host uses (`desktop.json`, the bearer token, `/addon/transport`). The root
-      `json-file.ts` goes with it.
-- [ ] Desktop client: `HttpApiClient` over an `HttpClient` that sends requests
-      through Tauri's `server_request`; removes `hono` from Desktop.
-      `desktop-routes.ts` types Desktop's Hono client, so this item and the
-      previous one land together, or the client keeps the Hono types until it
-      moves.
-- [ ] Agent server: the remaining RPC routes become direct calls to host
-      services (which also removes the bridge URL and token fallbacks in
-      `host/agent-rpc.ts`); the model proxy and MCP relay move to `HttpRouter`
-      with streamed responses. `models/model-proxy.ts` moves here, and so does
-      the eval bridge's `/model/responses` route, which hands requests to the
-      proxy (`evals/bridge.ts`). Each of the seven routes (`title`, `present`,
-      `panels`, `routines`, `simulate`, `database` and `wowhead`) that stays the
-      host's job becomes a port in `apps/agent/src/contract/`, beside its
-      schemas, as the agent's [target structure](#appsagentsrc) says; a route
-      whose work belongs in the agent
-      ([package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent))
-      moves there instead, and its schema leaves `contract/` with its tool.
-      `contract/agent-rpc.ts` keeps `selectedModel` and `MODEL_SESSION_HEADER`,
-      and `contract/model-errors.ts` moves to the server once the agent's
-      `models/connection-model.ts`, the only agent file that uses it, is gone.
+- [x] Desktop API as an `HttpApi` in `@wisp/protocol` (`desktop-api.ts`,
+      replacing `desktop-routes.ts`): `HttpApiBuilder` handlers in each domain's
+      `api.ts`, and `http/desktop.ts` for the listener, the bearer, `Origin` and
+      body-limit middleware and `desktop.json`, on the port fallback of
+      `http/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
+      (`desktop.json`, the bearer token, `/addon/transport`). Replies are encoded
+      with their schema, so keys follow its order and fields it does not declare
+      are no longer sent (in `/status`, each panel's `ui`, `references` and
+      `updatedAt`, and an MCP server's `tokenEnv`); nothing read them. What a
+      handler needs and is not a service yet comes through ports that
+      `runtime.ts` builds in one marked adapter block (`AccountOperations`,
+      `GameControl`, `SimulationCharacter`, `DesktopHost` and `McpCapabilities`),
+      and each goes when its module migrates. The differences from Hono are in
+      phase 9.
+- [x] Desktop client: `HttpApiClient` over an `HttpClient` that sends requests
+      through Tauri's `server_request`, with each payload checked before IPC and
+      each reply decoded; removes `hono` from Desktop ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Components
+      still await Promises, so `api/index.ts` runs the client's effects (phase 8).
+- [x] Agent server: the seven routes that stay the host's job became ports in
+      `apps/agent/src/contract/` (`ConversationTitle`, `ReplyPresentation`,
+      `Panels`, `Routines`, `Simulation`, `Database` and `WebSearch`) that the
+      domains implement in process, each failing with `HostError` ([#423](https://github.com/fedeya/wisp-ai/pull/423)); the
+      agent's session model and every model request go through a `ModelHost`
+      port, which `models/` implements, with the model proxy on Effect and
+      streaming its reply from `models/proxy.ts` ([#427](https://github.com/fedeya/wisp-ai/pull/427)). The agent's tools
+      no longer read the server's URL and token, and the agent server, its token
+      and port, `loopback-server.ts` and `hono` are gone from the repository's
+      code. The one HTTP route left is the eval bridge's `/model/responses` on
+      `HttpRouter` (`evals/bridge.ts`), which the evals reach from another
+      process; there was no MCP relay to move, because the agent owns its MCP
+      connections since [#362](https://github.com/fedeya/wisp-ai/pull/362). `contract/agent-rpc.ts` keeps `selectedModel`,
+      `MODEL_SESSION_HEADER` and `ModelHost`, and `contract/model-errors.ts`
+      stays in the agent: `normalizeModelError` still runs in
+      `models/connection-model.ts` (phase 9). `refused` and `HostOperationError`
+      stay in `errors.ts` for the Desktop handlers.
 
 ### 5. Composition root
 
+- [ ] The server's internal "bridge" names become "server", before the root
+      is rewritten, as [#421](https://github.com/fedeya/wisp-ai/pull/421) did for the Desktop and [#429](https://github.com/fedeya/wisp-ai/pull/429) and [#430](https://github.com/fedeya/wisp-ai/pull/430) for
+      the messages players read: `bridgeLogging`, `stopPreviousBridge`,
+      `runBridgeEffect` in `tests/capture-logs.ts`, the eval bridge's names where
+      they mean the local server, comments, and the log texts "Bridge shutdown
+      failed" and "Bridge cleanup failed" in `runtime.ts`, which players read in
+      Diagnostics. Kept: log `event` keys and `component: 'bridge'` values, the
+      names on disk (`bridge.pid`, `bridge.log`, `bridge-stop-requested`), wire
+      fields such as `bridgeVersion`, and `@wisp/wow-bridge`, the addon's
+      transport. In progress.
 - [ ] `runtime.ts` becomes one `AppLayer`, and `main.ts` runs
       `Layer.launch(AppLayer)` with `NodeRuntime.runMain`. Shutdown order
       follows the layer graph. `startup()`, `RuntimeResources`,
-      `releaseRuntimeResource`, `Effect.uninterruptible` and `runPromiseWith`
-      are deleted.
+      `releaseRuntimeResource` (still the engine, the account queue and the
+      publish timer, [#427](https://github.com/fedeya/wisp-ai/pull/427)), `Effect.uninterruptible` and `runPromiseWith` are
+      deleted, and so are the marked adapter block of ports ([#414](https://github.com/fedeya/wisp-ai/pull/414)) and
+      `makeServer`'s `agentPorts` ([#423](https://github.com/fedeya/wisp-ai/pull/423)) once their modules migrate.
 
 ### 6. Agent
 
 - [x] `process.env` on `Config` (`WISP_AGENT_CONTENT`, `WOW_CAPABILITIES_FILE`,
       `WISP_ENGINE_EXECUTABLE`, and the MCP passthrough variables and
       `tokenEnv`) [#345](https://github.com/fedeya/wisp-ai/pull/345). An `AgentConfig` service reads the static settings
-      once; `host/environment.ts` matches Windows names without regard to case.
+      once; `config/environment.ts` matches Windows names without regard to case.
       The default `ConfigProvider` copies `process.env` once, at the first
-      `Config` read. `host/agent-rpc.ts` keeps its two reads (the bridge URL and
-      token fallbacks), which go with phase 4's direct calls.
+      `Config` read. The two reads left in `agent-rpc.ts` (the server's URL and
+      token fallbacks) went with phase 4's direct calls ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
 - [x] Web fetch (impit, linkedom, turndown) and the public web tunnel as scoped
       services [#355](https://github.com/fedeya/wisp-ai/pull/355): the page store, the CONNECT tunnel and impit are
       services, and each fetch's tunnel lives in a scope that its timeout or the
@@ -543,7 +616,7 @@ merges.
   owns the connection cache. Look again when Effect's client negotiates down to
   2025-06-18 and either ships SSE or Wisp drops it (a phase 9 decision).
 
-- [x] The MCP adapter and manager, as the spike decided. `mcp-connection.ts` is
+- [x] The MCP adapter and manager, as the spike decided. `integrations/mcp/connection.ts` is
       the one thin Effect adapter around the SDK, with Wisp-owned schemas for
       tools and results and a tagged `McpConnectionError` [#358](https://github.com/fedeya/wisp-ai/pull/358). `McpManager`
       is a service whose layer owns a `ScopedCache` of connections, with its
@@ -556,43 +629,51 @@ merges.
       services: `HistoryStore`, the persistence port the server implements, and
       `SessionHistory`, which decodes the rows for the engine.
       `normalizeModelError` is an Effect; its one unmigrated caller, the AI SDK
-      `fetch` callback in `connection-model.ts`, runs it until phase 4 removes
-      that file.
-- [ ] Agent tools: `ToolDefinition.execute` returns an Effect, and a bound
+      `fetch` callback in `connection-model.ts`, runs it until the server's
+      proxy normalizes failed responses (phase 9).
+- [x] Agent tools: `ToolDefinition.execute` returns an Effect, and a bound
       `ToolContext` makes `gameAccess` and `runEffect` required, so `runGame` in
-      `tools/game-tool.ts` has no missing-context branch and its `throw` goes.
-      That removes the 20-odd `async execute` and the casts in `wisp/tools/**`,
-      and with them the zod branch of `ToolDefinition`; `tools/tool.ts`,
-      `execution/turn-tools.ts` and `execution/turn-toolbox.ts` change with it.
-      The rest of the unmarked agent files follow: `engine.ts`,
-      `session/replay.ts` (casts), `wisp/content.ts` and `wisp/dungeon-loot.ts` ([#377](https://github.com/fedeya/wisp-ai/pull/377)).
+      `tools/game-tool.ts` has no missing-context branch and its `throw` goes
+      ([#410](https://github.com/fedeya/wisp-ai/pull/410)). The 44 tool files, `game-tool.ts`, `turn-toolbox.ts` and
+      `dungeon-loot.ts` are migrated, tool failures reach the model with the
+      same messages, and a call past its budget is still interrupted. The zod
+      branch of `ToolDefinition` and its handling in `turn-tools.ts` went with
+      `zod` in `apps/agent` ([#412](https://github.com/fedeya/wisp-ai/pull/412)); `tools/tool.ts` keeps `any` defaults on
+      `ToolDefinition` (phase 9).
+- [ ] The agent files that are not migrated yet: `engine.ts`,
+      `models/connection-model.ts` (its `fetch` runs `normalizeModelError`),
+      `session/replay.ts` (one cast: the stored content parts are `unknown[]`,
+      and the AI SDK's content union has no schema) and `wisp/content.ts`.
 - [ ] The agent's [target structure](#appsagentsrc), one PR per item, in this
       order. Each move also updates the paths and links to its files in `docs/`
       and `.agents/skills/`.
-  - [ ] The imports that tie `host/` to `tools/` and `wisp/`: `ToolStub` and
+  - [x] The imports that tie `host/` to `tools/` and `wisp/`: `ToolStub` and
         `ToolStubOutcome` move into `host/engine-config.ts`, `SKILL` into
         `tools/tool.ts`, and `readContent` in `wisp/content.ts` applies the
         default `contentRoot`, so `host/agent-config.ts` stops importing it.
         Both readers of the root, `wisp/wisp-agent.ts` and
-        `scripts/engine/content.ts`, already go through `readContent`.
-  - [ ] Move-only: `tools/turn-tools.ts` and `tools/turn-toolbox.ts` to
+        `scripts/engine/content.ts`, already go through `readContent`
+        ([#436](https://github.com/fedeya/wisp-ai/pull/436)).
+  - [x] Move-only: `tools/turn-tools.ts` and `tools/turn-toolbox.ts` to
         `execution/`, and `host/`'s ports and settings to `contract/` and
         `config/`. Only the memory port does more than move: it joins its
-        schemas in `contract/memory.ts`.
-  - [ ] `execution/engine-errors.ts` splits into `contract/errors.ts`,
+        schemas in `contract/memory.ts` ([#437](https://github.com/fedeya/wisp-ai/pull/437)).
+  - [x] `execution/engine-errors.ts` splits into `contract/errors.ts`,
         `models/errors.ts` and `execution/errors.ts`. No cycle is left after
         it, so `tests/agent-layers.test.ts` lands with it and enforces the
         whole folder order, not only the absence of cycles: a folder of
         `apps/agent/src` imports only the folders to its left, folders on one
         level don't import each other, and `import type` and the catalog's
-        `@wisp/agent/...` imports count. It has no baseline.
-  - [ ] Move-only: the MCP files to `integrations/mcp/`.
+        `@wisp/agent/...` imports count. It has no baseline ([#438](https://github.com/fedeya/wisp-ai/pull/438)).
+  - [x] Move-only: the MCP files to `integrations/mcp/` ([#441](https://github.com/fedeya/wisp-ai/pull/441)).
   - [ ] The doors, one PR each, with every consumer (rule 8). The first removes
-        `./tools`, which nothing imports.
-  - [ ] `Game` and `Memory` fail with `HostError` instead of `Error`, and the
+        `./tools`, which nothing imports; the 24 single-file exports then
+        become `./engine`, `./contract/*`, `./config`, `./models`, `./mcp`,
+        `./tool` and `./content`. In progress.
+  - [x] `Game` and `Memory` fail with `HostError` instead of `Error`, and the
         server's implementations and the eval harness map their failures. It
-        gets its own PR because the text the model reads for a failure can
-        change.
+        got its own PR because the text the model reads for a failure can
+        change; it did not ([#444](https://github.com/fedeya/wisp-ai/pull/444)).
 
 ### 7. Scripts and game data
 
@@ -621,7 +702,10 @@ Independent of the other phases; these PRs can run in parallel.
       messages with `Schema` [#398](https://github.com/fedeya/wisp-ai/pull/398)) and the simulation's equipment rules
       [#402](https://github.com/fedeya/wisp-ai/pull/402). The game-data Lua writer [#392](https://github.com/fedeya/wisp-ai/pull/392) and zip reader [#393](https://github.com/fedeya/wisp-ai/pull/393) return
       Effects that fail with a `Schema.TaggedError`. `packages/wow-bridge` has no
-      `throw`, `try` or `JSON.parse` left.
+      `throw`, `try` or `JSON.parse` left. `@wisp/releases` returns
+      `releaseChannel`'s unsupported versions as `undefined` and takes a branded
+      `NightlyVersion` in `newerNightly`, so its callers check with
+      `isNightlyVersion` first ([#405](https://github.com/fedeya/wisp-ai/pull/405)); the package has no `throw` or `try` left.
 - [ ] One helper for the case-insensitive Windows names: `scripts/environment.ts`
       and `apps/agent/src/config/environment.ts` each walk the `ConfigProvider`
       for them.
@@ -644,7 +728,8 @@ usage errors print `effect/cli`'s help.
       then React and Zustand stay; the server calls, `work()` and the status
       poll move onto Effect at the store's boundary, with the poll as a
       scheduled fiber the store owns. After phase 4, spike again with the real
-      `AtomHttpApi`, starting with a per-test `RegistryProvider` helper.
+      `AtomHttpApi`, starting with a per-test `RegistryProvider` helper. Phase 4's
+      `HttpApi` landed in [#414](https://github.com/fedeya/wisp-ai/pull/414), so that spike can start.
 - [x] The interim step of that decision: the store's server and native calls,
       `work()`, the 3 s status poll and the `desktop-error` listener run as
       Effects on one runtime the store owns [#381](https://github.com/fedeya/wisp-ai/pull/381), and `Updates` and the
@@ -656,7 +741,7 @@ usage errors print `effect/cli`'s help.
       (`StartupSettings`, `TelemetrySettings`, `ConnectionEditor`, `McpForm`,
       `native-shell.ts`, `onboarding-telemetry.ts`) and the Promise transports
       under them (`api/index.ts`, `api/server-request.ts`, `api/desktop.ts`),
-      which phase 4 replaces.
+      which stay until the components move onto Effect (phase 4 left `api/index.ts` running the client, [#414](https://github.com/fedeya/wisp-ai/pull/414)).
 
 ### 9. Deferred behavior changes
 
@@ -777,6 +862,63 @@ its description; it is added here, with a link to that PR, after the PR merges.
       (title completions in `models/connections.ts`, web search in
       `integrations/search/responses.ts`) redacts the message and rebuilds no
       response; check whether either caller should back off on it ([#377](https://github.com/fedeya/wisp-ai/pull/377)).
+      The server's proxy could normalize failed responses itself, and
+      `contract/model-errors.ts` then moves to the server, once the eval bridge
+      may send the normalized body: today the AI SDK `fetch` callback in
+      `models/connection-model.ts` runs `normalizeModelError`, and moving it
+      changes what the eval bridge sends for a failed status ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
+- [x] Typed failures for the `Game` and `Memory` ports instead of `Error`
+      ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#444](https://github.com/fedeya/wisp-ai/pull/444)). The text the model reads is unchanged, and
+      `errorText` now reads a `HostError` as the error it carries.
+- [x] The agent's tools reached the server through `agentRPC`'s `fetch` and
+      `process.env`; they call the host's ports directly ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in
+      [#423](https://github.com/fedeya/wisp-ai/pull/423)).
+- [ ] Tool deadlines: say which call timed out. A game or memory call past its
+      budget reads Effect's "All fibers interrupted without error" ([#410](https://github.com/fedeya/wisp-ai/pull/410)),
+      and a call to a host port past its deadline reads "The operation was
+      aborted due to timeout" ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+- [ ] Host ports: stopping a turn lets a routine, panel or title change finish
+      (`finishing`), as the old routes finished a request after the agent hung
+      up; decide whether stopping the turn should interrupt it. The 32 KiB and
+      1 MiB body limits came from the HTTP transport and now only cap what the
+      model can send; decide whether to keep them. Each port answers
+      `HostReading` (`object`), as `rpcResponses` checked it; type each result
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+- [ ] TheWoWDB in the agent: the lookups need no host authority, so they could
+      move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
+      ask. That drops the check for a live connection every lookup makes today
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+- [ ] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
+      the registry mixes tools of different types. Replace them with an erased
+      tool built by `defineTool`, whose labels read decoded input, so a label
+      never sees the model's raw `tool_call` input; that changes when labels show
+      ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#419](https://github.com/fedeya/wisp-ai/pull/419)). `wisp/dungeon-loot.json` is typed by its JSON import,
+      not decoded with `Schema` ([#410](https://github.com/fedeya/wisp-ai/pull/410)).
+- [ ] Model proxy: when a provider's stream breaks after its status, the agent
+      reads what the transport failed with, or the deadline's `TimeoutError`,
+      where the closed loopback socket read "terminated"; a model request that
+      is not JSON fails with Schema's message instead of `JSON.parse`'s; and a
+      tool or model call that arrives while the turns drain now reaches the host
+      until the turn is interrupted, where closing the agent server refused it
+      ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
+- [ ] Desktop API: three differences from Hono. A request without
+      `content-type` has its body parsed as JSON, where Hono ignored it and
+      decoded `{}`, and a JSON request with another `content-type` answers 415 as
+      text, where Hono decoded `{}`; a chunked body over 100 kB answers 400 with
+      the body reader's message instead of "Request is too large" (a body with
+      `Content-Length` answers as before); and a reply that fails its own schema
+      is a 500, where Hono sent it and the webview rejected it. The Rust host
+      always sends `application/json` ([#414](https://github.com/fedeya/wisp-ai/pull/414)).
+- [ ] Snapshot publishing: `invalidate` still follows what has no change stream
+      (the flags, the app update, engine readiness and the game's reports), and
+      the packet receiver's `invalidate` after a `routine_action` is redundant
+      now that `RoutineRepository` announces its changes; give each a stream and
+      drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422)).
+- [ ] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
+      MCP server before it saves the switch, undoes that when the save fails and
+      fails the request when the server cannot be switched. Reacting to
+      `CapabilitySettings.changes` would save first and only log a failed
+      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425)).
 
 ## Done
 
@@ -799,7 +941,10 @@ scoreboard test fails only when a count rises above the baseline, so PRs don't
 lower the baseline; it is lowered with `pnpm --filter @wisp/tests effect:baseline`
 after they merge. A PR that has to raise a count honestly (an adapter's
 `Effect.run*`, a new `throw` the code needs) raises it in its own diff and says
-why.
+why. The lint baseline works the same way, with one more rule: a PR that adds or
+changes a ratchet records its baseline on top of every PR merged since its
+branch started. [#405](https://github.com/fedeya/wisp-ai/pull/405) and [#406](https://github.com/fedeya/wisp-ai/pull/406) each passed alone and broke `main` together,
+until [#409](https://github.com/fedeya/wisp-ai/pull/409) fixed it.
 
 ## Writing a migration PR
 
