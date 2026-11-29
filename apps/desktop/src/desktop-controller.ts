@@ -12,9 +12,11 @@ import {
   Layer,
   ManagedRuntime,
   Option,
+  Queue,
   Ref,
   Result,
   Semaphore,
+  Stream,
 } from 'effect';
 import { constVoid } from 'effect/Function';
 import { createStore } from 'zustand/vanilla';
@@ -32,6 +34,7 @@ import {
   rejection,
   type DesktopCallError,
 } from './api/calls';
+import { expireFeedback } from './feedback-expiry';
 import * as ServerLifecycle from './server-lifecycle';
 
 /** A destructive action the player confirms first; the dialog runs `action` with `run`. */
@@ -145,6 +148,19 @@ export function desktopReadiness(
 
 /** The store's state when a session Effect reads it. */
 const current = Effect.sync(() => desktopStore.getState());
+
+/** Every state of the store, starting with the current one. */
+const states = Stream.callback<DesktopState>((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      Queue.offerUnsafe(queue, desktopStore.getState());
+      return desktopStore.subscribe((state) => {
+        Queue.offerUnsafe(queue, state);
+      });
+    }),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  ),
+);
 
 /** How long a status read may fail quietly while the server starts. */
 const startupGraceMillis = 15_000;
@@ -416,9 +432,15 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
 
     return {
       /** Runs the server lifecycle until the session is disposed. */
-      mount: native
-        ? ServerLifecycle.run.pipe(Effect.provideService(ServerLifecycle.Host, host))
-        : set({ loading: false }),
+      mount: Effect.all(
+        [
+          expireFeedback(states, set({ feedback: '' })),
+          native
+            ? ServerLifecycle.run.pipe(Effect.provideService(ServerLifecycle.Host, host))
+            : set({ loading: false }),
+        ],
+        { concurrency: 'unbounded', discard: true },
+      ),
       refresh,
       refreshAfterWrite,
       work,
