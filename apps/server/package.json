@@ -40,7 +40,6 @@
     "./chat-lifecycle": "./src/chat/chat-lifecycle.ts",
     "./chat-projection": "./src/chat/chat-projection.ts",
     "./packet-receiver": "./src/game/packet-receiver.ts",
-    "./json-file": "./src/json-file.ts",
     "./errors": "./src/errors.ts",
     "./runtime-resources": "./src/runtime-resources.ts",
     "./chat": "./src/session/chat.ts",

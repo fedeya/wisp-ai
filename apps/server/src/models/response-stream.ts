@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns: readCompletedResponse runs completedResponse for the model proxy and web search, which are not migrated and take a Promise
 import { Effect, Option, Predicate, Schema, Stream } from 'effect';
 
 /** The longest streamed answer read, in decoded characters. */
@@ -94,19 +93,3 @@ export const completedResponse = <E>(body: Stream.Stream<Uint8Array, E>) =>
     }
     return completed;
   });
-
-/**
- * `completedResponse` for a fetch `Response`, for the callers that are not
- * migrated. It rejects with a `ResponseStreamError`, or with what reading the
- * body failed with.
- */
-export const readCompletedResponse = (response: Response): Promise<unknown> => {
-  const { body } = response;
-  return Effect.runPromise(
-    body === null
-      ? Effect.fail(failed('ChatGPT returned no response.'))
-      : completedResponse(
-          Stream.fromReadableStream({ evaluate: () => body, onError: (error) => error }),
-        ),
-  );
-};

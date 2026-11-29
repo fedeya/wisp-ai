@@ -19,7 +19,6 @@ const sourceFolder = 'apps/server/src';
 const rootFiles = new Set([
   'account-operations.ts',
   'errors.ts',
-  'json-file.ts',
   'logger.ts',
   'main.ts',
   'runtime-resources.ts',

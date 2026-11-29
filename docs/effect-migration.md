@@ -506,9 +506,8 @@ merges.
       `#/game` door is done ([#432](https://github.com/fedeya/wisp-ai/pull/432)).
 - [ ] `models/`: `model-failures.ts` (Node I/O) and `model-timing.ts`, whose
       `Transform` the proxy writes each chunk to and discards the output of
-      ([#427](https://github.com/fedeya/wisp-ai/pull/427)); and `response-stream.ts`, whose `readCompletedResponse` has no
-      caller left but its own test now that the proxy is on Effect: delete it,
-      which drops the file's `allow=effectRuns`, and share one
+      ([#427](https://github.com/fedeya/wisp-ai/pull/427)); and `response-stream.ts`, whose unused `readCompletedResponse` is deleted,
+      which dropped the file's `allow=effectRuns`; share one
       `completedResponse` with `integrations/search/responses.ts`, which has its
       own copy. The `#/models` door and its consumers are done ([#433](https://github.com/fedeya/wisp-ai/pull/433)), and the
       proxy is `models/proxy.ts` ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
@@ -517,8 +516,7 @@ merges.
       the `Effect.tryPromise` behind it ([#414](https://github.com/fedeya/wisp-ai/pull/414))), `agent/agent-session.ts` and
       `chat/context.ts` (to `turns/`), `routines/routine-gate.ts`,
       `migrations/replies.ts`, `migrations/product-json.ts` (see phase 9) and
-      `main.ts`'s timer. The root `json-file.ts` has no importer since [#414](https://github.com/fedeya/wisp-ai/pull/414): delete
-      it, and its entry in `tests/domain-boundaries.test.ts`. The
+      `main.ts`'s timer. The unused root `json-file.ts` is deleted. The
       record helpers (`routines/routine-record.ts`, `panels/panel-record.ts`) go
       with row validation in phase 9. `auth/callback-server.ts` keeps its Node
       HTTP server, an allowed edge.
