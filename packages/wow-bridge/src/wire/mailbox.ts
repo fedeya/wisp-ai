@@ -173,8 +173,36 @@ function readLane(text: string, indices: ReadonlyMap<string, number>): Buffer | 
 export const readUplink = (text: string) => readLane(text, uplinkIndices);
 export const readDownlink = (text: string) => readLane(text, downlinkIndices);
 
+/**
+ * Drops the later lines of a helper the file lists more than once and keeps the
+ * first, in place. WoW can write a helper twice and the lane cannot be read until
+ * one copy is gone. Only lines named like a helper of the lane are candidates.
+ */
+function dropRepeats(text: string, indices: ReadonlyMap<string, number>) {
+  const seen = new Set<number>();
+  const removed: string[] = [];
+  const kept = text.replaceAll(
+    /^([^:\r\n]+):[^\r\n]*(?:\r\n|\n|\r)?/gm,
+    (line: string, name: string) => {
+      const index = indices.get(name);
+      if (index === undefined) {
+        return line;
+      }
+      if (!seen.has(index)) {
+        seen.add(index);
+        return line;
+      }
+      removed.push(name);
+      return '';
+    },
+  );
+  return { text: kept, removed };
+}
+
+export const repeatedDownlinkHelpers = (text: string) => dropRepeats(text, downlinkIndices).removed;
+
 function replaceLane(
-  text: string,
+  original: string,
   frame: Uint8Array,
   indices: ReadonlyMap<string, number>,
 ): Result.Result<string, MailboxError> {
@@ -185,23 +213,16 @@ function replaceLane(
   const bytes = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength);
   const helperState = (index: number) =>
     bytes.readUInt8(index >> 3) & (1 << (index % 8)) ? 'enabled' : 'disabled';
+  const { text } = dropRepeats(original, indices);
   const seen = new Set<number>();
-  let duplicate = false;
   let result = text.replace(/^([^:\r\n]+):[^\r\n]*/gm, (line: string, name: string) => {
     const index = indices.get(name);
-    if (index === undefined || duplicate) {
-      return line;
-    }
-    if (seen.has(index)) {
-      duplicate = true;
+    if (index === undefined) {
       return line;
     }
     seen.add(index);
     return `${name}: ${helperState(index)}`;
   });
-  if (duplicate) {
-    return failure('Duplicate Wisp mailbox helper');
-  }
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   for (const [name, index] of indices) {
     if (!seen.has(index)) {
