@@ -38,6 +38,19 @@ type DesktopRouteHandle = DesktopPage & {
   back?: { path: string; title: string };
 };
 
+function isDesktopRouteHandle(handle: unknown): handle is DesktopRouteHandle {
+  return (
+    typeof handle === 'object' &&
+    handle !== null &&
+    'name' in handle &&
+    typeof handle.name === 'string' &&
+    'title' in handle &&
+    typeof handle.title === 'string' &&
+    'path' in handle &&
+    typeof handle.path === 'string'
+  );
+}
+
 function DesktopShell() {
   const app = useDesktop((state) => ({
     info: state.info,
@@ -54,8 +67,9 @@ function DesktopShell() {
   const navigate = useNavigate();
   const { search } = useLocation();
   const match = useMatches().at(-1);
-  const page: DesktopRouteHandle =
-    (match?.handle as DesktopRouteHandle | undefined) ?? desktopPages[0];
+  const page: DesktopRouteHandle = isDesktopRouteHandle(match?.handle)
+    ? match.handle
+    : desktopPages[0];
   const fixedHeight = match?.id === integrationsPage.name;
   const { busy, clearFeedback, failed, feedback, loading } = app;
   const readiness = useDesktop(desktopReadiness);

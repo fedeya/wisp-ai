@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import UpdaterWindow from './components/updates/UpdaterWindow';
+import { mountPoint } from './mount-point';
 import './style.css';
 
-createRoot(document.getElementById('app')!).render(<UpdaterWindow />);
+createRoot(mountPoint()).render(<UpdaterWindow />);
