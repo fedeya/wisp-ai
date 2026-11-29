@@ -298,7 +298,7 @@ test('a retired host generation cannot consume a slot during the new host sessio
   h.run('nextRev=3;now=3;timers[.1]();assert(loads==2 and ns.rev==2 and #logs==0)');
 });
 
-test('a retried background packet renews hello without taking the bridge from another window', () => {
+test('a retried background packet renews hello without taking the server from another window', () => {
   const h = transportHarness();
   h.run(`
 C_EncodingUtil.SerializeJSON=function(packet)
@@ -312,7 +312,7 @@ local before=#packets
 now=6;timers[2]()
 local hello=packets[before+1]
 assert(hello.type=='hello' and hello.heartbeat==true)
-assert(hello.takeover==nil,'routine ticks and quest syncs never take the bridge')
+assert(hello.takeover==nil,'routine ticks and quest syncs never take the server')
 `);
 });
 
@@ -334,7 +334,7 @@ end
 now=6;timers[2]()
 assert(captures==1 and #packets==3)
 assert(packets[2].type=='hello' and packets[2].heartbeat==true)
-assert(packets[2].takeover==true,'a retried player message may take the bridge from another game window')
+assert(packets[2].takeover==true,'a retried player message may take the server from another game window')
 assert(packets[2].context.characterRevision==12 and packets[2].context.questRevision==13)
 assert(packets[3].type=='say' and packets[3].seq==packets[1].seq)
 assert(packets[3].messageId=='retry-me' and packets[3].session==packets[1].session)
@@ -452,7 +452,7 @@ function times(kind)
 end
 `;
 
-test('a bridge that is still answering gets retries with growing gaps and no renewed hello', () => {
+test('a server that is still answering gets retries with growing gaps and no renewed hello', () => {
   const h = transportHarness();
   h.run(`${retryHelpers}
 ns.Transport.Send({type='say',chat='chat',messageId='lost',text='hello'})
@@ -463,7 +463,7 @@ for tick=1,40 do
  timers[2]()
  drain()
 end
-assert(#times('hello')==0,'a bridge that sends snapshots knows this session')
+assert(#times('hello')==0,'a server that sends snapshots knows this session')
 local at=times('lost')
 assert(#at==5,'retries back off instead of repeating every five seconds: '..#at)
 for index=3,#at do
@@ -473,7 +473,7 @@ assert(at[#at]-at[#at-1]>=30 and at[#at]-at[#at-1]<=34,'the gap stops growing at
 `);
 });
 
-test('a silent bridge gets one renewed hello at a time, with every unacknowledged packet behind it', () => {
+test('a silent server gets one renewed hello at a time, with every unacknowledged packet behind it', () => {
   const h = transportHarness();
   h.run(`${retryHelpers}
 ns.Transport.Send({type='say',chat='chat',messageId='m',text='hello'})

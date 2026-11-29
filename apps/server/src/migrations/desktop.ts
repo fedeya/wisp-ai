@@ -57,7 +57,7 @@ const readText = Effect.fnUntraced(function* (file: string) {
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
 
-/** How the previous Desktop reaches its running bridge, from `runtime/desktop.json`. */
+/** How the previous Desktop reaches its running server, from `runtime/desktop.json`. */
 const DesktopIdentity = Schema.fromJsonString(
   Schema.Struct({
     port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
@@ -95,8 +95,8 @@ const importedRuntimeFiles = [
 
 const SavedData = Schema.Array(Schema.Struct({ present: Schema.Finite }));
 
-/** Asks a running bridge of the previous installation to stop and waits until it has. */
-const stopPreviousBridge = Effect.fn('DesktopMigration.stopPreviousBridge')(function* (
+/** Asks a running server of the previous installation to stop and waits until it has. */
+const stopPreviousServer = Effect.fn('DesktopMigration.stopPreviousServer')(function* (
   source: string,
 ) {
   const path = yield* Path.Path;
@@ -125,7 +125,7 @@ const stopPreviousBridge = Effect.fn('DesktopMigration.stopPreviousBridge')(func
         ),
     }),
     Effect.asSome,
-    // Nothing listens on the port: the previous bridge is not running.
+    // Nothing listens on the port: the previous server is not running.
     Effect.catchReason('HttpClientError', 'TransportError', (reason, error) =>
       reason.cause instanceof TypeError && /fetch failed/i.test(reason.cause.message)
         ? Effect.succeedNone
@@ -340,7 +340,7 @@ export const migrateDesktop = Effect.fn('DesktopMigration.migrate')(function* ({
       ),
     ),
   );
-  yield* stopPreviousBridge(source);
+  yield* stopPreviousServer(source);
   yield* fs.makeDirectory(path.join(destination, 'runtime'), { recursive: true });
   const databaseFile = path.join(destination, 'runtime', DATABASE_NAME);
   const sourceDatabase = path.join(source, 'runtime', DATABASE_NAME);

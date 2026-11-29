@@ -850,7 +850,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] Desktop import: `storageError` picks the storage-layer error tags from a
       fixed list to show the driver's message, so a new tag would show its own
       text; decide whether Desktop should show Wisp's own text for storage
-      failures ([#384](https://github.com/fedeya/wisp-ai/pull/384)). `stopPreviousBridge` finds "nothing listens" by
+      failures ([#384](https://github.com/fedeya/wisp-ai/pull/384)). `stopPreviousServer` finds "nothing listens" by
       matching `fetch failed` on the transport error, where a typed check on
       the reason would be sturdier, and a `/stop` that times out still reads
       "The operation was aborted due to timeout" ([#379](https://github.com/fedeya/wisp-ai/pull/379)).

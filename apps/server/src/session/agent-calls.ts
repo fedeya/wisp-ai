@@ -20,7 +20,7 @@ export const hostFailure = (error: unknown) =>
 
 /**
  * Runs a host call for an agent tool: every failure, a defect included, fails
- * with `hostFailure`, as the bridge answered every error with its text.
+ * with `hostFailure`, as the server answered every error with its text.
  */
 export const agentCall = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
@@ -31,7 +31,7 @@ export const agentCall = <A, E, R>(
   );
 
 /**
- * Refuses a request larger than the bridge's body limit for it, 32 KiB by
+ * Refuses a request larger than the server's body limit for it, 32 KiB by
  * default: the bytes of the request as the agent's tool sent it, with its session.
  */
 export const withinLimit = <Request extends { readonly agentSession: string }>(
@@ -76,7 +76,7 @@ export const requireEnabled = (enabled: boolean, message: string) =>
   enabled ? Effect.void : Effect.fail(new ToolCallRefused({ message }));
 
 /**
- * Runs `effect` to the end even when its caller stops waiting, as the bridge
+ * Runs `effect` to the end even when its caller stops waiting, as the server
  * finished a request whose agent hung up. Closing `scope` interrupts it.
  */
 export const finishing =

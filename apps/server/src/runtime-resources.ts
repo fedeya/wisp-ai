@@ -18,7 +18,7 @@ export function closeRuntimeScope(scope: Scope.Closeable, exit: Exit.Exit<unknow
   );
 }
 
-/** Promise boundary for callers that start and stop the bridge outside Effect. */
+/** Promise boundary for callers that start and stop the server outside Effect. */
 export class RuntimeResources {
   readonly scope = Scope.makeUnsafe();
   private closing?: Promise<void>;

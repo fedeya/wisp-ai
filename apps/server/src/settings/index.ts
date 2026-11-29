@@ -9,7 +9,7 @@ import * as JsonFile from '#/platform/json-file';
 
 const Filled = Schema.String.check(Schema.isMinLength(1));
 
-/** `config.local.json`: the choices the bridge keeps between runs. */
+/** `config.local.json`: the choices the server keeps between runs. */
 export const SettingsFile = Schema.Struct({
   /** The WoW folder the addon transport uses. */
   wow: Schema.optional(Filled),

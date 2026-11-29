@@ -26,7 +26,7 @@ export class UnknownFeatureFlag extends Schema.TaggedError<UnknownFeatureFlag>()
 ) {}
 
 /**
- * The bridge's feature flags: the channel of this build decides each one
+ * The server's feature flags: the channel of this build decides each one
  * unless the player saved an override for it.
  */
 export class Features extends Context.Service<
@@ -71,7 +71,7 @@ export const make = Effect.fn('Features.make')(function* (registry: FeatureRegis
   const settings = yield* Settings;
   const random = yield* SecureRandom.SecureRandom;
   const channel = featureChannel(version, config.releaseBuild);
-  const domain = 'wisp-bridge-' + (yield* random.uuidV4());
+  const domain = 'wisp-server-' + (yield* random.uuidV4());
   // Drop overrides of flags that no longer exist, so they don't come back on re-add.
   const known = (overrides: FeatureOverrides): FeatureOverrides =>
     Object.fromEntries(Object.entries(overrides).filter(([id]) => Object.hasOwn(registry, id)));

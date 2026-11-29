@@ -15,6 +15,6 @@ export function gameEvent(input: unknown): GameEvent {
     bulkAvailable: _bulkAvailable,
     ...event
   } = decodePacket(input);
-  if (event.type === 'state_result') throw Error('Game results are consumed by the bridge');
+  if (event.type === 'state_result') throw Error('Game results are consumed by the server');
   return event;
 }

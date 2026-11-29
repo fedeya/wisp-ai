@@ -212,7 +212,7 @@ describe('UsageTelemetry', () => {
     }).pipe(Effect.provide(environment())),
   );
 
-  it.effect('the live native opt-out stops new events without restarting the bridge', () =>
+  it.effect('the live native opt-out stops new events without restarting the server', () =>
     Effect.gen(function* () {
       yield* savePreferences(true);
       yield* withTelemetry((telemetry) =>

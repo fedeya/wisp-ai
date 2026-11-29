@@ -6,7 +6,7 @@ const decodeLog = Schema.decodeUnknownSync(
 );
 
 /**
- * The JSON logs with `event` that `bridgeLogging` wrote to the `TestConsole`
+ * The JSON logs with `event` that `serverLogging` wrote to the `TestConsole`
  * of an `it.effect` test, in order.
  */
 export const logged = (event: string) =>

@@ -11,7 +11,7 @@ interface CharacterAdoptionDependencies {
 }
 
 /**
- * The first time a character shows up with a GUID key in this bridge, save
+ * The first time a character shows up with a GUID key in this server, save
  * its name for labels and move what was saved under its pre-GUID keys to it,
  * the chats in `SessionState` included. GUID keys never change, so this
  * happens once per character.

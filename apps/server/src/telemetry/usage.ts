@@ -250,7 +250,7 @@ export const make = Effect.gen(function* () {
   // Missing or unreadable preferences fail closed: the event is dropped.
   const send = Effect.fnUntraced(function* (event: string, properties: Properties) {
     const preferences = yield* readPreferences;
-    // Read at send time so the native Settings switch applies to the running bridge.
+    // Read at send time so the native Settings switch applies to the running server.
     if (!preferences.enabled || (yield* Ref.get(closed))) {
       yield* Ref.set(activeDay, '');
       yield* Ref.set(addonDay, '');

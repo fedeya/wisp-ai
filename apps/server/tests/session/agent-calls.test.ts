@@ -61,7 +61,7 @@ it.effect('a tool call needs the working chat of its session on the live connect
   }),
 );
 
-it.effect('a request over the bridge’s body limit is refused as it was', () =>
+it.effect('a request over the server’s body limit is refused as it was', () =>
   Effect.gen(function* () {
     expect(
       yield* failureText(

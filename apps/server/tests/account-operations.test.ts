@@ -29,7 +29,7 @@ test('runs one account operation at a time and refreshes afterwards', async () =
   assert.equal(flags.after, 1);
 });
 
-test('refuses while a turn runs or the bridge stops', async () => {
+test('refuses while a turn runs or the server stops', async () => {
   await assert.rejects(
     setup({ activeTurn: true }).accounts.run(async () => 1),
     /Wait/,
@@ -40,7 +40,7 @@ test('refuses while a turn runs or the bridge stops', async () => {
   );
 });
 
-test('skips the refresh when the bridge stopped during the operation', async () => {
+test('skips the refresh when the server stopped during the operation', async () => {
   const { flags, accounts } = setup();
   await assert.rejects(
     accounts.run(async () => {
