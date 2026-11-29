@@ -33,7 +33,7 @@ import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
 import type { SnapshotPublisher } from './snapshot-publisher.ts';
 import type { TurnRunner } from '#/turns';
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Option, Result, Schema } from 'effect';
 // The addon's routine packets are strict, like the protocol schemas.
 const decodeRoutineEvent = Schema.decodeUnknownOption(routineEvent, rejectUnknownKeys);
 const decodeRoutineAction = Schema.decodeUnknownOption(routineInput, rejectUnknownKeys);
@@ -223,7 +223,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           if (isWorking(chat)) {
             throw Error('Wait for this reply before changing model settings.');
           }
-          const selected = chooseChatModel(loaded, input.model, input.effort);
+          const selected = Result.getOrThrow(chooseChatModel(loaded, input.model, input.effort));
           // The chat keeps its agent session: the agent replays each message's
           // provider-native data only to the model that wrote it.
           chat.modelSettings = selected;

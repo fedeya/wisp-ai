@@ -499,7 +499,9 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           failureCode = 'model_catalog_failed';
           const available = yield* models.models;
           yield* assertCurrent;
-          const settings = chooseChatModel(available, chosenModel, chat.modelSettings?.effort);
+          const settings = yield* Effect.fromResult(
+            chooseChatModel(available, chosenModel, chat.modelSettings?.effort),
+          );
           chat.modelSettings = settings;
           yield* assertCurrent;
           preparedMs = Math.round(yield* millisSince(started));
