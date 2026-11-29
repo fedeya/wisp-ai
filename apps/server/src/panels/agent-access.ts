@@ -13,16 +13,12 @@ import {
 } from '#/turns';
 import { PanelRepository } from './repo.ts';
 
-interface Dependencies {
-  /** Tells the addon snapshot that the character's panels may have changed. */
-  readonly invalidate: Effect.Effect<void>;
-}
-
 /**
  * The agent's panels, for the working chat of the session that asks. A change
- * the agent asked for finishes even when the turn stops waiting for it.
+ * the agent asked for finishes even when the turn stops waiting for it, and the
+ * repository announces it to the addon snapshot.
  */
-export const make = Effect.fnUntraced(function* (deps: Dependencies) {
+export const make = Effect.fnUntraced(function* () {
   const session = yield* SessionState;
   const capabilities = yield* CapabilitySettings;
   const repository = yield* PanelRepository;
@@ -45,7 +41,6 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
       input.operation === 'save' || input.operation === 'remove'
         ? yield* repository.mutate(character, input)
         : yield* repository.list(character);
-    yield* deps.invalidate;
     return input.operation === 'get'
       ? { panel: panels.find((p) => p.id === input.id) || null }
       : input.operation === 'list'

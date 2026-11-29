@@ -1,8 +1,7 @@
 import { test, expect } from 'vitest';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { newChat, openChat } from '../src/chat/chat-lifecycle.ts';
-import { initialSession } from '#/session';
-import { chatSchema } from '../src/chat/chat.ts';
+import { chatSchema, initialSession } from '#/session';
 
 test('routine conversations hide generated input while preserving answers and follow-up messages', () => {
   const chat = newChat('run', 'session');

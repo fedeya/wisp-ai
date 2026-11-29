@@ -105,11 +105,6 @@ export class StatusGroup extends HttpApiGroup.make('status').add(
 ) {}
 
 export class AuthGroup extends HttpApiGroup.make('auth').add(
-  HttpApiEndpoint.get('models', '/auth/models', {
-    success: Schema.Struct({ models: Schema.Array(modelSchema) }),
-    error,
-    disableCodecs: true,
-  }),
   HttpApiEndpoint.post('start', '/auth/start', {
     payload: Schema.Struct({
       profileId: Schema.optional(id),
@@ -135,7 +130,16 @@ export class AuthGroup extends HttpApiGroup.make('auth').add(
     error,
     disableCodecs: true,
   }),
-  HttpApiEndpoint.post('model', '/auth/model', {
+) {}
+
+/** The models the connections offer and the default one; the paths predate the group. */
+export class ModelsGroup extends HttpApiGroup.make('models').add(
+  HttpApiEndpoint.get('list', '/auth/models', {
+    success: Schema.Struct({ models: Schema.Array(modelSchema) }),
+    error,
+    disableCodecs: true,
+  }),
+  HttpApiEndpoint.post('setDefault', '/auth/model', {
     payload: Schema.Struct({
       model: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
     }),
@@ -193,16 +197,17 @@ export class SearchGroup extends HttpApiGroup.make('search').add(
   }),
 ) {}
 
-export class IntegrationsGroup extends HttpApiGroup.make('integrations').add(
-  HttpApiEndpoint.post('set', '/integrations/set', {
+/**
+ * The MCP servers, and the capability switches, which start and stop the
+ * servers they name; the switches' path predates the group.
+ */
+export class McpsGroup extends HttpApiGroup.make('mcps').add(
+  HttpApiEndpoint.post('setCapability', '/integrations/set', {
     payload: Schema.Struct({ id, enabled: Schema.Boolean }),
     success: ok,
     error,
     disableCodecs: true,
   }),
-) {}
-
-export class McpsGroup extends HttpApiGroup.make('mcps').add(
   HttpApiEndpoint.post('test', '/mcps/test', {
     payload: mcpSetup,
     success: mcpTested,
@@ -301,9 +306,9 @@ export class DesktopWebviewApi extends HttpApi.make('desktop')
   .add(
     StatusGroup,
     AuthGroup,
+    ModelsGroup,
     ConnectionsGroup,
     SearchGroup,
-    IntegrationsGroup,
     McpsGroup,
     PanelsGroup,
     RoutinesGroup,
@@ -319,9 +324,9 @@ export class DesktopApi extends HttpApi.make('desktop')
   .add(
     StatusGroup,
     AuthGroup,
+    ModelsGroup,
     ConnectionsGroup,
     SearchGroup,
-    IntegrationsGroup,
     McpsGroup,
     PanelsGroup,
     RoutinesGroup,

@@ -56,7 +56,7 @@ export default function DefaultModelSettings({
       }
       const saved = await work(
         'Updating default model',
-        () => callServer((client) => client.auth.model({ payload: { model } })),
+        () => callServer((client) => client.models.setDefault({ payload: { model } })),
         'Default model updated.',
         'model',
       );

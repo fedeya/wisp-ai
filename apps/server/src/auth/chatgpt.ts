@@ -22,7 +22,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServerRequest } fro
 import type { HttpClientResponse } from 'effect/http';
 import { AppConfig } from '#/platform/config';
 import { accountModel } from '../chat/chat-model.ts';
-import type { AccountModel } from '../chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import { errorMessage } from '../errors.ts';
 import { SecretVault } from '#/platform/secret-vault';
 import type { SecretVaultError } from '#/platform/secret-vault';

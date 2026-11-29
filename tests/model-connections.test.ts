@@ -8,7 +8,7 @@ import * as ModelConnections from '@wisp/server/models/connections';
 import { SecretVault } from '@wisp/server/secret-vault';
 import { ChatGPTAuth, ChatGPTAuthError } from '@wisp/server/auth';
 import type { ChatGPTAuthStatus } from '@wisp/server/auth';
-import type { AccountModel } from '@wisp/server/chat-model';
+import type { AccountModel } from '@wisp/server/session';
 import { connectionModel } from '@wisp/agent/connection-model';
 import type { ModelSend } from '@wisp/agent/connection-model';
 import {

@@ -29,16 +29,14 @@ const capabilities = Layer.mock(CapabilitySettings, {
   enabled: () => Effect.succeed(true),
 });
 
-it.effect('routines read for anyone, change for the player only, and refresh the snapshot', () => {
+it.effect('routines read for anyone and change for the player only', () => {
   const mutate = vi.fn<RoutineRepository['Service']['mutate']>(() => Effect.succeed([]));
-  const invalidate = vi.fn<() => void>();
   return Effect.gen(function* () {
-    const routines = yield* RoutinesAccess.make({ invalidate: Effect.sync(invalidate) });
+    const routines = yield* RoutinesAccess.make();
     expect(yield* routines.manage('automatic', { operation: 'catalog' })).toMatchObject({
       events: routineEvents,
       interval: { minimumSeconds: 60, onlineOnly: true },
     });
-    expect(invalidate).toHaveBeenCalledOnce();
     const refused = yield* Effect.flip(
       routines.manage('automatic', { operation: 'remove', id: 'review' }),
     );
@@ -54,7 +52,6 @@ it.effect('routines read for anyone, change for the player only, and refresh the
       { operation: 'remove', id: 'review' },
       'eve',
     );
-    expect(invalidate).toHaveBeenCalledTimes(2);
   }).pipe(
     Effect.scoped,
     Effect.provide([
@@ -77,7 +74,7 @@ it.effect('panels save for the player only and list without their content', () =
   };
   const mutate = vi.fn<PanelRepository['Service']['mutate']>(() => Effect.succeed([panel]));
   return Effect.gen(function* () {
-    const panels = yield* PanelsAccess.make({ invalidate: Effect.void });
+    const panels = yield* PanelsAccess.make();
     expect(yield* panels.manage('automatic', { operation: 'list' })).toEqual({
       panels: [{ id: 'goal', title: 'Goal', bindings: [], updatedAt: 1 }],
     });

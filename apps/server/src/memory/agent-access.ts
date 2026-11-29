@@ -3,8 +3,8 @@ import { Effect, Schema } from 'effect';
 import * as Memory from '@wisp/agent/memory';
 import { MemoryEntries } from '@wisp/agent/contract/memory';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
-import type { Chat } from '../chat/chat.ts';
 import type { CapabilitySettings } from '#/capabilities';
+import type { Chat } from '#/session';
 import { SessionState, type MemoryView } from '#/session';
 import type { MemoryRepository } from './repo.ts';
 

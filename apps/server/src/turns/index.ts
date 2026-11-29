@@ -11,6 +11,7 @@ export {
   withinLimit,
 } from './agent-calls.ts';
 export type { TurnRequest } from './runner.ts';
+export { ReplyPublisher } from './reply-publisher.ts';
 export {
   AGENT_MESSAGE_FORMAT,
   AgentHistory,

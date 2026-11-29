@@ -38,7 +38,7 @@ import * as JsonFile from '#/platform/json-file';
 import type { JsonFileError } from '#/platform/json-file';
 import { SecretVault } from '#/platform/secret-vault';
 import type { SecretVaultError } from '#/platform/secret-vault';
-import type { AccountModel } from '../chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import { discoveredModels } from './discovery.ts';
 import { ModelConnectionError, connectionsFileError } from './errors.ts';
 import type { ConnectionsFileError, ModelRequestError } from './errors.ts';

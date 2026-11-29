@@ -2,7 +2,7 @@ import { assert, describe, layer } from '@effect/vitest';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
-import { Context, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect';
+import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect';
 import * as PlatformError from 'effect/PlatformError';
 import type { Capability } from '@wisp/protocol/capabilities';
 import * as Capabilities from '#/capabilities';
@@ -320,6 +320,41 @@ layer(Layer.mergeAll(fileSystem, NodePath.layer, NodeCrypto.layerSecureRandom))(
           yield* settings.publish;
           assert.isTrue(yield* (yield* FileSystem.FileSystem).exists(at.agentFile));
         }),
+      );
+    });
+
+    // Each one used to be followed by the snapshot publisher's invalidate.
+    describe('changes', () => {
+      it.effect('announce each switch saved and each catalog replaced, and nothing else', () =>
+        Effect.gen(function* () {
+          const at = yield* files;
+          const settings = yield* settingsAt(at, yield* flagsOf({ combat_coach: true }));
+          const heard = yield* Ref.make(0);
+          yield* settings.changes.pipe(
+            Stream.runForEach(() => Ref.update(heard, (count) => count + 1)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          const count = Effect.yieldNow.pipe(
+            Effect.repeat({ times: 3 }),
+            Effect.andThen(Ref.get(heard)),
+          );
+          yield* settings.set('integration:questie', false);
+          assert.strictEqual(yield* count, 1);
+          yield* settings.setCatalog(catalog.filter((entry) => entry.id !== 'mcp:notes'));
+          assert.strictEqual(yield* count, 2);
+          // What can be used and the agent's file are not the player's changes.
+          yield* settings.setAvailability({ 'core:wow': { available: true, status: 'ready' } });
+          yield* settings.publish;
+          assert.strictEqual(yield* count, 2);
+          // Nor is a switch that was refused or not saved.
+          yield* Effect.flip(settings.set('tool:query_character', false));
+          const { allow } = yield* failWrites;
+          yield* Effect.flip(settings.set('integration:questie', true));
+          assert.strictEqual(yield* count, 2);
+          yield* allow;
+          yield* settings.set('integration:questie', true);
+          assert.strictEqual(yield* count, 3);
+        }).pipe(Effect.scoped),
       );
     });
   },

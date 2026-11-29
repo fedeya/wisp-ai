@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { SessionState, type MemoryView, type Session } from '#/session';
-import type { AccountModel } from '../chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { ModelCatalog } from '../models/catalog.ts';
 import type { ModelConnections } from '../models/connections.ts';

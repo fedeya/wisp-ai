@@ -7,17 +7,18 @@ import * as PublishScheduler from './publish-scheduler.ts';
 
 /**
  * Publishes the addon snapshot to the current transport: after each change of
- * `SessionState`, coalesced by `PublishScheduler`, and when told that
- * something else the snapshot shows changed.
+ * `SessionState` and of the other sources' change streams, coalesced by
+ * `PublishScheduler`, and when told that something else the snapshot shows
+ * changed.
  */
 export class SnapshotPublisher extends Context.Service<
   SnapshotPublisher,
   {
     /**
-     * Something the snapshot shows outside `SessionState` changed: the
-     * routines, panels, capabilities or flags, or whether the agent is ready.
-     * Publishes with the next coalesced snapshot. Each source moves to a change
-     * stream of its own as it migrates.
+     * Something the snapshot shows that has no change stream changed: the
+     * flags, the app update, whether the agent is ready, or what the game
+     * reported. Publishes with the next coalesced snapshot. Each source moves
+     * to a change stream of its own as it migrates.
      */
     readonly invalidate: Effect.Effect<void>;
     /**
@@ -33,6 +34,12 @@ export interface SnapshotSources {
   readonly transport: Effect.Effect<Option.Option<Pick<Connection, 'publish'>>>;
   /** Everything the snapshot shows besides the session, read at publish time. */
   readonly inputs: Effect.Effect<Omit<AddonSnapshotInputs, 'state'>>;
+  /**
+   * The change streams of what `inputs` reads, such as the panels, routines
+   * and capabilities: each element marks the snapshot stale as `invalidate`
+   * does. Each is subscribed to before `make` returns.
+   */
+  readonly changes: readonly Stream.Stream<unknown>[];
 }
 
 /** The session the last snapshot showed, and whether a flush or the scheduler published it. */
@@ -90,6 +97,16 @@ export const make = Effect.fn('SnapshotPublisher.make')(function* (sources: Snap
   yield* session.changes.pipe(
     Stream.runForEachArray(heard),
     Effect.forkScoped({ startImmediately: true }),
+  );
+  // What the other sources changed shows with the next coalesced snapshot.
+  yield* Effect.forEach(
+    sources.changes,
+    (changes) =>
+      changes.pipe(
+        Stream.runForEach(() => invalidate),
+        Effect.forkScoped({ startImmediately: true }),
+      ),
+    { discard: true },
   );
 
   // Polls what has no event: a snapshot still stale because there was no transport.
