@@ -376,11 +376,13 @@ merges.
       agent folders that are clean now: `config/`, `models/`, `tools/`, `wisp/`
       and `integrations/mcp/` ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#470](https://github.com/fedeya/wisp-ai/pull/470)). `integrations/web/` keeps its Node
       socket in `public-web-tunnel.ts`, an allowed edge.
-- [ ] Count the Effect language service's warnings. `pnpm typecheck` reports
-      `effect(globalErrorInEffectFailure)` for a failure channel typed `Error`
-      (`packages/wow-bridge/src/game-requests.ts` has three), and no ratchet
-      counts it. Ratchet them like the lint rules, or give those failures tagged
-      errors.
+- [x] Count the Effect language service's warnings and suggestions.
+      `tests/effect-diagnostics.test.ts` typechecks each workspace and fails when
+      the count of a diagnostic, such as `effect(globalErrorInEffectFailure)` for a
+      failure channel typed `Error` (`packages/wow-bridge/src/game-requests.ts` has
+      seven), rises above `tests/effect-diagnostics-baseline.json`. Lower the
+      baseline after merging with `pnpm --filter @wisp/tests effect-diagnostics:baseline`,
+      and make a diagnostic an error in `tsconfig.base.json` once it has none.
 
 ### 1. Schema
 

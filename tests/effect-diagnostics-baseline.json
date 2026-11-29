@@ -1,0 +1,89 @@
+{
+  "warning": {
+    "apps/agent": {
+      "experimentalApiUsage": 7,
+      "multipleEffectProvide": 2,
+      "unknownInEffectCatch": 5,
+      "unstableApiUsage": 191
+    },
+    "apps/server": {
+      "globalErrorInEffectFailure": 3,
+      "multipleEffectProvide": 1,
+      "unstableApiUsage": 896
+    },
+    "packages/db": {
+      "unstableApiUsage": 20
+    },
+    "packages/game-data": {
+      "unstableApiUsage": 101
+    },
+    "packages/protocol": {
+      "unstableApiUsage": 67
+    },
+    "packages/wow-bridge": {
+      "globalErrorInEffectFailure": 7,
+      "multipleEffectProvide": 1,
+      "unstableApiUsage": 42
+    },
+    "scripts": {
+      "unstableApiUsage": 281
+    },
+    "tests": {
+      "multipleEffectProvide": 1,
+      "unstableApiUsage": 116
+    }
+  },
+  "suggestion": {
+    "apps/agent": {
+      "catchConditionalRefailToCatchIf": 2,
+      "effectSucceedWithUndefined": 4,
+      "flatMapConditionalToFilterOrFail": 1,
+      "lazyEffect": 4,
+      "mapSomeToAsSome": 1,
+      "preferTypedSchemaDecoder": 9,
+      "preferUnsafeConstructor": 2,
+      "schemaClassMissingBrand": 24,
+      "schemaNumber": 128,
+      "unnecessaryPipeChain": 1
+    },
+    "apps/server": {
+      "catchConditionalRefailToCatchIf": 1,
+      "effectSucceedWithUndefined": 3,
+      "mapSomeToAsSome": 2,
+      "onExitFailureToOnError": 1,
+      "preferTypedSchemaDecoder": 3,
+      "preferUnsafeConstructor": 1,
+      "schemaClassMissingBrand": 63,
+      "schemaNumber": 8,
+      "syncToSucceed": 1,
+      "unnecessaryFailYieldableError": 1
+    },
+    "packages/db": {
+      "schemaClassMissingBrand": 1
+    },
+    "packages/game-data": {
+      "schemaClassMissingBrand": 7
+    },
+    "packages/protocol": {
+      "preferTypedSchemaDecoder": 1,
+      "schemaClassMissingBrand": 2
+    },
+    "packages/wow-bridge": {
+      "catchConditionalRefailToCatchIf": 2,
+      "effectSucceedWithUndefined": 1,
+      "schemaClassMissingBrand": 2,
+      "schemaNumber": 2,
+      "unnecessaryFailYieldableError": 1
+    },
+    "scripts": {
+      "catchToOrElseSucceed": 1,
+      "mapSomeToAsSome": 1,
+      "schemaClassMissingBrand": 25
+    },
+    "tests": {
+      "preferTypedSchemaDecoder": 3,
+      "preferUnsafeConstructor": 1,
+      "schemaClassMissingBrand": 4
+    }
+  }
+}
