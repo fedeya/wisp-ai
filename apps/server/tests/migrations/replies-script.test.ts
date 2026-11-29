@@ -11,6 +11,9 @@ const Printed = Schema.fromJsonString(
   Schema.Struct({ messages: Schema.Finite, references: Schema.Finite, backup: Schema.String }),
 );
 
+/** Each test runs the script in a new Node process, which a loaded CI runner can take seconds to start. */
+const PROCESS_TIMEOUT = 60_000;
+
 /** How a run of the script ended. */
 interface Ran {
   readonly code: number;
@@ -63,60 +66,69 @@ const legacyReply: Chat = {
 };
 
 layer(NodeServices.layer)('scripts/migrate-replies.ts', (it) => {
-  it.effect('backs the database up, converts the legacy replies and prints the counts', () =>
-    Effect.gen(function* () {
-      const { root, file } = yield* dataFolder([legacyReply]);
-      const ran = yield* migrateRepliesIn(root);
-      assert.strictEqual(ran.code, 0, ran.stderr);
-      const printed = yield* Schema.decodeEffect(Printed)(ran.stdout.trim());
-      assert.deepStrictEqual([printed.messages, printed.references], [1, 2]);
-      assert.deepStrictEqual(yield* backups(root), [(yield* Path.Path).basename(printed.backup)]);
-      const [chat] = yield* withChats(file, (chats) => chats.load);
-      assert.isDefined(chat?.messages[1]?.references);
-      // The backup holds the chats as they were.
-      const [before] = yield* withChats(printed.backup, (chats) => chats.load);
-      assert.isUndefined(before?.messages[1]?.references);
-    }),
+  it.effect(
+    'backs the database up, converts the legacy replies and prints the counts',
+    () =>
+      Effect.gen(function* () {
+        const { root, file } = yield* dataFolder([legacyReply]);
+        const ran = yield* migrateRepliesIn(root);
+        assert.strictEqual(ran.code, 0, ran.stderr);
+        const printed = yield* Schema.decodeEffect(Printed)(ran.stdout.trim());
+        assert.deepStrictEqual([printed.messages, printed.references], [1, 2]);
+        assert.deepStrictEqual(yield* backups(root), [(yield* Path.Path).basename(printed.backup)]);
+        const [chat] = yield* withChats(file, (chats) => chats.load);
+        assert.isDefined(chat?.messages[1]?.references);
+        // The backup holds the chats as they were.
+        const [before] = yield* withChats(printed.backup, (chats) => chats.load);
+        assert.isUndefined(before?.messages[1]?.references);
+      }),
+    PROCESS_TIMEOUT,
   );
 
-  it.effect('refuses while a turn is working, says so first and changes nothing', () =>
-    Effect.gen(function* () {
-      const { root, file } = yield* dataFolder([
-        legacyReply,
-        { ...newChat('working', 'game'), status: 'working' },
-      ]);
-      const ran = yield* migrateRepliesIn(root);
-      assert.strictEqual(ran.code, 1);
-      assert.strictEqual(ran.stdout, '');
-      // The script's own message comes first, where Node printed a code frame before it.
-      assert.match(
-        ran.stderr.split('\n')[0] ?? '',
-        /Wait for active turns and stop Wisp before migrating\.$/,
-      );
-      assert.deepStrictEqual(yield* backups(root), []);
-      const [chat] = yield* withChats(file, (chats) => chats.load);
-      assert.isUndefined(chat?.messages[1]?.references);
-    }),
+  it.effect(
+    'refuses while a turn is working, says so first and changes nothing',
+    () =>
+      Effect.gen(function* () {
+        const { root, file } = yield* dataFolder([
+          legacyReply,
+          { ...newChat('working', 'game'), status: 'working' },
+        ]);
+        const ran = yield* migrateRepliesIn(root);
+        assert.strictEqual(ran.code, 1);
+        assert.strictEqual(ran.stdout, '');
+        // The script's own message comes first, where Node printed a code frame before it.
+        assert.match(
+          ran.stderr.split('\n')[0] ?? '',
+          /Wait for active turns and stop Wisp before migrating\.$/,
+        );
+        assert.deepStrictEqual(yield* backups(root), []);
+        const [chat] = yield* withChats(file, (chats) => chats.load);
+        assert.isUndefined(chat?.messages[1]?.references);
+      }),
+    PROCESS_TIMEOUT,
   );
 
-  it.effect('refuses a working turn that only the legacy chats.json held', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-migrate-replies-' });
-      yield* fs.makeDirectory(path.join(root, 'runtime'));
-      // No database yet: loading the chats imports this file first.
-      yield* fs.writeFileString(
-        path.join(root, 'runtime', 'chats.json'),
-        JSON.stringify([legacyReply, { ...newChat('working', 'game'), status: 'working' }]),
-      );
-      const ran = yield* migrateRepliesIn(root);
-      assert.strictEqual(ran.code, 1);
-      assert.match(
-        ran.stderr.split('\n')[0] ?? '',
-        /Wait for active turns and stop Wisp before migrating\.$/,
-      );
-      assert.deepStrictEqual(yield* backups(root), []);
-    }),
+  it.effect(
+    'refuses a working turn that only the legacy chats.json held',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-migrate-replies-' });
+        yield* fs.makeDirectory(path.join(root, 'runtime'));
+        // No database yet: loading the chats imports this file first.
+        yield* fs.writeFileString(
+          path.join(root, 'runtime', 'chats.json'),
+          JSON.stringify([legacyReply, { ...newChat('working', 'game'), status: 'working' }]),
+        );
+        const ran = yield* migrateRepliesIn(root);
+        assert.strictEqual(ran.code, 1);
+        assert.match(
+          ran.stderr.split('\n')[0] ?? '',
+          /Wait for active turns and stop Wisp before migrating\.$/,
+        );
+        assert.deepStrictEqual(yield* backups(root), []);
+      }),
+    PROCESS_TIMEOUT,
   );
 });
