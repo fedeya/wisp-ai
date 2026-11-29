@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { connectionModel } from '../src/models/connection-model.ts';
-import { fetchSend } from './model-send.ts';
+
+import { fetchSend, searchEnabled, testModel } from './model-send.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -16,7 +16,7 @@ test.each([true, false])(
           body = String(init?.body);
           throw Error('Captured search tool');
         });
-        const model = connectionModel(
+        const model = testModel(
           {
             model: 'test',
             effort: 'provider-default',
@@ -30,7 +30,7 @@ test.each([true, false])(
               : {}),
           },
           fetchSend('http://127.0.0.1:43187'),
-          async () => enabled,
+          searchEnabled(enabled),
         );
         await expect(
           model.doGenerate({
