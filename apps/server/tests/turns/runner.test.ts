@@ -10,14 +10,13 @@ import { SnapshotGate } from '@wisp/wow-bridge/snapshots';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
+import type { AccountModel } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
-import { make } from '#/turns';
+import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
 import { newChat } from '../../src/chat/chat-lifecycle.ts';
-import type { AccountModel } from '../../src/chat/chat-model.ts';
 import { projectChats } from '../../src/chat/chat-projection.ts';
 import { queryCharacterSections } from '../../src/chat/context.ts';
-import { SnapshotPublisher } from '../../src/game/snapshot-publisher.ts';
 import { bridgeLogging } from '../../src/logger.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import type { ModelProvider } from '../../src/models/connections.ts';
@@ -163,10 +162,16 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
         Effect.succeed({ observe: (event: unknown) => Effect.sync(() => observeTool(event)) }),
       usageObserver: Effect.succeed({ observe: () => Effect.void, usage: Effect.succeed(noUsage) }),
     }),
-    Layer.mock(SnapshotPublisher, {
-      flush: Effect.sync(() => flushSnapshot()),
-      invalidate: Effect.void,
-    }),
+    // Building the snapshot reads the database before it projects the chats.
+    Layer.succeed(
+      ReplyPublisher,
+      ReplyPublisher.of({
+        publishNow: Effect.promise(() => Promise.resolve()).pipe(
+          Effect.andThen(Effect.yieldNow),
+          Effect.andThen(Effect.sync(() => flushSnapshot())),
+        ),
+      }),
+    ),
   );
   const scope = yield* Scope.make();
   const turns = yield* make({
