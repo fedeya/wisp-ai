@@ -1,3 +1,6 @@
+// @effect-migrated
+import { Schema } from 'effect';
+
 export interface LinkedReference {
   kind: 'item' | 'spell' | 'quest' | 'map' | 'unit' | 'macro';
   name: string;
@@ -9,6 +12,8 @@ export interface LinkedReference {
   source: 'user_link';
   nativeLink?: string;
 }
+/** The kinds an item, spell or quest link names; the patterns match only these. */
+const isLinkKind = Schema.is(Schema.Literals(['item', 'spell', 'quest']));
 function cleanLabel(text: string) {
   return (
     text
@@ -80,14 +85,14 @@ export function linkedReferences(text: string): LinkedReference[] {
   for (const [nativeLink, kind, rawId, label] of text.matchAll(
     /\|H(item|spell|quest):(\d+)[^|]*\|h([\s\S]*?)\|h/g,
   )) {
-    if (kind === undefined || rawId === undefined || label === undefined) {
+    if (!isLinkKind(kind) || rawId === undefined || label === undefined) {
       continue;
     }
     const id = Number(rawId),
       name = cleanLabel(label);
     if (Number.isSafeInteger(id) && id > 0) {
       add({
-        kind: kind as 'item' | 'spell' | 'quest',
+        kind,
         id,
         name,
         nativeLink,
@@ -96,13 +101,13 @@ export function linkedReferences(text: string): LinkedReference[] {
     }
   }
   for (const [, label, kind, rawId] of text.matchAll(/\[([^\]]+)\]\((item|spell|quest):(\d+)\)/g)) {
-    if (label === undefined || kind === undefined || rawId === undefined) {
+    if (label === undefined || !isLinkKind(kind) || rawId === undefined) {
       continue;
     }
     const id = Number(rawId),
       name = cleanLabel(label);
     if (Number.isSafeInteger(id) && id > 0) {
-      add({ kind: kind as 'item' | 'spell' | 'quest', id, name, source: 'user_link' });
+      add({ kind, id, name, source: 'user_link' });
     }
   }
   for (const [nativeLink, rawMapId, rawX, rawY, label] of text.matchAll(

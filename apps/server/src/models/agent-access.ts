@@ -48,10 +48,9 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
     const models = yield* connections.models.pipe(
       Effect.catchTag('ChatGPTRequestError', (error) => Effect.fail(error.cause)),
     );
-    const chosen = yield* Effect.try({
-      try: () => chooseChatModel(models, settings.model, settings.effort),
-      catch: (error) => error,
-    });
+    const chosen = yield* Effect.fromResult(
+      chooseChatModel(models, settings.model, settings.effort),
+    );
     const selection = Option.getOrElse(yield* connections.selection(chosen.model), () => ({}));
     const webSearchAvailable =
       (yield* capabilities.enabled('tool:web_search')) &&
