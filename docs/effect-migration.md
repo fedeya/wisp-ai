@@ -964,13 +964,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] Host port deadlines: a call to a host port past its `hostDeadline` still
       reads "The operation was aborted due to timeout"; say which port did not
       answer, as game and memory calls do ([#423](https://github.com/fedeya/wisp-ai/pull/423), [#462](https://github.com/fedeya/wisp-ai/pull/462)).
-- [ ] Host ports: stopping a turn lets a routine, panel or title change finish
+- [x] Host ports: stopping a turn lets a routine, panel or title change finish
       (`finishing`), as the old routes finished a request after the agent hung
       up; decide whether stopping the turn should interrupt it. The 32 KiB and
       1 MiB body limits came from the HTTP transport and now only cap what the
       model can send; decide whether to keep them. Each port answers
       `HostReading` (`object`), as `rpcResponses` checked it; type each result
-      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423), done in [#554](https://github.com/fedeya/wisp-ai/pull/554)). A change that started finishes and none starts
+      after the stop; the limits stay; panels and routines answer
+      `PanelReading` and `RoutineReading`, and the read-only ports keep
+      `HostReading` until their integrations settle.
 - [ ] TheWoWDB in the agent: the lookups need no host authority, so they could
       move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
       ask. That drops the check for a live connection every lookup makes today
