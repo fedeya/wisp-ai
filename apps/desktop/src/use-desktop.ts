@@ -1,3 +1,4 @@
+// @effect-migrated
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { desktopStore } from './desktop-controller';

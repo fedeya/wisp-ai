@@ -576,7 +576,8 @@ merges.
 - [x] Desktop client: `HttpApiClient` over an `HttpClient` that sends requests
       through Tauri's `server_request`, with each payload checked before IPC and
       each reply decoded; removes `hono` from Desktop ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Components
-      still await Promises, so `api/index.ts` runs the client's effects (phase 8).
+      awaited Promises, so `api/index.ts` ran the client's effects until phase 8
+      handed them to the store's runtime and removed `callServer`.
 - [x] Agent server: the seven routes that stay the host's job became ports in
       `apps/agent/src/contract/` (`ConversationTitle`, `ReplyPresentation`,
       `Panels`, `Routines`, `Simulation`, `Database` and `WebSearch`) that the
@@ -797,6 +798,49 @@ usage errors print `effect/cli`'s help.
       `native-shell.ts`, `onboarding-telemetry.ts`) and the Promise transports
       under them (`api/index.ts`, `api/server-request.ts`, `api/desktop.ts`),
       which stay until the components move onto Effect (phase 4 left `api/index.ts` running the client, [#414](https://github.com/fedeya/wisp-ai/pull/414)).
+- [x] **Decision (2026-11-29): React and Zustand stay, and components hand
+      Effects to the store's runtime.** Zustand is the only owner of state;
+      neither `@effect/atom-react` nor React Query is added. Every export of
+      `@effect/atom-react` is unstable, the spike above added 19 kB gzip and
+      test friction, and its `AtomHttpApi` turns transport errors into defects.
+      Almost all of Wisp's server data is the one status the store polls every
+      3 s, so atoms would gain little. Revisit atoms only if that status becomes
+      a stream.
+  - [x] `DesktopCallError` is a union of the real failures instead of a
+        `Schema.Defect`: `HostCallFailed` (the native host or Tauri rejected a
+        call, with the Rust host's message), the contract's
+        `DesktopRequestError`, `Schema.SchemaError` and `HttpClientError`, so
+        components can `catchTag`; the text players read is the same ([#509](https://github.com/fedeya/wisp-ai/pull/509)).
+  - [x] The store's operations are the `DesktopSession` service on its
+        runtime. `work(label, action, success?, target?)` succeeds with
+        `Option<A>`, and `call`, `write`, `refresh` and the rest are Effects.
+        The store's `run` (`useDesktopRun()`) forks a component's Effect into a
+        `FiberSet` the session owns, so a write lives as long as the session:
+        one started in a dialog still finishes and refreshes after the dialog
+        unmounts, and disposing the session interrupts it. No component-lifetime
+        variant was needed, because the reads made on mount went into the
+        store. `ConnectionEditor`'s discover and save flow is one `Effect.gen`
+        ([#516](https://github.com/fedeya/wisp-ai/pull/516)).
+  - [x] `McpForm` decodes its JSON fields with `Schema.fromJsonString` and
+        fails with `InvalidMcpField` instead of throwing ([#519](https://github.com/fedeya/wisp-ai/pull/519)); the other
+        server-calling components hand their writes to `run`, and a
+        confirmation holds an Effect ([#524](https://github.com/fedeya/wisp-ai/pull/524)).
+  - [x] "Start with Windows" and usage analytics live in the store and are
+        read and saved with `nativeCall` ([#529](https://github.com/fedeya/wisp-ai/pull/529)). The store clears its
+        feedback with `Effect.sleep`, and the four copy-feedback timers are
+        one plain React hook, `useCopyFeedback`, kept on purpose with an
+        allowance ([#532](https://github.com/fedeya/wisp-ai/pull/532)).
+  - [x] `callServer`, its `Effect.runPromise` and `promised` are deleted, every
+        component and route is marked `// @effect-migrated`, and oxlint forbids
+        importing `ManagedRuntime` and calling `Effect.run*` in
+        `components/**` and `routes/**`, apart from the Updates and updater
+        window stores, which own a runtime each.
+  - Kept as they are on purpose: `useCopyFeedback`, `WindowTitleBar`'s
+    `Promise` calls to the Tauri window (its `getCurrentWindow()` guard is a
+    `Result.try`), the adapters `api/calls.ts`, `api/server.ts` and
+    `api/desktop.ts`, the runtime owners `desktop-controller.ts`,
+    `updates-store.ts` and `updater-store.ts`, `native-shell.ts`,
+    `onboarding-telemetry.ts` and the test helpers.
 
 ### 9. Deferred behavior changes
 
