@@ -7,7 +7,7 @@ import { routineInput, routineEvent } from '@wisp/protocol/routines';
 import { Clock, Effect, Exit, FileSystem, Option, Path, Predicate, Schema } from 'effect';
 import { SecureRandom } from 'effect/crypto';
 import { replaceChat, SessionState } from '#/session';
-import type { Chat, Message, Session } from '#/session';
+import type { AccountModel, Chat, Message, Session } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { McpCapabilities } from '#/integrations/mcp';
 import type { ModelCatalog, ModelConnections } from '#/models';
@@ -55,6 +55,10 @@ const decodeFirstText = Schema.decodeUnknownOption(
 class PacketRefused extends Schema.TaggedError<PacketRefused>()('PacketRefused', {
   message: Schema.String,
 }) {}
+
+/** A model change the chat did not take, with the reason the addon shows. */
+const modelRefused = (message: string) =>
+  Effect.succeed({ fields: { modelError: message }, available: Option.none<AccountModel[]>() });
 
 /** The message of whatever a background job died with, as a thrown error showed it. */
 const defectMessage = (defect: unknown) =>
@@ -268,12 +272,10 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         const fields: Partial<Chat> = { modelSettings: selected, modelError: undefined };
         return { fields, available: Option.some(loaded) };
       });
-      const refused = (message: string) =>
-        Effect.succeed({ fields: { modelError: message }, available: Option.none() });
       // Not awaited: the answer is stored once the models are read.
       yield* choose.pipe(
-        Effect.catch((error) => refused(errorMessage(error))),
-        Effect.catchDefect((defect) => refused(errorMessage(defect))),
+        Effect.catch((error) => modelRefused(errorMessage(error))),
+        Effect.catchDefect((defect) => modelRefused(errorMessage(defect))),
         Effect.flatMap(({ fields, available }) => {
           const edit = { ...fields, modelRequestId: requestId };
           return session.update((state) => {
@@ -509,6 +511,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           const verified =
             field(result, 'status') === 'completed' &&
             Boolean(field(field(result, 'data'), 'verified'));
+          // The addon's failures carry their reason as text.
+          const error = field(result, 'error');
           const outcome = {
             id: 'settings-' + id,
             role: 'system' as const,
@@ -517,7 +521,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
                 ? 'Settings restored.'
                 : 'Settings applied. You can undo these changes.'
               : 'Settings were not applied: ' +
-                String(field(result, 'error') || 'Verification failed.'),
+                (Predicate.isString(error) && error ? error : 'Verification failed.'),
           };
           const undoId = node.id.slice(0, 55) + '_undo';
           const undoNode = {

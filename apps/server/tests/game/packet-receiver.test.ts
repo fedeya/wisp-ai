@@ -61,6 +61,38 @@ const oldWorkingChat = (): Session => ({
   panelCommand: { seq: 1, id: 'panel', characterKey: 'old-character', action: 'show' },
 });
 
+/** Window `one` asks to change chat `old`'s model, in its request `change-<seq>`. */
+const modelChange = (seq: number, model: string) =>
+  gameEvent({
+    type: 'chat_model_set',
+    requestId: 'change-' + seq,
+    session: 'one',
+    seq,
+    at: seq,
+    chat: 'old',
+    data: { model },
+  });
+
+/** Window `one` reports how chat `old`'s quick question shows. */
+const inlineStatus = (seq: number, data: Record<string, unknown>) =>
+  gameEvent({ type: 'inline_status', session: 'one', seq, at: seq, chat: 'old', data });
+
+/** Window `one` switches capability `key`, in its request `switch-<seq>`. */
+const capabilitySwitch = (seq: number, key: string, enabled: boolean) =>
+  gameEvent({
+    type: 'capability_set',
+    session: 'one',
+    seq,
+    at: seq,
+    key,
+    enabled,
+    requestId: 'switch-' + seq,
+  });
+
+/** Window `one`'s memory page asks for something, in its request `memory-<seq>`. */
+const memoryRequest = (seq: number, fields: Record<string, unknown>) =>
+  gameEvent({ session: 'one', seq, at: seq, requestId: 'memory-' + seq, ...fields });
+
 const fixture = Effect.fnUntraced(function* (
   overrides: Partial<Parameters<typeof createPacketReceiver>[0]> = {},
   initial: Session | SessionState['Service'] = oldWorkingChat(),
@@ -347,16 +379,6 @@ it.effect("changing models keeps the chat's agent session and its visible conver
 it.effect('a model change waits for the reply, and an unknown model is told to the addon', () =>
   Effect.gen(function* () {
     const f = yield* fixture();
-    const modelChange = (seq: number, model: string) =>
-      gameEvent({
-        type: 'chat_model_set',
-        requestId: 'change-' + seq,
-        session: 'one',
-        seq,
-        at: seq,
-        chat: 'old',
-        data: { model },
-      });
     yield* f.receive(modelChange(1, 'model'));
     expect(yield* f.chat('old')).toMatchObject({
       modelError: 'Wait for this reply before changing model settings.',
@@ -497,13 +519,11 @@ it.effect('a new game window logs why it took the server and how long the old on
 it.effect("a quick question's first text in WoW is logged with its timing", () =>
   Effect.gen(function* () {
     const f = yield* fixture();
-    const status = (seq: number, data: Record<string, unknown>) =>
-      gameEvent({ type: 'inline_status', session: 'one', seq, at: seq, chat: 'old', data });
     yield* f.receive(
-      status(1, { event: 'first_text', messageId: 'reply', totalMs: 1200, extra: true }),
+      inlineStatus(1, { event: 'first_text', messageId: 'reply', totalMs: 1200, extra: true }),
     );
-    yield* f.receive(status(2, { event: 'first_text', messageId: '', totalMs: 5 }));
-    yield* f.receive(status(3, { event: 'first_text', messageId: 'late', totalMs: -1 }));
+    yield* f.receive(inlineStatus(2, { event: 'first_text', messageId: '', totalMs: 5 }));
+    yield* f.receive(inlineStatus(3, { event: 'first_text', messageId: 'late', totalMs: -1 }));
     const logged = yield* testLogs('chat.first_text_in_wow');
     expect(logged).toEqual([expect.objectContaining({ messageId: 'reply', totalMs: 1200 })]);
     expect(logged[0]).not.toHaveProperty('extra');
@@ -544,27 +564,17 @@ it.effect(
   'a capability switch is acknowledged once saved, and its failure is told to the addon',
   () =>
     Effect.gen(function* () {
-      const saved: Array<[string, boolean]> = [];
+      const saved: [string, boolean][] = [];
       const f = yield* fixture({
         setCapability: (id, enabled) =>
           id === 'tool:broken'
             ? Effect.fail(new UnknownCapability({ id, message: 'Unknown capability: tool:broken' }))
             : Effect.sync(() => void saved.push([id, enabled])),
       });
-      const capability = (seq: number, key: string, enabled: boolean) =>
-        gameEvent({
-          type: 'capability_set',
-          session: 'one',
-          seq,
-          at: seq,
-          key,
-          enabled,
-          requestId: 'switch-' + seq,
-        });
-      yield* f.receive(capability(1, 'tool:read_chat', false));
+      yield* f.receive(capabilitySwitch(1, 'tool:read_chat', false));
       expect(saved).toEqual([['tool:read_chat', false]]);
       expect((yield* f.state).capabilityAcks).toEqual({ 'tool:read_chat': 'switch-1' });
-      yield* f.receive(capability(2, 'tool:broken', true));
+      yield* f.receive(capabilitySwitch(2, 'tool:broken', true));
       expect((yield* f.state).capabilityError).toEqual({
         requestId: 'switch-2',
         message: 'Unknown capability: tool:broken',
@@ -578,10 +588,8 @@ it.effect('memory edits answer the request that asked, and a refused edit says w
     const f = yield* fixture({
       memoryRepository: { read: () => Effect.succeed([]), update },
     });
-    const memory = (seq: number, fields: Record<string, unknown>) =>
-      gameEvent({ session: 'one', seq, at: seq, requestId: 'memory-' + seq, ...fields });
     yield* f.receive(
-      memory(1, { type: 'memory_save', slot: 'preferences', key: 'tone', text: 'Short' }),
+      memoryRequest(1, { type: 'memory_save', slot: 'preferences', key: 'tone', text: 'Short' }),
     );
     expect(update).toHaveBeenCalledExactlyOnceWith(
       { slot: 'preferences', owner: 'local-player' },
@@ -592,19 +600,19 @@ it.effect('memory edits answer the request that asked, and a refused edit says w
       entries: [],
       requestId: 'memory-1',
     });
-    yield* f.receive(memory(2, { type: 'memory_remove', slot: 'character', key: 'tone' }));
+    yield* f.receive(memoryRequest(2, { type: 'memory_remove', slot: 'character', key: 'tone' }));
     expect((yield* f.state).memoryView).toEqual({
       status: 'unavailable',
       error: 'A fresh character identity and memory key are required',
       requestId: 'memory-2',
     });
-    yield* f.receive(memory(3, { type: 'memory_save', slot: 'preferences', key: 'tone' }));
+    yield* f.receive(memoryRequest(3, { type: 'memory_save', slot: 'preferences', key: 'tone' }));
     expect((yield* f.state).memoryView).toEqual({
       status: 'unavailable',
       error: 'Memory text is required',
       requestId: 'memory-3',
     });
-    yield* f.receive(memory(4, { type: 'memory_list' }));
+    yield* f.receive(memoryRequest(4, { type: 'memory_list' }));
     expect((yield* f.state).memoryView).toEqual({
       status: 'available',
       entries: [],
