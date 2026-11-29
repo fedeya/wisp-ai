@@ -1,8 +1,9 @@
 // @effect-migrated
 import { Effect, Schema } from 'effect';
-import { routineRun, savedRoutine, type Routine, type RoutineRun } from '@wisp/protocol/routines';
+import { routineRun, savedRoutine } from '@wisp/protocol/routines';
+import type { Routine, RoutineRun } from '@wisp/protocol/routines';
 import { CorruptRecord } from '@wisp/db/corrupt-record';
-import { routines, routineRuns } from '@wisp/db/schema';
+import type { routines, routineRuns } from '@wisp/db/schema';
 
 export type RoutineRow = typeof routines.$inferSelect;
 export type RunRow = typeof routineRuns.$inferSelect;

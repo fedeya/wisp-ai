@@ -1,6 +1,7 @@
 // @effect-migrated
 import { Effect, Schema } from 'effect';
-import { panelContent, type Panel } from '@wisp/agent/contract/panels';
+import { panelContent } from '@wisp/agent/contract/panels';
+import type { Panel } from '@wisp/agent/contract/panels';
 import { CorruptRecord } from '@wisp/db/corrupt-record';
 import type { panels } from '@wisp/db/schema';
 
