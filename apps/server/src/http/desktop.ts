@@ -28,7 +28,7 @@ import { refused } from '#/platform/errors';
 import type { HostOperationError } from '#/platform/errors';
 import { listener } from './loopback.ts';
 
-/** What the Desktop API serves that only the composition root has yet. */
+/** What the Desktop API reads across the server: the status the desktop polls, and its stop. */
 export class DesktopHost extends Context.Service<
   DesktopHost,
   {

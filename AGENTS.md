@@ -119,9 +119,9 @@ despite `hoist: false`; keep it on the same version as the workspaces.
   modules: shared state lives in a service backed by `SubscriptionRef`, and
   whatever reacts to it subscribes to its changes.
 - **Leaves before the root.** Migrate adapters and domain services before
-  `apps/server/src/runtime.ts`. Until then the root declares migrated services
-  in its requirements and `main.ts` provides them; no `Layer.build` with
-  `Context.get` inside the root.
+  the composition root. `apps/server/src/server.ts` only composes the domain
+  layers into `ServerLayer`, which `main.ts` launches; no `Layer.build` or
+  `Context.get` inside it.
 - **Keep layers closed.** Consumers depend on the domain service, not on the
   infrastructure under it such as `SqlDatabase`. Don't `Layer.provideMerge` it
   out to them, and don't use `Layer.mergeAll` or `provideMerge` just to make

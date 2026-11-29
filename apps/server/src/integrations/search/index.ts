@@ -290,3 +290,4 @@ export const layer = Layer.effect(
   }),
 );
 export { layer as agentLayer, make as makeAgentAccess } from './agent-access.ts';
+export { searchHandlers } from './api.ts';

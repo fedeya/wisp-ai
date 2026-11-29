@@ -15,11 +15,11 @@ import { moduleSpecifiers, readMarker, repositoryRoot } from './effect-migration
 
 const sourceFolder = 'apps/server/src';
 
-/** Today's files at the `src/` root. A file may leave this list, never join it. */
-const rootFiles = new Set(['main.ts', 'runtime-resources.ts', 'runtime.ts']);
+/** The files at the `src/` root: the entry point and the layer graph, and nothing else. */
+const rootFiles = new Set(['main.ts', 'server.ts']);
 
 /** The composition root wires every domain's internals until phase 5 replaces it. */
-const compositionRoot = new Set(['main.ts', 'runtime.ts']);
+const compositionRoot = new Set(['main.ts', 'server.ts']);
 
 type SourceFile = {
   /** The path relative to `src/`, with `/` separators. */
