@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { ConfigProvider, Effect, Layer, Logger } from 'effect';
+import { ConfigProvider, Effect, Exit, Layer, Logger, Scope } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as Game from '@wisp/agent/contract/game';
 import * as Memory from '@wisp/agent/contract/memory';
@@ -211,69 +211,72 @@ test(
           } as const;
         }),
     });
-    const engine = make(
-      agentLayer.pipe(
-        Layer.provide(
-          SessionHistory.layer.pipe(
-            Layer.provide(Layer.succeed(SessionHistory.HistoryStore, history)),
+    const engineScope = Effect.runSync(Scope.make());
+    const engine = Effect.runSync(
+      make(
+        agentLayer.pipe(
+          Layer.provide(
+            SessionHistory.layer.pipe(
+              Layer.provide(Layer.succeed(SessionHistory.HistoryStore, history)),
+            ),
           ),
-        ),
-        Layer.provide(Layer.succeed(Game.Service, gameAccess)),
-        Layer.provide(
-          Layer.succeed(Memory.Service, {
-            characterKey: () => Effect.succeed(null),
-            read: () => Effect.succeed([]),
-            update: () => Effect.succeed([]),
-          }),
-        ),
-        Layer.provide(Layer.succeed(EngineConfig, {})),
-        // The chat's model, whose requests reach the offline model server.
-        Layer.provide(
-          Layer.succeed(
-            ModelHost,
-            ModelHost.of({
-              selected: () =>
-                Effect.succeed({
-                  model: 'offline-test',
-                  effort: 'provider-default',
-                  contextWindow: 128000,
-                }),
-              send: ({ path, headers, body }) =>
-                Effect.tryPromise({
-                  try: (signal) => post(origin + path, headers, body, signal),
-                  catch: (cause) => new HostError({ cause }),
-                }),
+          Layer.provide(Layer.succeed(Game.Service, gameAccess)),
+          Layer.provide(
+            Layer.succeed(Memory.Service, {
+              characterKey: () => Effect.succeed(null),
+              read: () => Effect.succeed([]),
+              update: () => Effect.succeed([]),
             }),
           ),
-        ),
-        // Presentations reach the reply of the running turn, as the server's do.
-        Layer.provide(
-          Layer.succeed(
-            ReplyPresentation.Service,
-            ReplyPresentation.Service.of({
-              present: (_session, callId, presentation) =>
-                Effect.suspend(() =>
-                  activeProjection
-                    ? activeProjection.acceptPresentation(callId, presentation)
-                    : Effect.die('No turn is running'),
-                ).pipe(Effect.mapError((cause) => new HostError({ cause }))),
-            }),
+          Layer.provide(Layer.succeed(EngineConfig, {})),
+          // The chat's model, whose requests reach the offline model server.
+          Layer.provide(
+            Layer.succeed(
+              ModelHost,
+              ModelHost.of({
+                selected: () =>
+                  Effect.succeed({
+                    model: 'offline-test',
+                    effort: 'provider-default',
+                    contextWindow: 128000,
+                  }),
+                send: ({ path, headers, body }) =>
+                  Effect.tryPromise({
+                    try: (signal) => post(origin + path, headers, body, signal),
+                    catch: (cause) => new HostError({ cause }),
+                  }),
+              }),
+            ),
           ),
-        ),
-        Layer.provide(
-          ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
-        ),
-        Layer.provide(McpTools.layer([Everloot.profile])),
-        Layer.provide(AgentCapabilities.layerFromFile(() => flags)),
-        Layer.provide(
-          AgentConfig.layer.pipe(
-            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-            Layer.orDie,
+          // Presentations reach the reply of the running turn, as the server's do.
+          Layer.provide(
+            Layer.succeed(
+              ReplyPresentation.Service,
+              ReplyPresentation.Service.of({
+                present: (_session, callId, presentation) =>
+                  Effect.suspend(() =>
+                    activeProjection
+                      ? activeProjection.acceptPresentation(callId, presentation)
+                      : Effect.die('No turn is running'),
+                  ).pipe(Effect.mapError((cause) => new HostError({ cause }))),
+              }),
+            ),
           ),
+          Layer.provide(
+            ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
+          ),
+          Layer.provide(McpTools.layer([Everloot.profile])),
+          Layer.provide(AgentCapabilities.layerFromFile(() => flags)),
+          Layer.provide(
+            AgentConfig.layer.pipe(
+              Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+              Layer.orDie,
+            ),
+          ),
+          Layer.provide(NodeFileSystem.layer),
+          Layer.provideMerge(Logger.layer([])),
         ),
-        Layer.provide(NodeFileSystem.layer),
-        Layer.provideMerge(Logger.layer([])),
-      ),
+      ).pipe(Scope.provide(engineScope)),
     );
     const session = engine.newSessionId();
     const send = (input: TurnInput) =>
@@ -501,7 +504,7 @@ test(
         { cause: error },
       );
     } finally {
-      await engine.close();
+      await Effect.runPromise(Scope.close(engineScope, Exit.void));
       await new Promise<void>((resolve) => model.close(() => resolve()));
       await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }

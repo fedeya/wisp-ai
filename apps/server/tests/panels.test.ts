@@ -4,7 +4,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Effect, Ref, Schema, Stream } from 'effect';
 import { panelContent } from '@wisp/agent/contract/panels';
-import { PanelRepository } from '../src/panels/repo.ts';
+import { PanelRepository } from '#/panels';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
 
 const decodePanel = Schema.decodeUnknownSync(panelContent);
