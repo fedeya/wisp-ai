@@ -2,15 +2,15 @@
 import { Effect } from 'effect';
 import * as ConversationTitle from '@wisp/agent/contract/conversation-title';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
 import {
   agentCall,
   agentChat,
   finishing,
   requireEnabled,
+  SessionState,
   ToolCallRefused,
   withinLimit,
-} from '#/turns';
+} from '#/session';
 import { conversationTitle } from './conversation-title.ts';
 
 /**

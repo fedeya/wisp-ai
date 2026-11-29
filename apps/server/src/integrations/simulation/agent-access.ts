@@ -2,8 +2,14 @@
 import { Effect } from 'effect';
 import * as Simulation from '@wisp/agent/contract/simulation';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
-import { agentCall, agentChat, requireEnabled, ToolCallRefused, withinLimit } from '#/turns';
+import {
+  agentCall,
+  agentChat,
+  requireEnabled,
+  SessionState,
+  ToolCallRefused,
+  withinLimit,
+} from '#/session';
 import { characterIdentity } from '../../chat/context.ts';
 import { Simulator } from './simulator.ts';
 

@@ -2,15 +2,15 @@
 import { Effect } from 'effect';
 import * as Panels from '@wisp/agent/contract/panels';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
 import {
   agentCall,
   agentChat,
   finishing,
   requireEnabled,
+  SessionState,
   ToolCallRefused,
   withinLimit,
-} from '#/turns';
+} from '#/session';
 import { PanelRepository } from './repo.ts';
 
 /**

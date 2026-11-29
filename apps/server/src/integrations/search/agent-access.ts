@@ -3,9 +3,8 @@ import { Cause, Clock, Effect, Exit } from 'effect';
 import * as WebSearchPort from '@wisp/agent/contract/web-search';
 import type { WebSearchQuery } from '@wisp/protocol/search';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
-import { agentCall, agentChat, requireEnabled, withinLimit } from '#/turns';
+import { agentCall, agentChat, requireEnabled, SessionState, withinLimit } from '#/session';
 import { WebSearch } from './index.ts';
 
 interface Dependencies {

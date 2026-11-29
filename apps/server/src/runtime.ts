@@ -452,7 +452,7 @@ export const makeServer = Effect.fn('Server.make')(
       Context.add(
         AgentPresentation.Service,
         // The turn runner starts the engine's turns, so it is made after the engine.
-        yield* Turns.makeAgentPresentation((chat, callId, presentation) =>
+        yield* SessionState.makeAgentPresentation((chat, callId, presentation) =>
           turns.present(chat, callId, presentation),
         ),
       ),
