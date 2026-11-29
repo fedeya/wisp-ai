@@ -5,9 +5,9 @@ import type { Duration, SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
 import type * as Game from '../host/game-access.ts';
 import type * as WebFetch from '../integrations/web/web-fetch.ts';
+import type { ToolPorts } from '../contract/tool-ports.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';
-import { errorText } from '../execution/engine-errors.ts';
-import type { HostError } from '../execution/engine-errors.ts';
+import { errorText, HostError } from '../execution/engine-errors.ts';
 
 /** The call a tool answers, besides its input. */
 export interface ToolContext {
@@ -21,7 +21,7 @@ export interface ToolContext {
  * The services an authored tool may use. The toolbox provides them, so a tool
  * reads them from its Effect's context and never checks whether they are there.
  */
-export type ToolServices = Game.Service | WebFetch.Service;
+export type ToolServices = Game.Service | WebFetch.Service | ToolPorts;
 
 /**
  * A tool call that failed. The model reads `message` as the call's error, and
@@ -46,6 +46,23 @@ export const interruptAfter =
   (budget: Duration.Input) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.timeoutOrElse(effect, { duration: budget, orElse: () => Effect.interrupt });
+
+/**
+ * Fails a host call that runs past `budget` with the timeout's own reason, as
+ * the bridge request it replaces failed, so the model reads the same message.
+ */
+export const hostDeadline =
+  (budget: Duration.Input) =>
+  <A, R>(effect: Effect.Effect<A, HostError, R>) =>
+    Effect.timeoutOrElse(effect, {
+      duration: budget,
+      orElse: () =>
+        Effect.fail(
+          new HostError({
+            cause: new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+          }),
+        ),
+    });
 
 /** A tool result shaped for the model, in the AI SDK tool-result form. */
 export type ToolModelOutput = ToolResultPart['output'];

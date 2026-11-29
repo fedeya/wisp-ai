@@ -7,6 +7,7 @@ import * as AgentConfig from '../src/host/agent-config.ts';
 import * as Capabilities from '../src/host/capabilities.ts';
 import * as Mcp from '../src/integrations/mcp-tools.ts';
 import * as Everloot from '../src/integrations/everloot.ts';
+import * as ToolPorts from '../src/contract/tool-ports.ts';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ import {
   layer as agentLayer,
   EngineConfig,
   HistoryError,
+  HostError,
   SessionHistory,
   searchTools,
   type EngineEvent,
@@ -218,6 +220,9 @@ async function fixture(
         }),
       ),
       Layer.provide(Layer.succeed(EngineConfig, { origin: () => origin, token: 'offline-token' })),
+      Layer.provide(
+        ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
+      ),
       Layer.provide(Mcp.layer([Everloot.profile])),
       Layer.provide(Capabilities.layerFromFile(() => flags)),
       Layer.provide(

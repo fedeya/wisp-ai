@@ -15,8 +15,11 @@ import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mail
 import { statusSchema } from '@wisp/protocol/desktop';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { agentHost } from '@wisp/agent/agent-host';
+import * as AgentWebSearch from '@wisp/agent/contract/web-search';
+import { wowheadQuery } from '@wisp/protocol/search';
 
 const decodeStatus = Schema.decodeUnknownSync(statusSchema);
+const decodeQuery = Schema.decodeUnknownSync(wowheadQuery);
 
 async function fixture(configured = true, env: Record<string, string> = {}) {
   const dataDirectory = await mkdtemp(path.join(tmpdir(), 'wisp-runtime-'));
@@ -234,16 +237,24 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
       expect(r.ok).toBe(true);
       return r.json();
     };
+    // The agent's web search tool, as the in-process agent calls it.
+    const { agentPorts } = bridge;
+    const search = (input: unknown) =>
+      Effect.runPromise(
+        Effect.flatMap(AgentWebSearch.Service, (web) =>
+          web.search('eve-search', decodeQuery(input)),
+        ).pipe(Effect.provideContext(agentPorts)),
+      );
     expect((await agent('/session-model?session=eve-search')).webSearchAvailable).toBe(true);
-    expect(
-      await agent('/wowhead', { agentSession: 'eve-search', query: 'Frost Nova' }),
-    ).toMatchObject({ status: 'available', provider: 'Exa' });
+    expect(await search({ query: 'Frost Nova' })).toMatchObject({
+      status: 'available',
+      provider: 'Exa',
+    });
     chat.status = 'done';
     await desktop('/search/save', { provider: 'auto', apiKey: 'private-exa-key' });
     chat.status = 'working';
     expect((await agent('/session-model?session=eve-search')).webSearchAvailable).toBe(true);
-    const result = await agent('/wowhead', {
-      agentSession: 'eve-search',
+    const result = await search({
       query: 'Frost Nova',
       depth: 'deep',
       maxResults: 7,
