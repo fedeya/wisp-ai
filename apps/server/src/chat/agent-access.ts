@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import * as ConversationTitle from '@wisp/agent/contract/conversation-title';
 import { CapabilitySettings } from '#/capabilities';
 import {
@@ -45,3 +45,6 @@ export const make = Effect.fnUntraced(function* () {
     }),
   });
 });
+
+/** The agent's conversation titles, as `make` serves them. */
+export const layer = Layer.effect(ConversationTitle.Service, make());

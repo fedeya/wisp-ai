@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Clock, Context, Effect, Option, Ref, Schedule, Schema, Semaphore, Stream } from 'effect';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { CapabilitySettings } from './settings.ts';
 import type { Availability } from './settings.ts';
 

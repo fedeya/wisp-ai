@@ -3,6 +3,7 @@ import { Layer } from 'effect';
 import { featureFlags } from '@wisp/protocol/features';
 import { Features, make } from './flags.ts';
 
+export { featureHandlers } from './api.ts';
 export { Features } from './flags.ts';
 export type { FeatureValues } from './flags.ts';
 

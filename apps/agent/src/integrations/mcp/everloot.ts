@@ -102,14 +102,14 @@ export const read = Effect.fn('Everloot.read')(function* (
   manager: Pick<McpManager.Interface, 'call'>,
   tool: LookupTool,
   args: Record<string, unknown>,
-  allowed: () => boolean,
+  allowed: Effect.Effect<boolean>,
 ) {
-  if (!allowed()) return yield* new EverlootError({ message: 'MCP tool disabled' });
+  if (!(yield* allowed)) return yield* new EverlootError({ message: 'MCP tool disabled' });
   const result = yield* manager.call(
     name,
     tool,
     args,
-    () => (allowed() ? undefined : 'MCP tool disabled'),
+    () => Effect.map(allowed, (ok) => (ok ? undefined : 'MCP tool disabled')),
     15_000,
   );
   if (result.isError || result.structuredContent === undefined) {

@@ -4,7 +4,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { SessionState } from '#/session';
 import { isWorking, openChat } from '#/chat';
-import { refused } from '../errors.ts';
+import { refused } from '#/platform/errors';
 import { RoutineRepository } from './repo.ts';
 
 /** The Desktop API's routines: pause, resume or remove one, and open a run's conversation. */

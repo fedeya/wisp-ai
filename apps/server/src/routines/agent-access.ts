@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import * as Routines from '@wisp/agent/contract/routines';
 import { routineEvents } from '@wisp/protocol/routines';
 import type { RoutineInput } from '@wisp/protocol/routines';
@@ -64,3 +64,6 @@ export const make = Effect.fnUntraced(function* () {
     }),
   });
 });
+
+/** The agent's routines, as `make` serves them. */
+export const layer = Layer.effect(Routines.Service, make());

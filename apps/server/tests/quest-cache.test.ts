@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
-import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
+import { gameAccess } from './game/game-access-fixture.ts';
 import type { CharacterSections } from '@wisp/agent/contract/game';
 import { newChat, characterIdentity, rememberTurnQuests } from '#/chat';
 import { failureText } from './failure-text.ts';
@@ -39,10 +39,9 @@ test('GameAccess serves quests locally, fetches only missing sections, and respe
       },
     }),
   );
-  const game = makeGameAccess({
-    getChats: () => [chat],
-    currentTransport: () => 'addon',
-    capabilitySettings: { enabled: () => allowed },
+  const game = gameAccess({
+    chats: [chat],
+    enabled: () => allowed,
     requestGame: request,
     mcpManager: { call: vi.fn() },
   });

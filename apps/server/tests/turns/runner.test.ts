@@ -15,7 +15,7 @@ import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
 import { newChat, projectChats, queryCharacterSections } from '#/chat';
-import { serverLogging } from '../../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 import {
   httpFailureKind,
   ModelConnectionError,
@@ -183,7 +183,7 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     defaultModel: Effect.succeed(options.defaultModel ?? 'model'),
     accountBusy: Effect.sync(() => accountBusy()),
     modelFailures: options.modelFailures ?? new ModelFailures(),
-    isCustomMcpConnection: () => false,
+    isCustomMcpConnection: () => Effect.succeed(false),
     ...(options.idleTimeout ? { idleTimeout: options.idleTimeout } : {}),
   }).pipe(Scope.provide(scope), Effect.provide(services));
   // For the engine's callbacks, which run outside the test's Effect.

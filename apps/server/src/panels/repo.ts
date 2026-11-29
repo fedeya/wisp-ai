@@ -8,7 +8,7 @@ import { panels } from '@wisp/db/schema';
 import { syncRows } from '@wisp/db/sync-rows';
 import { ProductImport } from '../migrations/product-json.ts';
 import type { ProductImportError } from '../migrations/product-json.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { decodePanel, encodePanel, type PanelRow } from './panel-record.ts';
 
 const decodePanelContent = Schema.decodeUnknownEffect(panelContent);

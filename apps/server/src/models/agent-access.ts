@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Context, Effect, Option, Stream } from 'effect';
+import { Context, Effect, Layer, Option, Stream } from 'effect';
 import { Headers } from 'effect/http';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';
 import { HostError } from '@wisp/agent/engine';
@@ -10,6 +10,7 @@ import { SessionState } from '#/session';
 import { chooseChatModel } from '#/chat';
 import { ModelConnections } from './connections.ts';
 import type { ModelFailures } from './model-failures.ts';
+import { LatestFailures } from './latest-failures.ts';
 import { proxyModel } from './proxy.ts';
 
 /** A failure the agent reads as its cause's message, as the server's error text was. */
@@ -96,3 +97,11 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
     }),
   });
 });
+
+/** The in-process agent's models, recording their failures in `LatestFailures`. */
+export const layer = Layer.effect(
+  ModelHost,
+  Effect.gen(function* () {
+    return yield* make(yield* LatestFailures);
+  }),
+);

@@ -1,6 +1,6 @@
 // @effect-migrated
 import { expect, layer } from '@effect/vitest';
-import { Context, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect';
+import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { layerSecureRandom } from '@effect/platform-node/NodeCrypto';
 import { layer as nodeServices } from '@effect/platform-node/NodeServices';
@@ -12,7 +12,7 @@ import { WebSearch } from '#/integrations/search';
 import { initialSession, layerFrom, SessionState } from '#/session';
 import { authHandlers } from '../../src/auth/api.ts';
 import { ChatGPTAuth } from '../../src/auth/chatgpt.ts';
-import { HostOperationError } from '../../src/errors.ts';
+import { HostOperationError } from '#/platform/errors';
 import { featureHandlers } from '../../src/features/api.ts';
 import { Features } from '../../src/features/flags.ts';
 import { addonHandlers, appUpdateHandlers, GameControl, SnapshotPublisher } from '#/game';
@@ -97,7 +97,9 @@ const doubles = Layer.unwrap(
       Layer.succeed(
         AccountOperations,
         AccountOperations.of({
+          busy: Effect.succeed(false),
           run: (operation) => record('account').pipe(Effect.andThen(operation)),
+          completed: Stream.empty,
           saveModel: (model) => record('saveModel ' + model),
         }),
       ),
@@ -134,11 +136,12 @@ const doubles = Layer.unwrap(
       Layer.succeed(
         SimulationCharacter,
         SimulationCharacter.of({
-          read: Effect.fail(
-            new HostOperationError({
-              cause: Error('Connect WoW and enable Character readings first.'),
-            }),
-          ),
+          read: () =>
+            Effect.fail(
+              new HostOperationError({
+                cause: Error('Connect WoW and enable Character readings first.'),
+              }),
+            ),
         }),
       ),
       Layer.mock(ChatGPTAuth, {

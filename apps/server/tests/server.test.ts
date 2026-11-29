@@ -1,15 +1,28 @@
 import { test, expect, vi } from 'vitest';
-import { ConfigProvider, Effect, Exit, Layer, Redacted, Result, Schema } from 'effect';
+import {
+  ConfigProvider,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Redacted,
+  Result,
+  Schema,
+  Scope,
+} from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { ServerServices, startServerEffect, type ServerOptions } from '../src/runtime.ts';
+import { layerWith, type ServerOptions } from '../src/server.ts';
 import { withChats } from './storage-fixture.ts';
-import { SecretVault } from '../src/platform/secret-vault.ts';
-import { serverLogging } from '../src/logger.ts';
+import { SecretVault } from '#/platform/secret-vault';
+import { Lifecycle, layer as lifecycleLayer } from '#/platform/lifecycle';
+import { serverLogging } from '#/platform/logger';
+import { GamePackets } from '#/game';
+import { SessionState } from '#/session';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';
@@ -20,6 +33,11 @@ import { wowheadQuery } from '@wisp/protocol/search';
 
 const decodeStatus = Schema.decodeUnknownSync(statusSchema);
 const decodeQuery = Schema.decodeUnknownSync(wowheadQuery);
+const decodeIdentity = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({ port: Schema.Number, token: Schema.String, pid: Schema.Number }),
+  ),
+);
 
 async function fixture(configured = true, env: Record<string, string> = {}) {
   const dataDirectory = await mkdtemp(path.join(tmpdir(), 'wisp-runtime-'));
@@ -37,8 +55,11 @@ async function fixture(configured = true, env: Record<string, string> = {}) {
   };
 }
 
-/** Starts the server with `ServerServices` on a vault that keeps secrets in `f.secrets`. */
-function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = f.options) {
+/**
+ * Builds the whole server in a scope of its own, on a vault that keeps
+ * secrets in `f.secrets`; `stop` closes that scope, as `main.ts` does on a stop.
+ */
+async function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = f.options) {
   const vault = Layer.succeed(
     SecretVault,
     SecretVault.of({
@@ -49,17 +70,33 @@ function start(f: Awaited<ReturnType<typeof fixture>>, options: ServerOptions = 
         }),
     }),
   );
-  return Effect.runPromise(
-    // The migrated services, ChatGPTAuth among them, use the fake vault.
-    startServerEffect(
-      Layer.merge(ServerServices.pipe(Layer.provideMerge(vault)), serverLogging),
-      options,
+  const scope = Effect.runSync(Scope.make());
+  const context = await Effect.runPromise(
+    Layer.buildWithScope(
+      // ChatGPTAuth and the other services use the fake vault.
+      layerWith(options).pipe(
+        Layer.provide(vault),
+        Layer.provideMerge(lifecycleLayer),
+        Layer.provide(serverLogging),
+      ),
+      scope,
     ).pipe(
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
       Effect.provideService(ConfigProvider.ConfigProvider, f.config),
       // The HttpClient reads `fetch` once; this one follows `vi.stubGlobal`.
       Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
     ),
   );
+  let stopping: Promise<void> | undefined;
+  return {
+    session: Context.get(context, SessionState),
+    lifecycle: Context.get(context, Lifecycle),
+    /** The ports the server gives the in-process agent's tools. */
+    agentPorts: context,
+    receive: (packet: Parameters<GamePackets['Service']['receive']>[0]) =>
+      Effect.runPromise(Context.get(context, GamePackets).receive(packet)),
+    stop: () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void))),
+  };
 }
 
 test('addon maintenance switches WoW folders without stopping the agent or the desktop API', async () => {
@@ -327,6 +364,31 @@ test('the assembled runtime serves validated status, receives packets, persists 
     ]);
     expect(saved.map((chat: { id: string }) => chat.id)).not.toContain('draft');
     await server.stop();
+  } finally {
+    await server?.stop();
+    await rm(f.dataDirectory, { recursive: true, force: true });
+  }
+});
+
+test('the desktop stop opens stopping and asks main to stop once its response has left', async () => {
+  const f = await fixture();
+  let server: Awaited<ReturnType<typeof start>> | undefined;
+  try {
+    server = await start(f);
+    const identity = decodeIdentity(
+      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
+    );
+    expect(identity.pid).toBe(process.pid);
+    expect(await readFile(path.join(f.dataDirectory, 'runtime/bridge.pid'), 'utf8')).toBe(
+      String(process.pid),
+    );
+    const response = await fetch(`http://127.0.0.1:${identity.port}/stop`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + identity.token },
+    });
+    expect(response.status).toBe(200);
+    expect(server.lifecycle.stopping.isOpen()).toBe(true);
+    await Effect.runPromise(server.lifecycle.stopRequested.pipe(Effect.timeout('5 seconds')));
   } finally {
     await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
