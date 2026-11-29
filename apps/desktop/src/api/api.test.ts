@@ -1,10 +1,12 @@
 import { test, expect, vi, beforeEach } from 'vitest';
+import { it } from '@effect/vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { Effect, Schema } from 'effect';
 import { connectionSetup } from '@wisp/protocol/providers';
 import { callServer, desktop } from './index';
 import { serverRequest } from './server-request';
-import { entered } from './calls';
+import { layer as serverLayer } from './server';
+import { entered, failureMessage, nativeCall, rejectionText, serverCall } from './calls';
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 
@@ -136,3 +138,34 @@ test('valid native info preserves an unconfigured installation', async () => {
   vi.mocked(invoke).mockResolvedValue(info);
   expect(await desktop('desktop_info')).toEqual(info);
 });
+it.effect('failed calls fail with typed errors that keep the text the player reads', () =>
+  Effect.gen(function* () {
+    vi.mocked(invoke).mockRejectedValue('Choose an available model.');
+    const refused = yield* Effect.flip(
+      serverCall((client) => client.models.setDefault({ payload: { model: 'nope' } })),
+    );
+    expect(refused._tag).toBe('HostCallFailed');
+    expect(failureMessage(refused)).toBe('Choose an available model.');
+    const recovered = yield* serverCall((client) => client.auth.cancel()).pipe(
+      Effect.as(''),
+      Effect.catchTag('HostCallFailed', ({ message }) => Effect.succeed(message)),
+    );
+    expect(recovered).toBe('Choose an available model.');
+
+    vi.mocked(invoke).mockRejectedValue(Error('The host is gone.'));
+    const gone = yield* Effect.flip(nativeCall('start_server'));
+    expect(gone._tag).toBe('HostCallFailed');
+    expect(rejectionText(gone)).toBe('Error: The host is gone.');
+    expect(failureMessage(gone)).toBe('The host is gone.');
+
+    vi.mocked(invoke).mockResolvedValue('yes');
+    const malformed = yield* Effect.flip(nativeCall('autostart_enabled'));
+    expect(malformed._tag).toBe('SchemaError');
+    expect(rejectionText(malformed)).toBe(String(malformed));
+
+    const invalid = yield* Effect.flip(
+      serverCall((client) => client.mcps.setCapability({ payload: { id: '', enabled: true } })),
+    );
+    expect(invalid._tag).toBe('SchemaError');
+  }).pipe(Effect.provide(serverLayer)),
+);

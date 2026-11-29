@@ -1,7 +1,7 @@
 // @effect-migrated allow=effectPromises: the one adapter from the native host's and Tauri's Promises to Effect
 import { listen } from '@tauri-apps/api/event';
 import type { NativeCommand } from '@wisp/protocol/native-commands';
-import type { DesktopRequestError } from '@wisp/protocol/desktop-api';
+import { DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { Effect, Option, Queue, Schema, Stream } from 'effect';
 import { HttpClientError } from 'effect/http';
 import { Server } from './server';
@@ -9,23 +9,16 @@ import type { ServerClient } from './server';
 import { desktop } from './desktop';
 
 /**
- * A server or native call that rejected: with the server's or the host's
- * message, or because its reply failed to decode.
+ * The native host, or Tauri under it, rejected a call: a native command, a
+ * server request the Rust host forwards, or a host event registration.
  */
-export class DesktopCallError extends Schema.TaggedError<DesktopCallError>()('DesktopCallError', {
-  /** What the call rejected with, as is: the UI shows it the way it always has. */
-  cause: Schema.Defect(),
+export class HostCallFailed extends Schema.TaggedError<HostCallFailed>()('HostCallFailed', {
+  /**
+   * What the call rejected with, as text: the Rust host's message, or
+   * `Error: …` for an `Error`, the way the UI has always shown it.
+   */
+  message: Schema.String,
 }) {}
-
-/** What the call rejected with, as text (`Error: …` for an `Error`). */
-export const rejectionText = (error: DesktopCallError) => String(error.cause);
-
-/** The rejection's message as the UI shows it, without an `Error: ` prefix. */
-export const failureMessage = (error: DesktopCallError) =>
-  rejectionText(error).replace(/^Error: /, '');
-
-const attempt = <A>(start: () => PromiseLike<A>) =>
-  Effect.tryPromise({ try: start, catch: (cause) => new DesktopCallError({ cause }) });
 
 /** How a server request fails: the Rust host refused it, or a payload or reply did not fit its schema. */
 export type ServerFailure =
@@ -34,16 +27,46 @@ export type ServerFailure =
   | DesktopRequestError;
 
 /**
- * A failed server request with what it rejected with as the UI always saw
- * it: the Rust host's message when it refused the call, else the error itself.
+ * How a server or native call fails: the host rejected it (with the Rust
+ * host's message), the server refused the request, or a payload or reply did
+ * not fit its schema.
  */
-const callError = (failure: ServerFailure) =>
-  new DesktopCallError({
-    cause:
-      HttpClientError.isHttpClientError(failure) && failure.reason._tag === 'TransportError'
-        ? failure.reason.cause
-        : failure,
-  });
+export type DesktopCallError = HostCallFailed | ServerFailure;
+
+/** What the call rejected with, as text (`Error: …` for an `Error`). */
+export const rejectionText = (error: DesktopCallError) =>
+  error._tag === 'HostCallFailed' ? error.message : String(error);
+
+/** The rejection's message as the UI shows it, without an `Error: ` prefix. */
+export const failureMessage = (error: DesktopCallError) =>
+  rejectionText(error).replace(/^Error: /, '');
+
+/**
+ * A failed server request as the UI always saw it: the Rust host's message
+ * when it refused the call, else the error itself.
+ */
+const callError = (failure: ServerFailure): DesktopCallError =>
+  HttpClientError.isHttpClientError(failure) && failure.reason._tag === 'TransportError'
+    ? new HostCallFailed({ message: String(failure.reason.cause) })
+    : failure;
+
+/**
+ * What a Promise API rejects with for a failed call, as it always has: the
+ * host's message as it came, or the typed error itself.
+ */
+export const rejection = (error: DesktopCallError) =>
+  error._tag === 'HostCallFailed' ? error.message : error;
+
+/** What a Promise call rejected with: a typed failure as it is, anything else as the host's rejection. */
+const rejected = (cause: unknown): DesktopCallError =>
+  Schema.isSchemaError(cause) ||
+  cause instanceof DesktopRequestError ||
+  HttpClientError.isHttpClientError(cause)
+    ? callError(cause)
+    : new HostCallFailed({ message: String(cause) });
+
+const attempt = <A>(start: () => PromiseLike<A>) =>
+  Effect.tryPromise({ try: start, catch: rejected });
 
 /** Typed server requests on `client`, such as `call((client) => client.status.read())`. */
 export const serverCallWith =

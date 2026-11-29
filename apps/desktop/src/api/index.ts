@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import { layer as serverLayer } from './server';
 import type { ServerClient } from './server';
-import { serverCall } from './calls';
+import { rejection, serverCall } from './calls';
 import type { ServerFailure } from './calls';
 export { native, desktop } from './desktop';
 
@@ -16,10 +16,7 @@ export const callServer = <A, E extends ServerFailure>(
   request: (client: ServerClient) => Effect.Effect<A, E>,
 ): Promise<A> =>
   Effect.runPromise(
-    serverCall(request).pipe(
-      Effect.mapError((error) => error.cause),
-      Effect.provide(serverLayer),
-    ),
+    serverCall(request).pipe(Effect.mapError(rejection), Effect.provide(serverLayer)),
   );
 
 export type { DesktopInfo, Model, Mcp, Panel, Status } from '@wisp/protocol/desktop';
