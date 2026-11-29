@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Option } from 'effect';
+import { Clock, Context, Effect, Layer, Option, Ref } from 'effect';
 import { Headers } from 'effect/http';
 import { MODEL_SESSION_HEADER } from '@wisp/agent/contract/agent-rpc';
 import { ChatGPTAuthError } from '#/auth';
@@ -37,24 +37,60 @@ export function requestSession(headers: Headers.Headers) {
 
 const keptSessions = 256;
 
+/** The latest failure of a session, stamped with `Clock.monotonicTimeNanos`. */
+interface Failure {
+  readonly kind: ModelFailureKind;
+  readonly at: bigint;
+}
+
 /**
  * The latest model failure of each agent session. A chat runs one turn at a time on
  * its own session, so a failure seen since the turn started is that turn's.
  */
-export class ModelFailures {
-  private latest = new Map<string, { kind: ModelFailureKind; at: number }>();
-  record(session: string | undefined, kind: ModelFailureKind | undefined) {
-    if (!session || !kind) return;
-    this.latest.delete(session);
-    this.latest.set(session, { kind, at: performance.now() });
-    if (this.latest.size > keptSessions) {
-      const oldest = this.latest.keys().next();
-      if (!oldest.done) this.latest.delete(oldest.value);
-    }
-  }
-  /** The session's latest failure at or after `since` (performance.now()). */
-  since(session: string | undefined, since: number) {
-    const failure = session ? this.latest.get(session) : undefined;
-    return failure && failure.at >= since ? failure.kind : undefined;
-  }
+export interface ModelFailuresService {
+  /** Keeps `kind` as the session's latest failure; nothing without a session or a failure. */
+  readonly record: (
+    session: string | undefined,
+    kind: ModelFailureKind | undefined,
+  ) => Effect.Effect<void>;
+  /** The session's latest failure at or after `since`, a reading of `Clock.monotonicTimeNanos`. */
+  readonly since: (
+    session: string | undefined,
+    since: bigint,
+  ) => Effect.Effect<ModelFailureKind | undefined>;
 }
+
+const build = (latest: Ref.Ref<ReadonlyMap<string, Failure>>): ModelFailuresService => ({
+  record: Effect.fn('ModelFailures.record')(function* (session, kind) {
+    if (!session || !kind) return;
+    const at = yield* Clock.monotonicTimeNanos;
+    yield* Ref.update(latest, (failures) => {
+      const next = new Map(failures);
+      next.delete(session);
+      next.set(session, { kind, at });
+      if (next.size > keptSessions) {
+        const oldest = next.keys().next();
+        if (!oldest.done) next.delete(oldest.value);
+      }
+      return next;
+    });
+  }),
+  since: Effect.fn('ModelFailures.since')(function* (session, since) {
+    const failure = session ? (yield* Ref.get(latest)).get(session) : undefined;
+    return failure && failure.at >= since ? failure.kind : undefined;
+  }),
+});
+
+/** A model failures service with no failure recorded yet. */
+export const make = Effect.map(Ref.make<ReadonlyMap<string, Failure>>(new Map()), build);
+
+/**
+ * The latest model failure of each session: the in-process agent's model
+ * requests record it, and the turn runner reads it to say why a turn failed.
+ */
+export class ModelFailures extends Context.Service<ModelFailures, ModelFailuresService>()(
+  '@wisp/server/models/ModelFailures',
+) {}
+
+/** No failure recorded yet. */
+export const layer = Layer.effect(ModelFailures, make);
