@@ -1,5 +1,5 @@
 // @effect-migrated
-import type { Message } from '../chat.ts';
+import type { Message } from '#/session';
 import { LegacyReplyStream } from './legacy.ts';
 
 /** A presentation the reply is still creating, shown as a progress row while the turn runs. */

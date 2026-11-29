@@ -2,18 +2,18 @@ import { test, expect, vi, beforeEach } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { Effect, Schema } from 'effect';
 import { connectionSetup } from '@wisp/protocol/providers';
-import { bridge, desktop } from './index';
-import { bridgeRequest } from './bridge-request';
+import { callServer, desktop } from './index';
+import { serverRequest } from './server-request';
 import { entered } from './calls';
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 
 test('invalid desktop commands are rejected before crossing IPC', async () => {
   await expect(
-    bridge((client) => client.integrations.set({ payload: { id: '', enabled: true } })),
+    callServer((client) => client.mcps.setCapability({ payload: { id: '', enabled: true } })),
   ).rejects.toBeInstanceOf(Schema.SchemaError);
   await expect(
-    bridge((client) =>
+    callServer((client) =>
       Effect.flatMap(
         entered(connectionSetup, { provider: 'openai', name: '  ', models: [] }),
         (payload) => client.connections.save({ payload }),
@@ -21,50 +21,52 @@ test('invalid desktop commands are rejected before crossing IPC', async () => {
     ),
   ).rejects.toBeInstanceOf(Schema.SchemaError);
   // The Rust host's own routes are not the webview's to call.
-  await expect(bridgeRequest('/addon/transport', { action: 'pause' })).rejects.toThrow(
+  await expect(serverRequest('/addon/transport', { action: 'pause' })).rejects.toThrow(
     'Unsupported desktop operation.',
   );
   expect(invoke).not.toHaveBeenCalled();
 });
 test('malformed replies and native info do not become trusted UI state', async () => {
   vi.mocked(invoke).mockResolvedValue({ ready: true });
-  await expect(bridge((client) => client.status.read())).rejects.toBeInstanceOf(Schema.SchemaError);
+  await expect(callServer((client) => client.status.read())).rejects.toBeInstanceOf(
+    Schema.SchemaError,
+  );
   vi.mocked(invoke).mockResolvedValue({ ok: 'yes' });
   await expect(
-    bridge((client) => client.routines.open({ payload: { id: 'run-one' } })),
+    callServer((client) => client.routines.open({ payload: { id: 'run-one' } })),
   ).rejects.toBeInstanceOf(Schema.SchemaError);
   await expect(desktop('desktop_info')).rejects.toThrow();
 });
-test('the typed client forwards through the Rust bridge command', async () => {
+test('the typed client forwards through the Rust server command', async () => {
   vi.mocked(invoke).mockResolvedValue({ ok: true, model: 'sol' });
   await expect(
-    bridge((client) => client.auth.model({ payload: { model: 'sol' } })),
+    callServer((client) => client.models.setDefault({ payload: { model: 'sol' } })),
   ).resolves.toEqual({ ok: true, model: 'sol' });
-  expect(invoke).toHaveBeenCalledWith('bridge_request', {
+  expect(invoke).toHaveBeenCalledWith('server_request', {
     method: 'POST',
     route: '/auth/model',
     body: { model: 'sol' },
   });
   vi.mocked(invoke).mockResolvedValue({ revision: 2, status: 'signed_out', profiles: [] });
-  await bridge((client) => client.auth.cancel());
-  expect(invoke).toHaveBeenLastCalledWith('bridge_request', {
+  await callServer((client) => client.auth.cancel());
+  expect(invoke).toHaveBeenLastCalledWith('server_request', {
     method: 'POST',
     route: '/auth/cancel',
     body: null,
   });
   vi.mocked(invoke).mockResolvedValue({ models: [] });
-  await bridge((client) => client.auth.models());
-  expect(invoke).toHaveBeenLastCalledWith('bridge_request', {
+  await callServer((client) => client.models.list());
+  expect(invoke).toHaveBeenLastCalledWith('server_request', {
     method: 'GET',
     route: '/auth/models',
     body: null,
   });
 });
-test('what the player entered is sent as the bridge decodes it', async () => {
+test('what the player entered is sent as the server decodes it', async () => {
   vi.mocked(invoke).mockResolvedValue({ id: 'saved' });
   const model = { id: 'gpt-5' };
   await expect(
-    bridge((client) =>
+    callServer((client) =>
       Effect.flatMap(
         entered(connectionSetup, {
           provider: 'openai',
@@ -76,17 +78,17 @@ test('what the player entered is sent as the bridge decodes it', async () => {
       ),
     ),
   ).resolves.toEqual({ id: 'saved' });
-  expect(invoke).toHaveBeenCalledWith('bridge_request', {
+  expect(invoke).toHaveBeenCalledWith('server_request', {
     method: 'POST',
     route: '/connections/save',
     body: { provider: 'openai', name: 'Mine', apiKey: 'sk-test', models: [model] },
   });
 });
-test('bridge failures reject with the bridge message', async () => {
+test('server failures reject with the server message', async () => {
   vi.mocked(invoke).mockRejectedValue('Choose an available model.');
-  await expect(bridge((client) => client.auth.model({ payload: { model: 'nope' } }))).rejects.toBe(
-    'Choose an available model.',
-  );
+  await expect(
+    callServer((client) => client.models.setDefault({ payload: { model: 'nope' } })),
+  ).rejects.toBe('Choose an available model.');
 });
 test('every native reply is decoded with its command contract', async () => {
   vi.mocked(invoke).mockResolvedValue('yes');
@@ -118,9 +120,9 @@ test('every native reply is decoded with its command contract', async () => {
 });
 test('a command that returns nothing answers null', async () => {
   vi.mocked(invoke).mockResolvedValue(null);
-  await expect(desktop('start_bridge')).resolves.toBeNull();
+  await expect(desktop('start_server')).resolves.toBeNull();
   vi.mocked(invoke).mockResolvedValue({ started: true });
-  await expect(desktop('start_bridge')).rejects.toThrow();
+  await expect(desktop('start_server')).rejects.toThrow();
 });
 test('valid native info preserves an unconfigured installation', async () => {
   const info = {

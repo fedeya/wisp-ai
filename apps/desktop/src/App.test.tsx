@@ -6,13 +6,13 @@ import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testi
 import App, { createDesktopRouter } from './App';
 import { desktopStore } from './desktop-controller';
 import { desktop, type Status } from './api';
-import { bridgeRequest as request } from './api/bridge-request';
+import { serverRequest as request } from './api/server-request';
 import { listen } from '@tauri-apps/api/event';
 import { mockIPC, clearMocks } from '@tauri-apps/api/mocks';
 import { chooseOption, openSelect } from './select-test-helpers';
 import { maxConnectionModels } from '@wisp/protocol/providers';
 vi.mock('./api/desktop', () => ({ native: true, desktop: vi.fn() }));
-vi.mock('./api/bridge-request', () => ({ bridgeRequest: vi.fn() }));
+vi.mock('./api/server-request', () => ({ serverRequest: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {}),
 }));
@@ -127,7 +127,7 @@ test('AI Providers stays available while the addon updates and the reload remind
   });
   const router = renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
-  expect(desktop).toHaveBeenNthCalledWith(1, 'start_bridge');
+  expect(desktop).toHaveBeenNthCalledWith(1, 'start_server');
   await openConnections();
   expect(screen.getByRole('button', { name: 'Add provider' })).toBeTruthy();
 
@@ -178,7 +178,7 @@ test('Overview shows the automatic addon update in progress instead of the updat
   ).toBeTruthy();
 });
 
-test('an app update found by the updater is reported to the bridge until it holds', async () => {
+test('an app update found by the updater is reported to the server until it holds', async () => {
   const fallback = vi.mocked(desktop).getMockImplementation()!;
   vi.mocked(desktop).mockImplementation(async (command, args) => {
     if (command === 'update_channel') return 'stable' as never;
@@ -192,12 +192,12 @@ test('an app update found by the updater is reported to the bridge until it hold
   expect(await screen.findByText('Wisp 0.0.9 is available.')).toBeTruthy();
   await waitFor(() => expect(reports()).toEqual([['/app-update', { version: '0.0.9' }]]));
 
-  // The bridge holds it now, so status reads send nothing more.
+  // The server holds it now, so status reads send nothing more.
   status = { ...status, appUpdate: '0.0.9' };
   await act(() => desktopStore.getState().actions.refresh());
   expect(reports()).toHaveLength(1);
 
-  // A restarted bridge forgot it; the next status read resends it.
+  // A restarted server forgot it; the next status read resends it.
   status = { ...status, appUpdate: null };
   await act(() => desktopStore.getState().actions.refresh());
   await waitFor(() => expect(reports()).toHaveLength(2));
@@ -213,7 +213,7 @@ test('an automatic addon update failure still starts Wisp and offers a manual re
   );
   renderApp();
   expect(await screen.findByText(/couldn’t update the addon automatically/)).toBeTruthy();
-  expect(desktop).toHaveBeenCalledWith('start_bridge');
+  expect(desktop).toHaveBeenCalledWith('start_server');
   fireEvent.click(screen.getByRole('button', { name: 'Update addon' }));
   expect(await screen.findByText(/Addon installed\. Restart WoW/)).toBeTruthy();
   expect(screen.queryByText(/couldn’t update the addon automatically/)).toBeNull();
@@ -582,7 +582,7 @@ test('the provider directory exposes the registry and preserves manual model set
   )) as HTMLInputElement;
   expect(contextWindow.value).toBe('200000');
   const save = screen.getByRole('button', { name: 'Save connection' }) as HTMLButtonElement;
-  // Blank means automatic: the bridge fills in the known window.
+  // Blank means automatic: the server fills in the known window.
   await fireEvent.input(contextWindow, { target: { value: '' } });
   await waitFor(() => expect(save.disabled).toBe(false));
   for (const value of ['-1', '1.5', '100000001']) {
@@ -920,7 +920,7 @@ test('routines replace suggestion toggles and expose run history with character-
   await waitFor(() => expect(request).toHaveBeenCalledWith('/routines/open', { id: 'run-one' }));
 });
 
-test('provider-neutral navigation and per-chat default model controls use the bridge contract', async () => {
+test('provider-neutral navigation and per-chat default model controls use the server contract', async () => {
   renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
   await openConnections();
@@ -981,7 +981,7 @@ test('the app preserves router history through StrictMode effect cleanup', async
   expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
 });
 
-test('an active reply disables operations that would interrupt the bridge', async () => {
+test('an active reply disables operations that would interrupt the server', async () => {
   status.activeTurns = 1;
   renderApp();
   await fireEvent.click(await screen.findByRole('link', { name: 'Settings' }));
@@ -1204,7 +1204,7 @@ test('sign-in URL is handed to the native allowlisted opener', async () => {
   );
 });
 
-test('integration cards expose availability, master and child switches through the bridge', async () => {
+test('integration cards expose availability, master and child switches through the server', async () => {
   status.integrations = [
     {
       id: 'integration:questie',
@@ -1394,7 +1394,7 @@ test('unreachable data pages do not report empty collections', async () => {
   );
   const nativeCall = vi.mocked(desktop).getMockImplementation()!;
   vi.mocked(desktop).mockImplementation((command, args) =>
-    command === 'start_bridge'
+    command === 'start_server'
       ? Promise.reject(new Error('Could not start Wisp'))
       : nativeCall(command, args),
   );
@@ -1443,7 +1443,7 @@ test('starts Wisp automatically and lets you manage providers with WoW setup def
     ['telemetry_onboarding', { event: { kind: 'step_viewed', step: 'addon' } }],
     ['telemetry_onboarding', { event: { kind: 'skipped', step: 'addon' } }],
   ]);
-  expect(desktop).toHaveBeenCalledWith('start_bridge');
+  expect(desktop).toHaveBeenCalledWith('start_server');
   await openConnections();
   expect(screen.getByRole('button', { name: 'Add provider' })).toBeTruthy();
 
@@ -1506,7 +1506,7 @@ test('first-time setup resumes at the provider step and opens Overview after sav
   expect(screen.getByRole('button', { name: 'ChatGPT' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Start Wisp' })).toBeNull();
   expect(
-    vi.mocked(desktop).mock.calls.filter(([command]) => command === 'start_bridge'),
+    vi.mocked(desktop).mock.calls.filter(([command]) => command === 'start_server'),
   ).toHaveLength(1);
   expect(
     vi.mocked(desktop).mock.calls.filter(([command]) => command === 'telemetry_onboarding'),

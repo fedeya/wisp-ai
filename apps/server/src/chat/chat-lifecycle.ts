@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Chat, ChatStatus } from './chat.ts';
-export type { ChatStatus } from './chat.ts';
+import type { Chat, ChatStatus } from '#/session';
+export type { ChatStatus } from '#/session';
 
 export function newChat(id: string, owner: string, now = Date.now()): Chat {
   return {

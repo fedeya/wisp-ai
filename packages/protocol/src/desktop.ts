@@ -74,7 +74,7 @@ export const statusSchema = Schema.Struct({
   characters: Schema.Record(Schema.String, characterName).pipe(
     Schema.withDecodingDefault(Effect.sync(() => ({}))),
   ),
-  /** Newer app version the desktop reported to this bridge; the addon announces it. */
+  /** Newer app version the desktop reported to this server; the addon announces it. */
   appUpdate: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** Experimental features: the channel and each flag's value and source. */
   features: featuresStateSchema.pipe(

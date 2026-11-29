@@ -13,7 +13,7 @@ import {
   type ProviderId,
 } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState } from 'react';
-import { bridge } from '../../api';
+import { callServer } from '../../api';
 import { entered } from '../../api/calls';
 import { ActionProgress } from '../ui/ActionProgress';
 import { Button, Input, NumberInput } from '../ui/Controls';
@@ -46,7 +46,7 @@ type ConnectionFields = {
 const isContextWindow = Schema.is(contextWindow);
 const decodeModel = Schema.decodeUnknownOption(connectionModel);
 
-// Empty means automatic: the bridge fills in the model's known context window.
+// Empty means automatic: the server fills in the model's known context window.
 function validContextWindow(value: number | undefined) {
   return value === undefined || isContextWindow(value);
 }
@@ -62,7 +62,7 @@ function connectionDetails(provider: ProviderId, id: string | undefined, value: 
   return {
     id,
     provider,
-    // Left blank, the bridge names a new connection after its provider.
+    // Left blank, the server names a new connection after its provider.
     name: value.name.trim() || undefined,
     apiKey: value.apiKey || undefined,
     baseURL: value.baseURL.trim() || undefined,
@@ -112,7 +112,7 @@ export default function ConnectionEditor({
       'Saving AI connection',
       async () => {
         const input = { ...connectionDetails(provider, connection?.id, form.state.values), models };
-        const saved = await bridge((client) =>
+        const saved = await callServer((client) =>
           Effect.flatMap(entered(connectionSetup, input), (payload) =>
             client.connections.save({ payload }),
           ),
@@ -157,7 +157,7 @@ export default function ConnectionEditor({
       'Loading provider models',
       async () => {
         const input = connectionDetails(provider, connection?.id, form.state.values);
-        const result = await bridge((client) =>
+        const result = await callServer((client) =>
           Effect.flatMap(entered(connectionDiscovery, input), (payload) =>
             client.connections.discover({ payload }),
           ),
@@ -209,7 +209,7 @@ export default function ConnectionEditor({
           ...connectionDetails(provider, connection?.id, form.state.values),
           models: [model],
         };
-        return bridge((client) =>
+        return callServer((client) =>
           Effect.flatMap(entered(connectionSetup, input), (payload) =>
             client.connections.test({ payload }),
           ),

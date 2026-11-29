@@ -295,7 +295,7 @@ export const makeSession = (store: StoreApi<UpdateState>) =>
           : Effect.void,
     );
 
-    // The bridge keeps reporting the game as connected after WoW exits, so ask
+    // The server keeps reporting the game as connected after WoW exits, so ask
     // Windows for the process while an update waits to install. Each check
     // starts on time and never waits for the one before it.
     const lookForGame = nativeCall('game_running').pipe(

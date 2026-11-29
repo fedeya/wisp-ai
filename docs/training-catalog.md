@@ -69,7 +69,7 @@ unrelated unsafe search hits.
 The model selects `depth: quick | standard | deep` and can override individual
 budgets through the same search tool input. It starts with an appropriate depth
 for the question and escalates when evidence is conflicting or acquisition is
-unresolved; the bridge does not guess depth from keywords.
+unresolved; the server does not guess depth from keywords.
 
 | Depth    | Findings/sources | Query budget | Search deadline | Exa excerpt/source |
 | -------- | ---------------: | -----------: | --------------: | -----------------: |

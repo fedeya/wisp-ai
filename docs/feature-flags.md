@@ -9,13 +9,13 @@ code, and the channel decides at runtime whether it runs.
 
 ## How a flag is resolved
 
-The bridge is the only place flags are evaluated, through
+The server is the only place flags are evaluated, through
 [OpenFeature](https://openfeature.dev) (`@openfeature/web-sdk`, the static-context
-SDK, because the bridge serves a single player and reads values synchronously).
+SDK, because the server serves a single player and reads values synchronously).
 Its provider, `ChannelFeatureProvider` in `apps/server/src/features/`, decides
 each flag in this order:
 
-1. The player's override, saved as `features` in the bridge config and changed
+1. The player's override, saved as `features` in the server config and changed
    on the desktop's **Settings → Experimental** page. Settings links to it only
    while the build ships at least one flag.
 2. The flag's `channels` in the registry, for the evaluation context's channel.
@@ -28,7 +28,7 @@ The channel comes from `featureChannel` in `@wisp/protocol/features`:
 | Packaged build with a version like `0.4.1-nightly.120.1`   | `nightly`     |
 | Packaged build with a version like `0.4.0` (or no version) | `stable`      |
 
-The Tauri host sets `WISP_RELEASE_BUILD=1` only in release builds. The bridge
+The Tauri host sets `WISP_RELEASE_BUILD=1` only in release builds. The server
 then publishes the resolved values to every other surface:
 
 - **Desktop:** `Status.features`, mirrored into an OpenFeature provider in the webview.
@@ -56,22 +56,22 @@ addon for the name by hand.
 
 | Surface | Check                                                                                                   |
 | ------- | ------------------------------------------------------------------------------------------------------- |
-| Bridge  | `yield* features.enabled('combat_coach')`                                                               |
+| Server  | `yield* features.enabled('combat_coach')`                                                               |
 | Desktop | `useFeature('combat_coach')` (from `apps/desktop/src/features.tsx`)                                     |
 | Agent   | `yield* capabilities.featureEnabled('combat_coach')`                                                    |
 | Addon   | `ns.Core.FeatureEnabled("combat_coach")`, and `ns.Core.OnFeaturesChanged(listener)` to react to changes |
 
-In the bridge, use `const features = yield* Features` to access the service
+In the server, use `const features = yield* Features` to access the service
 from `#/features`.
 In the agent, use `const capabilities = yield* Capabilities.Service` to access
 the service from `apps/agent/src/host/capabilities.ts`.
 
 A tool that belongs to the feature goes in `toolFeatures` in
 `packages/protocol/src/capabilities.ts` (`coach: 'combat_coach'`). While the flag
-is off, the bridge leaves the tool out of the desktop and addon capability
+is off, the server leaves the tool out of the desktop and addon capability
 lists and publishes it as disabled, so the agent never offers it.
 
-Every flag is off until the bridge answers. In the addon that means at login:
+Every flag is off until the server answers. In the addon that means at login:
 code that decides at startup should also register `ns.Core.OnFeaturesChanged`
 and check again, and everything behind a flag must work while it is off.
 

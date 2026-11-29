@@ -5,7 +5,6 @@ import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { SessionState } from '#/session';
 import { isWorking, openChat } from '../chat/chat-lifecycle.ts';
 import { refused } from '../errors.ts';
-import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { RoutineRepository } from './repo.ts';
 
 /** The Desktop API's routines: pause, resume or remove one, and open a run's conversation. */
@@ -15,16 +14,11 @@ export const routineHandlers = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const routines = yield* RoutineRepository;
     const session = yield* SessionState;
-    const snapshot = yield* SnapshotPublisher;
     return handlers.handleAll({
       action: ({ payload: { characterKey, operation, id } }) =>
         routines
           .mutate(characterKey, { operation, id })
-          .pipe(
-            Effect.andThen(snapshot.invalidate),
-            Effect.as({ ok: true } as const),
-            Effect.mapError(refused),
-          ),
+          .pipe(Effect.as({ ok: true } as const), Effect.mapError(refused)),
       open: ({ payload }) =>
         Effect.gen(function* () {
           const state = yield* session.get;

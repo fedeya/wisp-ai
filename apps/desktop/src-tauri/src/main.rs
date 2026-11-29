@@ -31,7 +31,7 @@ struct Host {
     payload: PathBuf,
     child: Mutex<Option<Child>>,
     lifecycle: tauri::async_runtime::Mutex<()>,
-    /// Whether the bridge child is meant to be running; see `supervise_bridge`.
+    /// Whether the server child is meant to be running; see `supervise_server`.
     supervised: AtomicBool,
     addon_notice: tauri::async_runtime::Mutex<Option<addon_update::Notice>>,
     client: reqwest::Client,
@@ -196,7 +196,7 @@ fn permitted(method: &str, route: &str) -> bool {
 }
 
 #[tauri::command]
-async fn bridge_request(
+async fn server_request(
     host: tauri::State<'_, Host>,
     method: String,
     route: String,
@@ -311,7 +311,7 @@ async fn auto_update_addon(
 }
 
 #[tauri::command]
-async fn start_bridge(host: tauri::State<'_, Host>) -> Result<(), String> {
+async fn start_server(host: tauri::State<'_, Host>) -> Result<(), String> {
     let _operation = host.lifecycle.lock().await;
     start_host(&host).await
 }
@@ -360,35 +360,35 @@ async fn start_host(host: &Host) -> Result<(), String> {
     Ok(())
 }
 
-/// Waits before relaunching a bridge that exited on its own. The step grows
-/// with each crash of a bridge that ran less than `BRIDGE_STABLE_AFTER`; the
+/// Waits before relaunching a server that exited on its own. The step grows
+/// with each crash of a server that ran less than `SERVER_STABLE_AFTER`; the
 /// last step repeats.
-const BRIDGE_RELAUNCH_DELAYS: [Duration; 5] = [
+const SERVER_RELAUNCH_DELAYS: [Duration; 5] = [
     Duration::from_secs(1),
     Duration::from_secs(2),
     Duration::from_secs(5),
     Duration::from_secs(10),
     Duration::from_secs(30),
 ];
-/// A bridge that ran this long before exiting restarts the backoff.
-const BRIDGE_STABLE_AFTER: Duration = Duration::from_secs(60);
-const BRIDGE_SUPERVISE_INTERVAL: Duration = Duration::from_secs(2);
+/// A server that ran this long before exiting restarts the backoff.
+const SERVER_STABLE_AFTER: Duration = Duration::from_secs(60);
+const SERVER_SUPERVISE_INTERVAL: Duration = Duration::from_secs(2);
 
-fn bridge_relaunch_delay(crashes: usize) -> Duration {
-    BRIDGE_RELAUNCH_DELAYS[crashes.min(BRIDGE_RELAUNCH_DELAYS.len() - 1)]
+fn server_relaunch_delay(crashes: usize) -> Duration {
+    SERVER_RELAUNCH_DELAYS[crashes.min(SERVER_RELAUNCH_DELAYS.len() - 1)]
 }
 
-/// Present while a deliberate bridge stop is in progress or done, by this
-/// process or another one (the update helper). Removed when a bridge starts.
-const BRIDGE_STOP_MARKER: &str = "runtime/bridge-stop-requested";
+/// Present while a deliberate server stop is in progress or done, by this
+/// process or another one (the update helper). Removed when a server starts.
+const SERVER_STOP_MARKER: &str = "runtime/bridge-stop-requested";
 
 impl Host {
     fn stop_requested(&self) -> bool {
-        self.data.join(BRIDGE_STOP_MARKER).is_file()
+        self.data.join(SERVER_STOP_MARKER).is_file()
     }
 
     fn mark_stop_requested(&self, requested: bool) {
-        let marker = self.data.join(BRIDGE_STOP_MARKER);
+        let marker = self.data.join(SERVER_STOP_MARKER);
         let result = if requested {
             fs::write(&marker, b"")
         } else {
@@ -407,7 +407,7 @@ impl Host {
         }
     }
 
-    /// Takes the bridge child if it exited while it was meant to be running.
+    /// Takes the server child if it exited while it was meant to be running.
     /// An exit that another process requested turns supervision off instead.
     fn take_crashed_child(&self) -> Result<Option<std::process::ExitStatus>, String> {
         if !self.supervised.load(Ordering::SeqCst) {
@@ -438,16 +438,16 @@ impl Host {
     }
 }
 
-/// Relaunches the bridge when it exits without a stop request, so a crash
+/// Relaunches the server when it exits without a stop request, so a crash
 /// does not leave Wisp offline until the app is reopened. Every deliberate
 /// stop goes through `stop_host`, which turns supervision off first.
-async fn supervise_bridge(app: tauri::AppHandle) {
+async fn supervise_server(app: tauri::AppHandle) {
     let mut crashes = 0usize;
     let mut launched_at = std::time::Instant::now();
     // Set while a relaunch is owed: after a crash, and after a failed spawn.
     let mut relaunching = false;
     loop {
-        pause(BRIDGE_SUPERVISE_INTERVAL).await;
+        pause(SERVER_SUPERVISE_INTERVAL).await;
         let host = app.state::<Host>();
         if !relaunching {
             let _operation = host.lifecycle.lock().await;
@@ -473,10 +473,10 @@ async fn supervise_bridge(app: tauri::AppHandle) {
                 }
             }
         }
-        if launched_at.elapsed() >= BRIDGE_STABLE_AFTER {
+        if launched_at.elapsed() >= SERVER_STABLE_AFTER {
             crashes = 0;
         }
-        let delay = bridge_relaunch_delay(crashes);
+        let delay = server_relaunch_delay(crashes);
         crashes += 1;
         pause(delay).await;
         let _operation = host.lifecycle.lock().await;
@@ -515,16 +515,16 @@ async fn pause(duration: Duration) {
 
 async fn stop_host(host: &Host) -> Result<(), String> {
     // Supervision is off while stopping so the supervisor never relaunches a
-    // bridge that is exiting on request. A stop that fails (for example the
-    // bridge refuses while a reply is running) leaves the app and bridge
+    // server that is exiting on request. A stop that fails (for example the
+    // server refuses while a reply is running) leaves the app and server
     // running, so the previous supervision comes back with it.
     //
-    // The flag only reaches this process. The update helper stops the bridge
+    // The flag only reaches this process. The update helper stops the server
     // from a separate process while the desktop app may still be open, so the
     // stop is also recorded on disk for that app's supervisor to honor.
     let supervised = host.supervised.swap(false, Ordering::SeqCst);
     host.mark_stop_requested(true);
-    let result = request_bridge_stop(host).await;
+    let result = request_server_stop(host).await;
     if result.is_err() {
         host.mark_stop_requested(false);
         host.supervised.store(supervised, Ordering::SeqCst);
@@ -532,7 +532,7 @@ async fn stop_host(host: &Host) -> Result<(), String> {
     result
 }
 
-async fn request_bridge_stop(host: &Host) -> Result<(), String> {
+async fn request_server_stop(host: &Host) -> Result<(), String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     loop {
         match host.request("POST", "/stop", json!({})).await {
@@ -545,7 +545,7 @@ async fn request_bridge_stop(host: &Host) -> Result<(), String> {
                     return Ok(());
                 }
                 // The child may still be opening the desktop API.
-                wait_for_bridge(deadline).await?;
+                wait_for_server(deadline).await?;
             }
             Err(error) => return Err(error),
         }
@@ -558,15 +558,15 @@ async fn request_bridge_stop(host: &Host) -> Result<(), String> {
     );
     // The listener closes before the child releases SQLite and the agent.
     while host.child_running()? {
-        wait_for_bridge(deadline).await?;
+        wait_for_server(deadline).await?;
     }
     while host.request("GET", "/status", json!({})).await.is_ok() {
-        wait_for_bridge(deadline).await?;
+        wait_for_server(deadline).await?;
     }
     Ok(())
 }
 
-async fn wait_for_bridge(deadline: std::time::Instant) -> Result<(), String> {
+async fn wait_for_server(deadline: std::time::Instant) -> Result<(), String> {
     if std::time::Instant::now() >= deadline {
         return Err("The Wisp service did not stop. See Diagnostics for details.".into());
     }
@@ -813,7 +813,7 @@ fn prepare_update() -> Result<(), String> {
     let running = tauri::async_runtime::block_on(host.request("GET", "/status", json!({}))).is_ok();
     tauri::async_runtime::block_on(stop_host(&host))?;
     // The HTTP listener closes before the agent and persistence finish. Wait for the
-    // bridge process itself before the installer replaces its runtime files.
+    // server process itself before the installer replaces its runtime files.
     #[cfg(windows)]
     if let Some(pid) = pid.filter(|id| running && *id > 0 && *id <= u32::MAX as u64) {
         use windows_sys::Win32::Foundation::{
@@ -977,11 +977,11 @@ fn main() {
             telemetry::telemetry_screen,
             telemetry::telemetry_onboarding,
             updates::update_channel,
-            bridge_request,
+            server_request,
             desktop_info,
             auto_update_addon,
             game_detection::detect_game_folders,
-            start_bridge,
+            start_server,
             pick_folder,
             install_addon,
             open_sign_in,
@@ -1023,7 +1023,7 @@ fn main() {
                     .build()
                     .map_err(|e| e.to_string())?,
             });
-            tauri::async_runtime::spawn(supervise_bridge(app.handle().clone()));
+            tauri::async_runtime::spawn(supervise_server(app.handle().clone()));
             let show =
                 tauri::menu::MenuItem::with_id(app, "show", "Open Wisp", true, None::<&str>)?;
             let exit =
@@ -1117,7 +1117,7 @@ mod tests {
         process.wait().expect("the child exits");
         *host.child.lock().unwrap() = Some(process);
         // The update helper's stop_host runs in its own process and leaves only the marker.
-        fs::write(data.join(BRIDGE_STOP_MARKER), b"").unwrap();
+        fs::write(data.join(SERVER_STOP_MARKER), b"").unwrap();
         assert_eq!(host.take_crashed_child().unwrap(), None);
         assert!(!host.supervised.load(Ordering::SeqCst));
         assert!(host.child.lock().unwrap().is_none());
@@ -1125,7 +1125,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_stop_keeps_supervising_the_bridge() {
+    fn a_rejected_stop_keeps_supervising_the_server() {
         let data = std::env::temp_dir().join(format!("wisp-stop-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(data.join("runtime")).unwrap();
         // An unusable identity makes the stop request fail like a refused stop.
@@ -1153,15 +1153,15 @@ mod tests {
     }
 
     #[test]
-    fn bridge_relaunch_backs_off_and_repeats_the_last_step() {
-        assert_eq!(bridge_relaunch_delay(0), Duration::from_secs(1));
-        assert_eq!(bridge_relaunch_delay(3), Duration::from_secs(10));
-        assert_eq!(bridge_relaunch_delay(4), Duration::from_secs(30));
-        assert_eq!(bridge_relaunch_delay(99), Duration::from_secs(30));
+    fn server_relaunch_backs_off_and_repeats_the_last_step() {
+        assert_eq!(server_relaunch_delay(0), Duration::from_secs(1));
+        assert_eq!(server_relaunch_delay(3), Duration::from_secs(10));
+        assert_eq!(server_relaunch_delay(4), Duration::from_secs(30));
+        assert_eq!(server_relaunch_delay(99), Duration::from_secs(30));
     }
 
     #[test]
-    fn only_a_supervised_bridge_that_exited_counts_as_crashed() {
+    fn only_a_supervised_server_that_exited_counts_as_crashed() {
         let host = Host {
             data: PathBuf::new(),
             payload: PathBuf::new(),
@@ -1183,7 +1183,7 @@ mod tests {
         let mut process = command.spawn().expect("spawn a short-lived child");
         process.wait().expect("the child exits");
         *host.child.lock().unwrap() = Some(process);
-        // A bridge stopped on request is not a crash.
+        // A server stopped on request is not a crash.
         assert_eq!(host.take_crashed_child().unwrap(), None);
         assert!(host.child.lock().unwrap().is_some());
         host.supervised.store(true, Ordering::SeqCst);
