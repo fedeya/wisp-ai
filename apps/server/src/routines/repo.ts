@@ -131,29 +131,41 @@ const readFailure = (cause: unknown) => new RoutineStorageError({ operation: 're
 const writeFailure = (cause: unknown) =>
   Effect.fail(new RoutineStorageError({ operation: 'write', cause }));
 
+/** Each saved routine of `rows` with its row; a damaged one is logged and left out. */
+const decodeRows = (rows: readonly RoutineRow[]) =>
+  decodeSkippingCorrupt(rows, (saved) =>
+    decodeRoutine(saved).pipe(Effect.map((routine) => ({ saved, routine }))),
+  );
+
+/** The saved routine of `saved`, or none when it is damaged, which is logged. */
+const decodeOrSkip = (saved: RoutineRow | undefined) =>
+  saved === undefined
+    ? Effect.succeedNone
+    : decodeRoutine(saved).pipe(
+        Effect.asSome,
+        Effect.catchTag('CorruptRecord', (error) =>
+          logSkipped(error).pipe(Effect.as(Option.none<Routine>())),
+        ),
+      );
+
+/** The run's identity and start, from its columns, so a run whose other fields are damaged still ends. */
+const runOf = (tx: SqlOrm, id: string) =>
+  tx
+    .select({
+      characterKey: routineRuns.characterKey,
+      routineId: routineRuns.routineId,
+      startedAt: routineRuns.startedAt,
+    })
+    .from(routineRuns)
+    .where(eq(routineRuns.id, id))
+    .get();
+
 const make = Effect.gen(function* () {
   const { db } = yield* SqlDatabase;
   // The legacy JSON is imported before the repository uses its tables.
   yield* ProductImport;
   const random = yield* SecureRandom.SecureRandom;
   const mutated = yield* PubSub.unbounded<void>();
-
-  /** Each saved routine of `rows` with its row; a damaged one is logged and left out. */
-  const decodeRows = (rows: readonly RoutineRow[]) =>
-    decodeSkippingCorrupt(rows, (saved) =>
-      decodeRoutine(saved).pipe(Effect.map((routine) => ({ saved, routine }))),
-    );
-
-  /** The saved routine of `saved`, or none when it is damaged, which is logged. */
-  const decodeOrSkip = (saved: RoutineRow | undefined) =>
-    saved === undefined
-      ? Effect.succeedNone
-      : decodeRoutine(saved).pipe(
-          Effect.asSome,
-          Effect.catchTag('CorruptRecord', (error) =>
-            logSkipped(error).pipe(Effect.as(Option.none<Routine>())),
-          ),
-        );
 
   const list = Effect.fn('RoutineRepository.list')((characterKey?: string) =>
     db
@@ -211,18 +223,6 @@ const make = Effect.gen(function* () {
       .select()
       .from(routines)
       .where(and(eq(routines.characterKey, characterKey), eq(routines.id, id)))
-      .get();
-
-  /** The run's identity and start, from its columns, so a run whose other fields are damaged still ends. */
-  const runOf = (tx: SqlOrm, id: string) =>
-    tx
-      .select({
-        characterKey: routineRuns.characterKey,
-        routineId: routineRuns.routineId,
-        startedAt: routineRuns.startedAt,
-      })
-      .from(routineRuns)
-      .where(eq(routineRuns.id, id))
       .get();
 
   const update = (tx: SqlOrm, saved: RoutineRow, value: Routine) =>
