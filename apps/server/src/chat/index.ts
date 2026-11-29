@@ -3,6 +3,7 @@ export { make as makeTitleAccess } from './agent-access.ts';
 export { CharacterKeys, layer as characterKeysLayer } from './character-keys.ts';
 export { createCharacterAdoption } from './character-adoption.ts';
 export { accountModel, chooseChatModel, resolveDefaultModel } from './chat-model.ts';
+export { defaultModel } from './default-model.ts';
 export {
   beginTurn,
   isWorking,

@@ -113,7 +113,7 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
       defaultModel: Effect.succeed('model'),
       accountBusy: Effect.succeed(false),
       modelFailures: new ModelFailures(),
-      isCustomMcpConnection: () => false,
+      isCustomMcpConnection: () => Effect.succeed(false),
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

@@ -263,8 +263,6 @@ export const makeServer = Effect.fn('Server.make')(
     yield* startup(() => mkdir(runtime, { recursive: true }));
     // Adapters for unmigrated consumers, which take Promise interfaces built
     // here from migrated services. Remove each one when its consumers migrate.
-    // For the synchronous readers of the settings below.
-    const runSync = Effect.runSyncWith(context);
     const settings = yield* Settings.Settings;
     // Rejects with what Node's file system failed with, as the consumers saw before.
     const saveSettings = (patch: Partial<Settings.SettingsValues>) =>
@@ -278,25 +276,11 @@ export const makeServer = Effect.fn('Server.make')(
     const modelConnections = yield* Models.ModelConnections;
     const modelCatalog = yield* Models.ModelCatalog;
     const accounts = yield* ChatGPTAuth.AccountOperations;
-    // For the synchronous readers: the desktop status.
-    const connectionReads = {
-      list: () => runSync(modelConnections.list),
-      connected: (model: string) => runSync(modelConnections.connected(model)),
-    };
     const telemetry = yield* UsageTelemetry.UsageTelemetry;
     const features = yield* Features.Features;
     const capabilitySettings = yield* Capabilities.CapabilitySettings;
     const integrationState = yield* Capabilities.IntegrationState;
-    // For the synchronous readers of the capabilities: the
-    // agent's game access and the status and snapshot.
-    const capabilityReads = {
-      enabled: (id: string) => runSync(capabilitySettings.enabled(id)),
-      snapshot: () => runSync(capabilitySettings.snapshot),
-    };
     const sessionState = yield* SessionState.SessionState;
-    // For the synchronous readers of the session: the
-    // agent's game access and memory reads, chat persistence and the status.
-    const session = () => runSync(sessionState.get);
     // For the unmigrated consumers that check whether Wisp is stopping.
     const isStopping = () => stopping.isOpen();
     // End of adapters.
@@ -358,23 +342,25 @@ export const makeServer = Effect.fn('Server.make')(
       ),
       Effect.forkScoped({ startImmediately: true }),
     );
-    // The default follows the providers the player connected, not one vendor's model.
-    const defaultModel = () =>
-      Chats.resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
+    const defaultModel = Chats.defaultModel.pipe(
+      Effect.provideService(Settings.Settings, settings),
+      Effect.provideService(SessionState.SessionState, sessionState),
+    );
     // The app update the desktop last reported; the desktop resends it after a restart.
     let appUpdateVersion: string | null = null;
     const publisher = yield* makeSnapshotPublisher({
       transport: Effect.sync(() => Option.fromNullishOr(transport.current())),
       // A routine read that fails is a defect here, as its throw was before.
       inputs: Effect.gen(function* () {
-        const { currentCharacterKey: character, modelCatalog: catalog } = session();
+        const { currentCharacterKey: character, modelCatalog: catalog } = yield* sessionState.get;
+        const model = yield* defaultModel;
         return {
           connected: engineReady.isOpen(),
           bridgeVersion,
           expectedAddonVersion,
           appUpdateVersion,
-          contextWindowTokens: catalog.find((m) => m.slug === defaultModel())?.contextWindow,
-          defaultModel: defaultModel(),
+          contextWindowTokens: catalog.find((m) => m.slug === model)?.contextWindow,
+          defaultModel: model,
           panels: character ? yield* panelRepository.list(character) : [],
           routines: character ? yield* Effect.orDie(routineRepository.list(character)) : [],
           routineRuns: character
@@ -386,9 +372,10 @@ export const makeServer = Effect.fn('Server.make')(
                 }),
               )
             : [],
-          routinesAllowed: !!character && capabilityReads.enabled('tool:manage_routine'),
-          capabilities: capabilityReads.snapshot(),
-          features: runSync(features.values),
+          routinesAllowed:
+            !!character && (yield* capabilitySettings.enabled('tool:manage_routine')),
+          capabilities: yield* capabilitySettings.snapshot,
+          features: yield* features.values,
         };
       }),
       changes: [capabilitySettings.changes, panelRepository.changes, routineRepository.changes],
@@ -402,11 +389,8 @@ export const makeServer = Effect.fn('Server.make')(
       capabilities: capabilitySettings,
       snapshot: memorySnapshot,
     });
-    const gameAccess = makeAgentGameAccess({
-      getChats: () => session().chats,
-      currentTransport: () => session().activeTransport,
+    const gameAccess = yield* makeAgentGameAccess({
       requestGame: (call) => transport.request(call),
-      capabilitySettings: capabilityReads,
       mcpManager,
     });
     const agentConfig = Agent.EngineConfig.of({});
@@ -416,10 +400,7 @@ export const makeServer = Effect.fn('Server.make')(
       Context.add(AgentRoutines.Service, yield* RoutinesAccess.make()),
       Context.add(AgentTitle.Service, yield* Chats.makeTitleAccess()),
       Context.add(AgentDatabase.Service, yield* TheWoWDB.makeAgentAccess()),
-      Context.add(
-        AgentWebSearch.Service,
-        yield* WebSearch.makeAgentAccess({ defaultModel: Effect.sync(defaultModel) }),
-      ),
+      Context.add(AgentWebSearch.Service, yield* WebSearch.makeAgentAccess({ defaultModel })),
       Context.add(
         AgentSimulation.Service,
         yield* SimulationAccess.make({
@@ -435,13 +416,18 @@ export const makeServer = Effect.fn('Server.make')(
       ),
     );
     const agentMcp = AgentMcp.layerWithPolicy({
-      allowed: (server, tool) =>
-        capabilityReads.enabled('mcp:' + server) &&
-        (!tool || capabilityReads.enabled('mcp_tool:' + server + ':' + tool)),
+      allowed: Effect.fnUntraced(function* (server: string, tool?: string) {
+        return (
+          (yield* capabilitySettings.enabled('mcp:' + server)) &&
+          (!tool || (yield* capabilitySettings.enabled('mcp_tool:' + server + ':' + tool)))
+        );
+      }),
       readOnly: (agentSession) =>
-        session().chats.some(
-          (chat) =>
-            chat.agentSession === agentSession && chat.proactive && chat.status === 'working',
+        Effect.map(sessionState.get, ({ chats }) =>
+          chats.some(
+            (chat) =>
+              chat.agentSession === agentSession && chat.proactive && chat.status === 'working',
+          ),
         ),
     });
     const agentLayer = Agent.layer.pipe(
@@ -468,8 +454,8 @@ export const makeServer = Effect.fn('Server.make')(
     );
     const engine = Agent.make(agentLayer);
     const readCharacter = Effect.fn('Server.readSimulationCharacter')(function* (chat: string) {
-      const { activeTransport } = session();
-      if (!activeTransport || !capabilityReads.enabled('tool:query_character')) {
+      const { activeTransport } = yield* sessionState.get;
+      if (!activeTransport || !(yield* capabilitySettings.enabled('tool:query_character'))) {
         return yield* hostFailure(Error('Connect WoW and enable Character readings first.'));
       }
       return yield* transport
@@ -502,12 +488,14 @@ export const makeServer = Effect.fn('Server.make')(
       engine,
       ready: engineReady,
       stopping,
-      defaultModel: Effect.sync(defaultModel),
+      defaultModel,
       accountBusy: accounts.busy,
       modelFailures,
       // Tools of the MCP connections the player added stay generic.
       isCustomMcpConnection: (name) =>
-        runSync(mcpManager.list()).some((server) => server.name === name.replace(/-/g, '_')),
+        Effect.map(mcpManager.list(), (servers) =>
+          servers.some((server) => server.name === name.replace(/-/g, '_')),
+        ),
     }).pipe(
       // A reply's first text and presentation progress skip the coalescing window.
       Effect.provideService(
@@ -611,16 +599,18 @@ export const makeServer = Effect.fn('Server.make')(
         ready: engineReady.isOpen(),
         gameConnected: yield* transport.gameConnected,
         auth: yield* chatgpt.state,
-        connections: connectionReads.list(),
-        modelConnected: connectionReads.connected(defaultModel()),
+        connections: yield* modelConnections.list,
+        modelConnected: yield* modelConnections.connected(yield* defaultModel),
         search,
-        model: defaultModel(),
-        activeTurns: session().chats.filter((c) => c.status === 'working').length,
-        integrations: capabilityReads.snapshot(),
-        mcps: (yield* mcpManager.list()).map((s) => ({
-          ...s,
-          enabled: s.enabled && capabilityReads.enabled('mcp:' + s.name),
-        })),
+        model: yield* defaultModel,
+        activeTurns: (yield* sessionState.get).chats.filter((c) => c.status === 'working').length,
+        integrations: yield* capabilitySettings.snapshot,
+        mcps: yield* Effect.forEach(yield* mcpManager.list(), (s) =>
+          Effect.map(capabilitySettings.enabled('mcp:' + s.name), (enabled) => ({
+            ...s,
+            enabled: s.enabled && enabled,
+          })),
+        ),
         panels: (yield* panelRepository.all).map((p) => ({
           ...p,
           character: characterLabel(p.characterKey, characters, ' - '),
