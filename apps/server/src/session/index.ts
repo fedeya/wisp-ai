@@ -93,7 +93,7 @@ export interface Session {
   readonly capabilityError?: { readonly requestId?: string; readonly message: string };
   readonly routinePresence?: RoutinePresence;
   readonly deletedChatIds: ReadonlySet<string>;
-  /** The previews of the reply messages a turn streamed, by chat id. */
+  /** The previews of the reply messages a running turn streamed, by chat id. */
   readonly replyPreviews: ReadonlyMap<string, ReplyPreviews>;
 }
 
@@ -196,6 +196,16 @@ export const withReplyPreviews = (
   if (session.chats.some((chat) => chat.id === id)) {
     kept.set(id, previews);
   }
+  return { ...session, replyPreviews: kept };
+};
+
+/** `session` without the reply previews of its chat `id`: its messages show themselves. */
+export const withoutReplyPreviews = (session: Session, id: string): Session => {
+  if (!session.replyPreviews.has(id)) {
+    return session;
+  }
+  const kept = new Map(session.replyPreviews);
+  kept.delete(id);
   return { ...session, replyPreviews: kept };
 };
 

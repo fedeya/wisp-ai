@@ -27,9 +27,8 @@ import {
   promoteChat,
   isWorking,
   settleTurn,
-  reviseReplies,
 } from '#/chat';
-import type { CharacterProfile, ReviseReply } from '#/chat';
+import type { CharacterProfile } from '#/chat';
 import { errorMessage } from '#/platform/errors';
 import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
@@ -507,7 +506,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           ),
         );
         /** What the result leaves in the chat. */
-        const applied = (result: unknown, revise: ReviseReply) => {
+        const applied = (result: unknown) => {
           const verified =
             field(result, 'status') === 'completed' &&
             Boolean(field(field(result, 'data'), 'verified'));
@@ -541,18 +540,16 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             const target = chat.messages[index];
             const messages =
               !undo && verified && target
-                ? chat.messages.with(index, revise(target, offerUndo))
+                ? chat.messages.with(index, offerUndo(target))
                 : chat.messages;
             return { ...chat, lastUIResult: result, messages: [...messages, outcome] };
           };
         };
         // The chat settles as done however the action ends.
-        yield* session.update((state) =>
-          reviseReplies(state, chat.id, (chat, revise) => ({
-            ...(Exit.isSuccess(reply) ? applied(reply.value, revise)(chat) : chat),
-            status: 'done',
-          })),
-        );
+        yield* session.updateChat(chat.id, (chat) => ({
+          ...(Exit.isSuccess(reply) ? applied(reply.value)(chat) : chat),
+          status: 'done',
+        }));
         return yield* reply;
       });
       const act =

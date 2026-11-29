@@ -1,5 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import { Effect, Exit, Fiber, Schema } from 'effect';
+import { Effect, Exit, Fiber, Schema, Scope } from 'effect';
 import { TestClock } from 'effect/testing';
 import {
   replyPresentation,
@@ -42,8 +42,9 @@ const rejection = <A>(accept: Effect.Effect<A, { readonly message: string }>) =>
 function fixture() {
   const started = newChat('inline', 'game');
   const session = Effect.runSync(makeSession(initialSession([started])));
+  const scope = Effect.runSync(Scope.make());
   const reply = Effect.runSync(
-    makeTurnReply(started).pipe(Effect.provideService(SessionState, session)),
+    makeTurnReply(started).pipe(Effect.provideService(SessionState, session), Scope.provide(scope)),
   );
   const { projection } = reply;
   const events: { type: string; data: Record<string, unknown> }[] = [];
@@ -93,6 +94,10 @@ function fixture() {
     projection,
     /** Ends the reply, as the turn does once it settles. */
     finish: () => Effect.runSync(reply.finish),
+    /** Ends the turn, which drops its previews. */
+    close: () => Effect.runSync(Scope.close(scope, Exit.void)),
+    /** Changes the chat after the turn, as the player's actions do. */
+    update: (f: (chat: Chat) => Chat) => Effect.runSync(session.updateChat(started.id, f)),
     events,
     emit,
     text,
@@ -102,6 +107,36 @@ function fixture() {
     read,
   };
 }
+
+it('drops the previews when the turn ends, so a change made after it shows', () => {
+  const f = fixture();
+  f.edit((chat) => ({ ...chat, status: 'working' }));
+  f.request('ui');
+  f.settle('ui');
+  f.finish();
+  // The last preview's copy holds the message's components, in an equal but different array.
+  f.edit((chat) => ({
+    ...chat,
+    status: 'done',
+    messages: chat.messages.map((message) => ({ ...message, ui: [...(message.ui ?? [])] })),
+  }));
+  expect(f.session.replyPreviews.has(f.chat.id)).toBe(true);
+  f.close();
+  expect(f.session.replyPreviews.has(f.chat.id)).toBe(false);
+  // A settings action offers its undo button on the reply that applied them.
+  const undo = {
+    id: 'apply_undo',
+    kind: 'button' as const,
+    label: 'Undo changes',
+    action: { kind: 'undo_settings' as const, transactionId: 'tx-1' },
+  };
+  f.update((chat) => ({
+    ...chat,
+    messages: chat.messages.map((message) => ({ ...message, ui: [...(message.ui ?? []), undo] })),
+  }));
+  const shown = first(projectChats({ ...f.session, activeChat: f.chat.id }).chats).messages;
+  expect(shown?.at(-1)?.ui?.at(-1)).toMatchObject({ label: 'Undo changes' });
+});
 
 it('keeps the published preview in the session, for each new version of its message', () => {
   const f = fixture();

@@ -2,7 +2,7 @@
 import { Clock, Context, Deferred, Duration, Effect, Option } from 'effect';
 import type { EngineEvent } from '@wisp/agent/engine';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
-import { SessionState, withReplyPreviews } from '#/session';
+import { SessionState, withoutReplyPreviews, withReplyPreviews } from '#/session';
 import type { Chat } from '#/session';
 import { applyEvent } from '../events.ts';
 import { PresentationRejected, ReplyProjection, turnFinished } from './projection.ts';
@@ -60,12 +60,16 @@ export class TurnReply extends Context.Service<
   }
 >()('@wisp/server/chat/replies/TurnReply') {}
 
-/** The reply of the turn on `chat`, until the scope closes. */
+/** The reply of the turn on `chat`, until the scope closes, which drops its previews. */
 export const make = Effect.fnUntraced(function* (chat: Chat) {
   const session = yield* SessionState;
   const projection = new ReplyProjection();
   const id = chat.id;
   let latest = chat;
+  // Once the turn is over its messages show themselves, as they were last
+  // published, so a change made to one after the turn shows as it is. The
+  // next tell carries it.
+  yield* Effect.addFinalizer(() => session.stage((state) => withoutReplyPreviews(state, id)));
   /** Presentation calls waiting for their requesting event, in the projection turn they wait in. */
   let waiting = new Map<string, Deferred.Deferred<void>>();
   /** Fails with `turnFinished` once the projection turn it belongs to finishes. */

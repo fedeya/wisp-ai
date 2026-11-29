@@ -31,8 +31,6 @@ export { linkedReferences } from './references.ts';
 export { PresentationRejected, ReplyProjection } from './replies/projection.ts';
 export { make as makeTurnReply, TurnReply } from './replies/turn.ts';
 export type { Projected } from './replies/projection.ts';
-export { reviseReplies } from './replies/content.ts';
-export type { ReviseReply } from './replies/content.ts';
 export { layer as persistenceLayer } from './persistence.ts';
 export { ChatRepository, conversationInstanceId, layer as chatRepositoryLayer } from './repo.ts';
 export type { ChatRepositoryOptions } from './repo.ts';

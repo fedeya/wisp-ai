@@ -434,7 +434,11 @@ test(
       // The turn's reply on a session of its own, as the turn runner builds it.
       const richSession = Effect.runSync(makeSession(initialSession([chat])));
       const richReply = Effect.runSync(
-        makeTurnReply(chat).pipe(Effect.provideService(SessionState, richSession)),
+        makeTurnReply(chat).pipe(
+          Effect.provideService(SessionState, richSession),
+          // Kept open: the test reads the reply's previews to its end.
+          Scope.provide(Effect.runSync(Scope.make())),
+        ),
       );
       activeReply = richReply;
       const rich = send(richInput);

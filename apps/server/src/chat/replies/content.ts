@@ -1,42 +1,8 @@
 // @effect-migrated
-import { replaceChat } from '#/session';
-import type { Chat, Message, ReplyPreview, Session } from '#/session';
+import type { Message, ReplyPreview } from '#/session';
 import { LegacyReplyStream } from './legacy.ts';
 
 export type { PresentationProgress } from '#/session';
-
-/** Revises a reply message with `f`; its shown preview, if any, changes the same way. */
-export type ReviseReply = (message: Message, f: (message: Message) => Message) => Message;
-
-/**
- * `session` with its chat `id` replaced by what `f` returns, as after its
- * turn, when the player's action adds a button to a reply. A reply message
- * `f` revises with `revise` keeps its preview, which changes the same way.
- */
-export function reviseReplies(
-  session: Session,
-  id: string,
-  f: (chat: Chat, revise: ReviseReply) => Chat,
-): Session {
-  const known = session.replyPreviews.get(id);
-  const previews = new Map(known ?? []);
-  const revise: ReviseReply = (message, g) => {
-    const next = g(message);
-    const preview = previews.get(message);
-    if (preview) {
-      previews.delete(message);
-      previews.set(
-        next,
-        preview.kind === 'shown' ? { ...preview, message: g(preview.message) } : preview,
-      );
-    }
-    return next;
-  };
-  const [, next] = replaceChat(session, id, (chat) => f(chat, revise));
-  return known === undefined
-    ? next
-    : { ...next, replyPreviews: new Map(next.replyPreviews).set(id, previews) };
-}
 
 /** The presentation the reply message's preview is creating, if any. */
 export const replyPresentationProgress = (preview: ReplyPreview | undefined) =>
