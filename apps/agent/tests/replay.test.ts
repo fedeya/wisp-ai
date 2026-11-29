@@ -234,6 +234,53 @@ test('a tool the turn stopped replays as interrupted; a provider tool answers in
   ]);
 });
 
+/** A step whose one tool answered with content parts. */
+const content = (value: unknown[]): StoredMessage => ({
+  message: {
+    type: 'assistant',
+    content: [
+      {
+        type: 'tool',
+        id: 'c1',
+        name: 'map',
+        state: { status: 'completed', input: {}, output: { type: 'content', value } },
+      },
+    ],
+    time: { created: 0 },
+  },
+  model: 'm',
+});
+
+/** The replayed output of a step's one tool result. */
+const output = (stored: StoredMessage) => {
+  const [, tool] = replayMessages([stored], { model: 'm' });
+  const [result] = parts(defined(tool));
+  assert(result?.type === 'tool-result', 'Expected a tool result');
+  return result.output;
+};
+
+test('logged content parts replay as logged; parts the AI SDK would reject do not', () => {
+  const value = [
+    { type: 'text', text: 'Elwynn Forest', providerOptions: { openai: { itemId: 'x' } } },
+    { type: 'file', data: { type: 'data', data: 'iVBORw0KGgo=' }, mediaType: 'image/png' },
+    { type: 'image-file-id', fileId: { openai: 'file_1' } },
+    { type: 'custom', extra: true },
+  ];
+  expect(output(content(value))).toEqual({ type: 'content', value });
+  // A `URL` comes back from JSON as a string, which the AI SDK rejects.
+  expect(
+    output(
+      content([
+        { type: 'file', data: { type: 'url', url: 'https://x.test/a.png' }, mediaType: 'image' },
+      ]),
+    ),
+  ).toEqual({ type: 'error-text', value: 'The stored tool result is not valid content.' });
+  expect(output(content([{ type: 'image-data', data: 1, mediaType: 'image/png' }]))).toEqual({
+    type: 'error-text',
+    value: 'The stored tool result is not valid content.',
+  });
+});
+
 test('tool call IDs follow the target API, matching between call and result', () => {
   const ids = (target: Parameters<typeof replayMessages>[1], id: string) =>
     replayMessages(turn('gpt-5', id), target).flatMap((message) =>
