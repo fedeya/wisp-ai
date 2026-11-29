@@ -1,0 +1,20 @@
+{
+  "warning": {
+    "apps/agent": {
+      "experimentalApiUsage": 7,
+      "multipleEffectProvide": 2,
+      "unknownInEffectCatch": 5
+    },
+    "apps/server": {
+      "globalErrorInEffectFailure": 3,
+      "multipleEffectProvide": 1
+    },
+    "packages/wow-bridge": {
+      "globalErrorInEffectFailure": 7,
+      "multipleEffectProvide": 1
+    },
+    "tests": {
+      "multipleEffectProvide": 1
+    }
+  }
+}
