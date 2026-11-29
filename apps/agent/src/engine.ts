@@ -21,7 +21,7 @@ import * as WebFetch from './integrations/web/web-fetch.ts';
 import * as Wisp from './wisp/wisp-agent.ts';
 
 export type { ModelMessage } from 'ai';
-export { EngineConfig, type EngineHost } from './host/engine-config.ts';
+export { EngineConfig, type EngineHost, type ToolStubOutcome } from './host/engine-config.ts';
 export { Mcp } from './integrations/mcp-tools.ts';
 export { SessionModels, type SelectedModel } from './models/session-models.ts';
 export { compactionSplit, estimateTokens } from './execution/compaction.ts';
@@ -55,7 +55,7 @@ export {
   type StoredMessage,
 } from './session/session-message.ts';
 export { TurnToolbox, type TurnTools } from './tools/turn-toolbox.ts';
-export { TOOL_CALL, TOOL_SEARCH, searchTools, type ToolStubOutcome } from './tools/turn-tools.ts';
+export { TOOL_CALL, TOOL_SEARCH, searchTools } from './tools/turn-tools.ts';
 export { WispAgent } from './wisp/wisp-agent.ts';
 
 export interface EngineResult {

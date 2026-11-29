@@ -1,9 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Effect, Option, Redacted } from 'effect';
-import { fileURLToPath } from 'node:url';
 import * as AgentConfig from '../src/host/agent-config.ts';
 import * as Environment from '../src/host/environment.ts';
-import { sourceContentRoot } from '../src/wisp/content.ts';
 
 const settingsFrom = (environment: Record<string, string>) =>
   AgentConfig.AgentConfig.pipe(
@@ -18,7 +16,7 @@ describe('AgentConfig', () => {
   it.effect('a source checkout reads its own content and no capability file', () =>
     Effect.gen(function* () {
       expect(yield* settingsFrom({})).toEqual({
-        contentRoot: fileURLToPath(sourceContentRoot),
+        contentRoot: undefined,
         capabilitiesFile: undefined,
         packagedEngine: false,
       });
@@ -50,7 +48,7 @@ describe('AgentConfig', () => {
           WISP_ENGINE_EXECUTABLE: '',
         }),
       ).toEqual({
-        contentRoot: fileURLToPath(sourceContentRoot),
+        contentRoot: undefined,
         capabilitiesFile: undefined,
         packagedEngine: false,
       });

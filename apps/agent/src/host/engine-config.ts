@@ -1,6 +1,9 @@
-// @effect-migrated
+// @effect-migrated allow=throwStatements: `throw` is the eval fixtures' name for a failed call
 import { Context } from 'effect';
-import type { ToolStub } from '../tools/turn-tools.ts';
+
+export type ToolStubOutcome = { response: unknown } | { throw: { message: string } };
+/** Evals answer tools from fixtures: a stub result replaces the tool's own. */
+export type ToolStub = (tool: string, input: unknown) => ToolStubOutcome | undefined;
 
 /** What the engine needs from its host besides the ports. */
 export interface EngineHost {

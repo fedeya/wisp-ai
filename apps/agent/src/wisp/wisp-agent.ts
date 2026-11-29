@@ -3,7 +3,7 @@ import { Context, Duration, Effect, Exit, FileSystem, Layer } from 'effect';
 import type { HostError } from '../execution/engine-errors.ts';
 import { AgentConfig } from '../host/agent-config.ts';
 import { readContent, type AuthoredSkill } from './content.ts';
-import { SKILL } from '../tools/turn-tools.ts';
+import { SKILL } from '../tools/tool.ts';
 
 export interface WispContent {
   /** instructions.md followed by the list of skills the skill tool loads. */
