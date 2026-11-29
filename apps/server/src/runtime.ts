@@ -43,7 +43,6 @@ import {
   desktopTokenLayer,
 } from './http/desktop.ts';
 import { authHandlers } from './auth/api.ts';
-import { AccountOperations } from './auth/accounts.ts';
 import { searchHandlers } from './integrations/search/api.ts';
 import * as Mcp from '#/integrations/mcp';
 import { panelHandlers } from './panels/api.ts';
@@ -67,7 +66,6 @@ import * as Panels from './panels/repo.ts';
 import { McpManager, McpTools as AgentMcp } from '@wisp/agent/mcp';
 import * as SecretVault from './platform/secret-vault.ts';
 import * as Routines from './routines/repo.ts';
-import { createAccountOperations } from './account-operations.ts';
 import * as WebSearch from './integrations/search/index.ts';
 import * as ChatGPTAuth from './auth/index.ts';
 import * as Settings from './settings/index.ts';
@@ -76,6 +74,7 @@ import * as HttpClient from './platform/http-client.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
 import * as AppConfig from './platform/config.ts';
 import * as AppVersion from './platform/app-version.ts';
+import * as Lifecycle from '#/platform/lifecycle';
 import * as Features from './features/index.ts';
 import * as Agent from '@wisp/agent/engine';
 import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
@@ -140,6 +139,10 @@ const modelConnectionsLayer = Models.connectionsLayer.pipe(
     chatGPTAuth,
   ]),
 );
+const modelCatalogLayer = Models.catalogLayer.pipe(Layer.provide(modelConnectionsLayer));
+const accountsLayer = ChatGPTAuth.accountsLayer.pipe(
+  Layer.provide([Lifecycle.layer, SessionState.layer, settingsLayer]),
+);
 
 /**
  * The migrated services `makeServer` receives from its caller, on the
@@ -175,7 +178,12 @@ export const ServerServices = Layer.mergeAll(
     ]),
   ),
   modelConnectionsLayer,
-  Models.catalogLayer.pipe(Layer.provide(modelConnectionsLayer)),
+  modelCatalogLayer,
+  Lifecycle.layer,
+  accountsLayer,
+  Models.sessionCatalogLayer.pipe(
+    Layer.provide([accountsLayer, SessionState.layer, modelCatalogLayer, modelConnectionsLayer]),
+  ),
   settingsLayer,
   appVersion,
   featuresLayer,
@@ -223,8 +231,8 @@ export interface ServerOptions {
  * that matter:
  * - The publish and integration timers and the desktop server stop first,
  *   so nothing new starts.
- * - Pending account work settles before the agent engine closes its MCP
- *   connections.
+ * - Pending account work settles with `ServerServices`, once the desktop
+ *   server that started it has stopped.
  * - The transport disconnects before turns
  *   drain, and turns drain before the publisher stops, chats are flushed and
  *   the database closes (last).
@@ -235,9 +243,8 @@ export const makeServer = Effect.fn('Server.make')(
     const runFork = Effect.runForkWith(context);
     const runPromise = Effect.runPromiseWith(context);
     // Opens when the scope starts closing (its first finalizer, registered last
-    // below) or when the desktop asks Wisp to stop. Everything that starts work
-    // checks it, so nothing new begins while resources close.
-    const stopping = yield* Latch.make();
+    // below) or when the desktop asks Wisp to stop.
+    const { stopping } = yield* Lifecycle.Lifecycle;
     // Opens once, when the agent engine has loaded.
     const engineReady = yield* Latch.make();
     // Migrated: the unmigrated consumers below receive plain values read from it.
@@ -270,6 +277,7 @@ export const makeServer = Effect.fn('Server.make')(
     const chatgpt = yield* ChatGPTAuth.ChatGPTAuth;
     const modelConnections = yield* Models.ModelConnections;
     const modelCatalog = yield* Models.ModelCatalog;
+    const accounts = yield* ChatGPTAuth.AccountOperations;
     // For the synchronous readers: the desktop status.
     const connectionReads = {
       list: () => runSync(modelConnections.list),
@@ -350,17 +358,9 @@ export const makeServer = Effect.fn('Server.make')(
       ),
       Effect.forkScoped({ startImmediately: true }),
     );
-    const refreshModelCatalog = () => {
-      runFork(modelCatalog.refresh);
-    };
     // The default follows the providers the player connected, not one vendor's model.
     const defaultModel = () =>
       Chats.resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
-    const accounts = createAccountOperations({
-      isStopping,
-      hasActiveTurn: () => session().chats.some((c) => c.status === 'working'),
-      afterOperation: refreshModelCatalog,
-    });
     // The app update the desktop last reported; the desktop resends it after a restart.
     let appUpdateVersion: string | null = null;
     const publisher = yield* makeSnapshotPublisher({
@@ -393,19 +393,6 @@ export const makeServer = Effect.fn('Server.make')(
       }),
       changes: [capabilitySettings.changes, panelRepository.changes, routineRepository.changes],
     });
-    // Each catalog a refresh loads is copied into the session. Subscribed
-    // before the first refresh starts, so its catalog is not missed.
-    yield* modelCatalog.changes.pipe(
-      Stream.runForEach(({ models, error }) =>
-        sessionState.update((state) => ({
-          ...state,
-          modelCatalog: [...models],
-          modelCatalogError: Option.getOrUndefined(error),
-        })),
-      ),
-      Effect.forkScoped({ startImmediately: true }),
-    );
-    if (yield* modelConnections.hasProvider) refreshModelCatalog();
     const wowBridge = Context.get(
       yield* Layer.build(WowBridge.layer.pipe(Layer.provide(wowPlatform))),
       WowBridge.WowBridge,
@@ -516,7 +503,7 @@ export const makeServer = Effect.fn('Server.make')(
       ready: engineReady,
       stopping,
       defaultModel: Effect.sync(defaultModel),
-      accountBusy: Effect.sync(accounts.busy),
+      accountBusy: accounts.busy,
       modelFailures,
       // Tools of the MCP connections the player added stay generic.
       isCustomMcpConnection: (name) =>
@@ -576,7 +563,6 @@ export const makeServer = Effect.fn('Server.make')(
     yield* Effect.addFinalizer(() => transport.serialize(transport.disconnect));
     yield* releaseRuntimeResource(() => engine.close());
     yield* startup(() => writeFile(path.join(runtime, 'bridge.pid'), String(process.pid)));
-    yield* releaseRuntimeResource(() => accounts.drain());
     const fs = yield* FileSystem.FileSystem;
     yield* Effect.all(
       [
@@ -652,27 +638,6 @@ export const makeServer = Effect.fn('Server.make')(
     // Adapters for the Desktop API's ports, built here from what is not a
     // service yet. Remove each one when what it adapts migrates.
     const desktopPorts = Layer.mergeAll(
-      Layer.succeed(
-        AccountOperations,
-        AccountOperations.of({
-          run: <A, E, R>(operation: Effect.Effect<A, E, R>) =>
-            Effect.contextWith((context: Context.Context<R>) =>
-              Effect.tryPromise({
-                try: () => accounts.run(() => Effect.runPromiseExitWith(context)(operation)),
-                catch: hostFailure,
-              }),
-            ).pipe(Effect.flatten),
-          saveModel: (model) =>
-            Effect.gen(function* () {
-              if (isStopping()) return yield* Effect.fail(Error('Wisp is stopping.'));
-              yield* settings.update({ model });
-            }).pipe(
-              // Fails with what Node's file system failed with, as `saveSettings` does.
-              Effect.catchTag('PlatformError', (error) => Effect.fail(error.cause ?? error)),
-              Effect.mapError(hostFailure),
-            ),
-        }),
-      ),
       Layer.succeed(
         GameControl,
         GameControl.of({
