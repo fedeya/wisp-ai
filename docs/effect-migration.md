@@ -926,13 +926,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
       version: the rewrite drops the later copies of a downlink helper, keeps the
       first and touches no other line, and logs `transport.addons_repaired`. The
       `addons_unwritable` warning stays for a frame the lane cannot hold.
-- [ ] Desktop import: `storageError` picks the storage-layer error tags from a
+- [x] Desktop import: `storageError` picks the storage-layer error tags from a
       fixed list to show the driver's message, so a new tag would show its own
       text; decide whether Desktop should show Wisp's own text for storage
       failures ([#384](https://github.com/fedeya/wisp-ai/pull/384)). `stopPreviousServer` finds "nothing listens" by
       matching `fetch failed` on the transport error, where a typed check on
       the reason would be sturdier, and a `/stop` that times out still reads
-      "The operation was aborted due to timeout" ([#379](https://github.com/fedeya/wisp-ai/pull/379)).
+      "The operation was aborted due to timeout" ([#379](https://github.com/fedeya/wisp-ai/pull/379), done in [#537](https://github.com/fedeya/wisp-ai/pull/537)).
+      Desktop keeps the driver's message for the storage layers, now from an
+      exhaustive switch; only a refused connection means "not running", and a
+      `/stop` that times out says so in Wisp's words.
 - [ ] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
       `Effect.runPromise`; move it onto `effect/cli` like the other scripts
       ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
