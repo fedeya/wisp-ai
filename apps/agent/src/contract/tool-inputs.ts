@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect, Schema, SchemaTransformation } from 'effect';
+import { Effect, Schema, SchemaGetter, SchemaTransformation } from 'effect';
 
 // Building blocks for tool inputs that were zod schemas: each decodes what its
 // zod counterpart accepted, and its JSON Schema keeps the keywords zod wrote.
@@ -65,13 +65,28 @@ export const DiscriminatedUnion = <const Members extends readonly Schema.Constra
   members: Members,
 ) => Schema.Union(members, { mode: 'oneOf' }).annotate(zodJsonSchema('oneOf'));
 
+const withoutOwnProto = <R extends object>(record: R): R => {
+  // Spread copies an own `__proto__` as a plain key, which `deleteProperty` removes.
+  const copy = { ...record };
+  Reflect.deleteProperty(copy, '__proto__');
+  return copy;
+};
+
 /**
  * zod's `z.record(z.string(), value)`: an object of `value`s under any keys.
  * The model sees zod's `propertyNames` and `additionalProperties`, which
- * Effect leaves out for a string key, and for an unknown value.
+ * Effect leaves out for a string key, and for an unknown value. zod dropped an
+ * own `__proto__` key, so the decoded record has none.
  */
 export const StringRecord = <V extends Schema.Top>(value: V) =>
-  Schema.Record(Schema.String, value).annotate(zodJsonSchema('record'));
+  Schema.Record(Schema.String, value)
+    .annotate(zodJsonSchema('record'))
+    .pipe(
+      Schema.decode({
+        decode: SchemaGetter.transform(withoutOwnProto),
+        encode: SchemaGetter.passthrough(),
+      }),
+    );
 
 /** Any key but `__proto__`, as the pattern Effect writes for the record's values says. */
 const AnyKeyButProto = Schema.String.check(
