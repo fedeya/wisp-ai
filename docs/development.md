@@ -334,7 +334,7 @@ Replace the example with the folder containing `Wow.exe`. Installation updates `
 | Area                          | Entry points                                                                                  |
 | ----------------------------- | --------------------------------------------------------------------------------------------- |
 | Desktop UI and native host    | [React](../apps/desktop/src), [Tauri, vault and installer](../apps/desktop/src-tauri)         |
-| Local Wisp server             | [entrypoint](../apps/server/src/main.ts), [runtime](../apps/server/src/runtime.ts)            |
+| Local Wisp server             | [entrypoint](../apps/server/src/main.ts), [layer graph](../apps/server/src/server.ts)         |
 | Desktop HTTP API              | [API](../apps/server/src/api)                                                                 |
 | WoW bridge                    | [addon transport](../packages/wow-bridge/src)                                                 |
 | Agent engine                  | [engine.ts](../apps/agent/src/engine.ts)                                                      |
@@ -461,11 +461,12 @@ Component contracts live in `apps/agent/src/contract/ui-schema.ts` and
 renderer. The historical NDJSON reader is isolated in `chat/replies/legacy.ts` and is
 used only for saved replies from earlier versions.
 
-The server entrypoint starts the runtime and handles process signals.
-`runtime.ts` composes services; `packet-receiver.ts` owns game-session coordination,
+The server entrypoint launches `ServerLayer` and handles process signals.
+`server.ts` composes the domain layers; `packet-receiver.ts` owns game-session coordination,
 `turns/runner.ts` executes agent turns, `game-requests.ts` scopes pending game reads,
 and the agent and desktop handlers expose their respective HTTP contracts.
-Dependencies and ports can be supplied to `startServer` for isolated integration tests.
+`layerWith` in `server.ts` takes the secret vault and the lifecycle from its caller, so
+isolated integration tests build the whole server on test layers.
 
 - Shared Zod schemas define requests, responses and persisted conversation data.
   Validate external data before using it; derive TypeScript types from schemas.
