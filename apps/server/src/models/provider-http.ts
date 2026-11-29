@@ -4,7 +4,7 @@ import type { Duration } from 'effect';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import { providerDefinitions } from '@wisp/protocol/providers';
 import type { ProviderId } from '@wisp/protocol/providers';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
+import { safeErrorMessage } from '#/platform/errors';
 import { ModelConnectionError, ModelRequestError, TIMED_OUT } from './errors.ts';
 
 /** Where a provider's API lives when the connection names no base URL; empty for a local server. */
