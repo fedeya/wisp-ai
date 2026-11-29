@@ -1,6 +1,6 @@
 // @effect-migrated
 import { createHash } from 'node:crypto';
-import { Clock, Context, Effect, Option, Predicate, Ref, Schema, Stream } from 'effect';
+import { Clock, Context, Effect, Layer, Option, Predicate, Ref, Schema, Stream } from 'effect';
 
 /** The most of an unfinished line kept while waiting for its end, in decoded characters. */
 const MAX_PENDING_LENGTH = 1024 * 1024;
@@ -175,17 +175,17 @@ const build = (recent: Ref.Ref<ReadonlyMap<string, Remembered>>): ModelTimingSer
   }),
 });
 
-/**
- * The model timing of this process. It remembers the latest request of each
- * conversation, so it is shared by every model route; a test provides its own
- * with `make`.
- */
-export const ModelTiming = Context.Reference<ModelTimingService>(
-  '@wisp/server/models/ModelTiming',
-  {
-    defaultValue: () => build(Ref.makeUnsafe<ReadonlyMap<string, Remembered>>(new Map())),
-  },
-);
-
 /** A model timing that has seen no request yet. */
 export const make = Effect.map(Ref.make<ReadonlyMap<string, Remembered>>(new Map()), build);
+
+/**
+ * Watches the model responses the proxy streams. It remembers the latest
+ * request of each conversation, so one is shared by every model route of a
+ * process.
+ */
+export class ModelTiming extends Context.Service<ModelTiming, ModelTimingService>()(
+  '@wisp/server/models/ModelTiming',
+) {}
+
+/** A model timing with no request seen. */
+export const layer = Layer.effect(ModelTiming, make);

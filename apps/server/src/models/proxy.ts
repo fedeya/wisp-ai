@@ -262,7 +262,7 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
 export const proxyModel = (
   request: ModelRequest,
   failures?: ModelFailures,
-): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections> =>
+): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections | ModelTiming> =>
   request.path === '/model/responses' || request.path.startsWith('/model/responses?')
     ? proxyChatGPT(request, failures)
     : proxyConnection(request, failures);
