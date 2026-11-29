@@ -9,13 +9,13 @@ import type { FeatureFlag, FeaturesState } from '@wisp/protocol/features';
 import { desktopStore } from './desktop-controller';
 
 const domain = 'wisp-desktop';
-// The bridge evaluates every flag; the webview only mirrors its answers, so
+// The server evaluates every flag; the webview only mirrors its answers, so
 // the desktop, the addon and the agent never disagree.
 const provider = new TypedInMemoryProvider();
 OpenFeature.setProvider(domain, provider);
 let mirrored = '';
 
-/** Mirror the bridge's resolved flags into the webview's OpenFeature provider. */
+/** Mirror the server's resolved flags into the webview's OpenFeature provider. */
 export function mirrorFeatures(state: FeaturesState | undefined) {
   const configuration = Object.fromEntries(
     (state?.flags ?? []).map((flag) => [
@@ -33,7 +33,7 @@ export function mirrorFeatures(state: FeaturesState | undefined) {
   void provider.putConfiguration(configuration);
 }
 
-/** Scope for `useFeature`, kept in step with the bridge's status. */
+/** Scope for `useFeature`, kept in step with the server's status. */
 export function FeatureFlags({ children }: { children: ReactNode }) {
   useEffect(() => {
     mirrorFeatures(desktopStore.getState().status?.features);
@@ -42,7 +42,7 @@ export function FeatureFlags({ children }: { children: ReactNode }) {
   return <OpenFeatureProvider domain={domain}>{children}</OpenFeatureProvider>;
 }
 
-/** Whether a feature flag is on; re-renders when it changes. Off before the bridge answers. */
+/** Whether a feature flag is on; re-renders when it changes. Off before the server answers. */
 export function useFeature(id: FeatureFlag): boolean {
   return useBooleanFlagValue(id, false);
 }

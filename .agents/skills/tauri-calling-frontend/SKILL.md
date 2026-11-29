@@ -1,13 +1,13 @@
 ---
 name: tauri-calling-frontend
-description: Review Tauri 2 events and channels in Wisp desktop, including asynchronous listener cleanup, bridge status reads, progress reporting, and IPC tests.
+description: Review Tauri 2 events and channels in Wisp desktop, including asynchronous listener cleanup, server status reads, progress reporting, and IPC tests.
 ---
 
 # Wisp desktop Tauri events
 
 Read the event producer in the native host and its consumer in the frontend before changing either. Preserve the payload shape, event name and target window together.
 
-- Start at [the native host](../../../apps/desktop/src-tauri/src/main.rs), [the updater](../../../apps/desktop/src-tauri/src/updates.rs) and [the bridge lifecycle](../../../apps/desktop/src/bridge-lifecycle.ts).
+- Start at [the native host](../../../apps/desktop/src-tauri/src/main.rs), [the updater](../../../apps/desktop/src-tauri/src/updates.rs) and [the server lifecycle](../../../apps/desktop/src/server-lifecycle.ts).
 - Use commands for request/response and a channel for a stream that belongs to a command invocation. Keep low-frequency notifications on events and use the narrowest window target that receives them.
 - Set up listeners before the producer can emit a one-shot event. Release listeners when the component or desktop session unmounts. If an asynchronous registration resolves after cleanup, release it immediately. Use an explicit readiness handshake when a window must receive the first notification.
 - Keep durable status available through an explicit read so late subscribers can recover. A settings write followed by a status read must wait for any earlier poll and then request a fresh snapshot.

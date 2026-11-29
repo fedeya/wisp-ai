@@ -1,7 +1,7 @@
 # Wisp landing
 
 Next.js App Router landing for **https://wisp.fedeya.sh**. The site is independent
-of the desktop app and does not need its bridge, Rust build or credentials.
+of the desktop app and does not need its server, Rust build or credentials.
 
 ## Local development
 
@@ -46,7 +46,7 @@ pnpm --filter @wisp/web exec next dev --hostname 127.0.0.1 --port 3037
 pnpm --filter @wisp/desktop exec vite --host 127.0.0.1 --port 1437
 ```
 
-The desktop command starts a design preview only, without Tauri or the bridge.
+The desktop command starts a design preview only, without Tauri or the server.
 Its Tailwind theme lives in `apps/desktop/src/style.css`, using the Vite plugin.
 Desktop components also use utility classes, without scoped stylesheets.
 `apps/desktop/src/components/ui/` contains shared controls and Tailwind Variants
@@ -65,7 +65,7 @@ Safari 16.4+, Firefox 128+); desktop previews use the current WebView2 runtime.
    The checked-in `vercel.json` installs with `pnpm --filter @wisp/web... install
    --frozen-lockfile` and builds with `pnpm exec turbo run build --filter=@wisp/web`.
    There is one shared lockfile at the repository root. Root dependencies are
-   repository tools only; agent, bridge, addon and test dependencies belong to their
+   repository tools only; agent, server, addon and test dependencies belong to their
    own workspaces and are not installed by the web deployment. Do not override
    installation with an unfiltered `pnpm install`.
    Two checks skip deployments that cannot change the site. Vercel's built-in

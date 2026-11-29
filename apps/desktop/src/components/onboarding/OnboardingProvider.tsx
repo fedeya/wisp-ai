@@ -1,6 +1,6 @@
 import type { ProviderId } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState } from 'react';
-import { bridge } from '../../api';
+import { callServer } from '../../api';
 import { desktopLocked } from '../../desktop-controller';
 import { useDesktop, useDesktopActions } from '../../use-desktop';
 import ConnectionEditor from '../connections/ConnectionEditor';
@@ -134,7 +134,7 @@ export default function OnboardingProvider({
                     signInTracking.cancelling();
                     void work(
                       'Cancelling sign-in',
-                      () => bridge((client) => client.auth.cancel()),
+                      () => callServer((client) => client.auth.cancel()),
                       null,
                     );
                   }}

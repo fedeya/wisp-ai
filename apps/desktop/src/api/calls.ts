@@ -4,12 +4,12 @@ import type { NativeCommand } from '@wisp/protocol/native-commands';
 import type { DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { Effect, Option, Queue, Schema, Stream } from 'effect';
 import { HttpClientError } from 'effect/http';
-import { Bridge } from './bridge';
-import type { BridgeClient } from './bridge';
+import { Server } from './server';
+import type { ServerClient } from './server';
 import { desktop } from './desktop';
 
 /**
- * A bridge or native call that rejected: with the bridge's or the host's
+ * A server or native call that rejected: with the server's or the host's
  * message, or because its reply failed to decode.
  */
 export class DesktopCallError extends Schema.TaggedError<DesktopCallError>()('DesktopCallError', {
@@ -27,17 +27,17 @@ export const failureMessage = (error: DesktopCallError) =>
 const attempt = <A>(start: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: start, catch: (cause) => new DesktopCallError({ cause }) });
 
-/** How a bridge request fails: the Rust host refused it, or a payload or reply did not fit its schema. */
-export type BridgeFailure =
+/** How a server request fails: the Rust host refused it, or a payload or reply did not fit its schema. */
+export type ServerFailure =
   | HttpClientError.HttpClientError
   | Schema.SchemaError
   | DesktopRequestError;
 
 /**
- * A failed bridge request with what it rejected with as the UI always saw
+ * A failed server request with what it rejected with as the UI always saw
  * it: the Rust host's message when it refused the call, else the error itself.
  */
-const callError = (failure: BridgeFailure) =>
+const callError = (failure: ServerFailure) =>
   new DesktopCallError({
     cause:
       HttpClientError.isHttpClientError(failure) && failure.reason._tag === 'TransportError'
@@ -45,22 +45,22 @@ const callError = (failure: BridgeFailure) =>
         : failure,
   });
 
-/** Typed bridge requests on `client`, such as `call((client) => client.status.read())`. */
-export const bridgeCallWith =
-  (client: BridgeClient) =>
-  <A, E extends BridgeFailure>(request: (client: BridgeClient) => Effect.Effect<A, E>) =>
+/** Typed server requests on `client`, such as `call((client) => client.status.read())`. */
+export const serverCallWith =
+  (client: ServerClient) =>
+  <A, E extends ServerFailure>(request: (client: ServerClient) => Effect.Effect<A, E>) =>
     request(client).pipe(Effect.mapError(callError));
 
-/** A typed bridge request, such as `bridgeCall((client) => client.status.read())`. */
-export const bridgeCall = Effect.fnUntraced(function* <A, E extends BridgeFailure>(
-  request: (client: BridgeClient) => Effect.Effect<A, E>,
+/** A typed server request, such as `serverCall((client) => client.status.read())`. */
+export const serverCall = Effect.fnUntraced(function* <A, E extends ServerFailure>(
+  request: (client: ServerClient) => Effect.Effect<A, E>,
 ) {
-  return yield* bridgeCallWith(yield* Bridge)(request);
+  return yield* serverCallWith(yield* Server)(request);
 });
 
 /**
  * Decodes what the player entered with a request's payload schema, as the
- * bridge decodes it, so the request sends trimmed values and defaults.
+ * server decodes it, so the request sends trimmed values and defaults.
  */
 export const entered = <S extends Schema.Codec<unknown, unknown>>(schema: S, input: S['Encoded']) =>
   Schema.decodeEffect(schema)(input);

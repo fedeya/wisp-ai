@@ -61,7 +61,7 @@ const AUTOMATIC_BUSY: &str = "Wisp is busy; the update will install later.";
 /// Returned when an automatic install would go back to an older version.
 const AUTOMATIC_DOWNGRADE: &str = "Wisp does not install an older version by itself.";
 
-/// Whether a WoW client is running. The bridge's `gameConnected` stays set after
+/// Whether a WoW client is running. The server's `gameConnected` stays set after
 /// the game exits, so automatic updates ask Windows for the process instead.
 #[tauri::command]
 pub fn game_running() -> bool {
@@ -349,7 +349,7 @@ pub async fn install_update(
         let _ = app.emit("update-progress", json!({"phase": "waiting"}));
     }
     let _lifecycle = host.lifecycle.lock().await;
-    // The installer's window and the bridge restart must never interrupt a game.
+    // The installer's window and the server restart must never interrupt a game.
     if automatic && game_running() {
         return Err(AUTOMATIC_BUSY.into());
     }
@@ -378,7 +378,7 @@ pub async fn install_update(
             AfterUpdate::Show
         },
     );
-    // The NSIS hook also waits for the bridge process to finish releasing its files.
+    // The NSIS hook also waits for the server process to finish releasing its files.
     if let Err(error) = update.install(bytes) {
         super::native_shell::cancel_after_update(&host.data);
         super::update_trace::append(&host.data, "installer-launch-failed");

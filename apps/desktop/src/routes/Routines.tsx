@@ -1,6 +1,6 @@
 import { characterLabel } from '@wisp/protocol/character-key';
 import { describeRoutineTrigger } from '@wisp/protocol/routines';
-import { bridge } from '../api';
+import { callServer } from '../api';
 import { ActionProgress } from '../components/ui/ActionProgress';
 import DataState from '../components/ui/DataState';
 import { Button, Card } from '../components/ui/Controls';
@@ -52,7 +52,7 @@ export default function Routines() {
                     app.work(
                       'Updating routine',
                       () =>
-                        bridge((client) =>
+                        callServer((client) =>
                           client.routines.action({
                             payload: {
                               characterKey,
@@ -79,7 +79,7 @@ export default function Routines() {
                         app.work(
                           'Deleting routine',
                           () =>
-                            bridge((client) =>
+                            callServer((client) =>
                               client.routines.action({
                                 payload: { characterKey, id, operation: 'remove' },
                               }),
@@ -121,7 +121,9 @@ export default function Routines() {
                         app.work(
                           'Opening run',
                           () =>
-                            bridge((client) => client.routines.open({ payload: { id: run.id } })),
+                            callServer((client) =>
+                              client.routines.open({ payload: { id: run.id } }),
+                            ),
                           'Conversation selected in WoW. Open /wisp to continue.',
                           target,
                         )
