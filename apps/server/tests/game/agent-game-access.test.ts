@@ -1,44 +1,8 @@
 import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import type { GameCall } from '@wisp/wow-bridge';
-import { createServer } from 'node:http';
-import { createAgentHandler } from '../src/agent/agent-server.ts';
-import { initialSession, SessionState } from '#/session';
-import { sessionState } from './session-fixture.ts';
-import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
-import { make as makeMemoryAccess } from '../src/memory/agent-access.ts';
-import { runBridgeEffect } from './capture-logs.ts';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
-
-async function serve(deps: Partial<Parameters<typeof createAgentHandler>[0]>) {
-  const server = createServer(
-    runBridgeEffect(
-      createAgentHandler({
-        token: 'test',
-        capabilitySettings: { enabled: () => true },
-        ...deps,
-      } as unknown as Parameters<typeof createAgentHandler>[0]),
-    ),
-  );
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
-  const post = (route: string, body: unknown, init: RequestInit = {}) =>
-    fetch(origin + route, {
-      method: 'POST',
-      headers: { authorization: 'Bearer test', 'content-type': 'application/json' },
-      body: typeof body === 'string' ? body : JSON.stringify(body),
-      ...init,
-    });
-  return {
-    origin,
-    post,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
-  };
-}
+import { make as makeGameAccess } from '../../src/game/agent-game-access.ts';
+import { newChat } from '../../src/chat/chat-lifecycle.ts';
 
 const workingChat = (proactive = false) => ({
   ...newChat('chat', 'addon'),
@@ -46,73 +10,6 @@ const workingChat = (proactive = false) => ({
   agentSession: 'eve',
   characterKey: 'Realm-Name',
   proactive,
-});
-
-test('agent server rejects bad tokens and unknown routes, the tool routes included', async () => {
-  const chat = workingChat();
-  const server = await serve({ getChats: () => [chat] });
-  try {
-    const forbidden = await fetch(server.origin + '/title', {
-      method: 'POST',
-      headers: { authorization: 'Bearer wrong' },
-      body: '{}',
-    });
-    expect(forbidden.status).toBe(403);
-    expect(await forbidden.text()).toBe('Forbidden');
-    expect((await server.post('/unknown', {})).status).toBe(404);
-    for (const route of [
-      '/state',
-      '/inspect',
-      '/action',
-      '/identity',
-      '/memory',
-      '/title',
-      '/present',
-      '/panels',
-      '/routines',
-      '/simulate',
-      '/database',
-      '/wowhead',
-    ]) {
-      expect((await server.post(route, {})).status).toBe(404);
-    }
-    expect(
-      (await fetch(server.origin + '/title', { headers: { authorization: 'Bearer test' } })).status,
-    ).toBe(404);
-  } finally {
-    await server.close();
-  }
-});
-
-test('memory access refuses changes from automatic suggestions and rejects unknown sessions', async () => {
-  const chat = workingChat(true);
-  const update = vi.fn(() => Effect.succeed([]));
-  const entry = { key: 'plan', text: 'Remember this', updatedAt: '2026-11-09' };
-  const memoryAccess = Effect.runSync(
-    makeMemoryAccess({
-      repository: {
-        read: () => Effect.succeed([{ ...entry, extension: { source: 'legacy' } }]),
-        update,
-      },
-      capabilities: { enabled: () => Effect.succeed(true) },
-      snapshot: () => Effect.succeed({ status: 'available', entries: [] }),
-    }).pipe(
-      Effect.provideService(
-        SessionState,
-        sessionState({ ...initialSession([chat]), activeTransport: 'addon' }),
-      ),
-    ),
-  );
-  await expect(
-    Effect.runPromise(
-      memoryAccess.update('eve', 'character', { operation: 'save', key: 'k', text: 't' }),
-    ),
-  ).rejects.toThrow('Automatic suggestions cannot change');
-  expect(update).not.toHaveBeenCalled();
-  expect(await Effect.runPromise(memoryAccess.read('eve', 'character'))).toEqual([entry]);
-  await expect(Effect.runPromise(memoryAccess.characterKey('other'))).rejects.toThrow(
-    'No active connection for this character',
-  );
 });
 
 test('actions run without a character identity and add the expected character when known', async () => {
