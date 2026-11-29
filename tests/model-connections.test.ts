@@ -710,7 +710,7 @@ layer(testLayer)('ModelConnections', (it) => {
           contextWindow,
         ]),
       ).toEqual([
-        ['lab/tagged', true, 32000],
+        ['lab/tagged', true, 32_000],
         ['lab/untagged', undefined, 128_000],
         ['lab/parameters', undefined, 128_000],
       ]);
@@ -718,7 +718,7 @@ layer(testLayer)('ModelConnections', (it) => {
       withFetch(async () =>
         Response.json({
           data: [
-            { id: 'lab/tagged', type: 'language', context_window: 32000, tags: ['tool-use'] },
+            { id: 'lab/tagged', type: 'language', context_window: 32_000, tags: ['tool-use'] },
             { id: 'lab/untagged', type: 'language', context_window: null, tags: null },
             { id: 'lab/image', type: 'image', tags: ['tool-use'] },
             // Not a Gateway field, so it is not read: the model makes no claim about tools.
@@ -745,7 +745,7 @@ layer(testLayer)('ModelConnections', (it) => {
         withFetch(async () =>
           Response.json({
             data: [
-              { id: 'lab/tools', context_length: 32000, supported_parameters: ['tools'] },
+              { id: 'lab/tools', context_length: 32_000, supported_parameters: ['tools'] },
               // Read field by field before: the size was dropped and the model kept.
               { id: 'lab/text-size', context_length: '32000', supported_parameters: ['tools'] },
               { id: 7, supported_parameters: ['tools'] },
