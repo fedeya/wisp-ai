@@ -1,6 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { vi } from 'vitest';
-import { Effect, Layer } from 'effect';
+import { Deferred, Effect, Fiber, Layer } from 'effect';
 import { routineEvents } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
@@ -93,6 +93,46 @@ it.effect('panels save for the player only and list without their content', () =
       Layer.succeed(SessionState, chats()),
       capabilities,
       Layer.mock(PanelRepository, { mutate, list: () => Effect.succeed([panel]) }),
+    ]),
+  );
+});
+
+it.effect('stopping a turn lets a routine change it started finish, and starts no new one', () => {
+  const release = Deferred.makeUnsafe<void>();
+  const started = Deferred.makeUnsafe<void>();
+  const saved: string[] = [];
+  const mutate = vi.fn<RoutineRepository['Service']['mutate']>((_key, input) =>
+    Deferred.succeed(started, undefined).pipe(
+      Effect.andThen(Deferred.await(release)),
+      Effect.andThen(Effect.sync(() => void saved.push(input.operation))),
+      Effect.as([]),
+    ),
+  );
+  const session = chats();
+  return Effect.gen(function* () {
+    const routines = yield* makeRoutinesAccess();
+    // The turn's tool call, which stopping the turn interrupts.
+    const call = yield* Effect.forkChild(
+      routines.manage('eve', { operation: 'remove', id: 'review' }),
+    );
+    yield* Deferred.await(started);
+    yield* Fiber.interrupt(call);
+    yield* session.updateChat('eve', (chat) => ({ ...chat, status: 'cancelled' }));
+    yield* Deferred.succeed(release, undefined);
+    yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => saved.length > 0, times: 100 }));
+    expect(saved).toEqual(['remove']);
+    // A call after the turn stopped is refused before it reaches the routines.
+    const refused = yield* Effect.flip(
+      routines.manage('eve', { operation: 'remove', id: 'other' }),
+    );
+    expect(refused.cause).toEqual(Error('No active connection for this character'));
+    expect(mutate).toHaveBeenCalledOnce();
+  }).pipe(
+    Effect.scoped,
+    Effect.provide([
+      Layer.succeed(SessionState, session),
+      capabilities,
+      Layer.mock(RoutineRepository, { mutate, list: () => Effect.succeed([]) }),
     ]),
   );
 });
