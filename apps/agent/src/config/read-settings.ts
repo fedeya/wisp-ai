@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Effect, Schema, type FileSystem } from 'effect';
-import { HostError } from '../execution/engine-errors.ts';
+import { HostError } from '../contract/errors.ts';
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 

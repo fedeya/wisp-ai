@@ -2,7 +2,7 @@
 import { Context } from 'effect';
 import type { Effect } from 'effect';
 import type { WebSearchQuery } from '@wisp/protocol/search';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 import type { HostReading } from './host-reading.ts';
 
 /** Public web search, which the host runs with the player's ChatGPT sign-in or Exa key. */

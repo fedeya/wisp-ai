@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Predicate } from 'effect';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HostError } from '../execution/engine-errors.ts';
+import { HostError } from '../contract/errors.ts';
 
 /**
  * The authored instructions and skills in the source tree. The packaged engine

@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import type { CapabilitySnapshot } from '../config/capabilities.ts';
 import type * as Memory from '../contract/memory.ts';
-import { HostError } from '../execution/engine-errors.ts';
+import { HostError } from '../contract/errors.ts';
 import {
   defineTool,
   effectToolInput,

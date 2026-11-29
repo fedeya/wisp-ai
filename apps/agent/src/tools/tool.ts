@@ -7,7 +7,7 @@ import type * as Game from '../contract/game.ts';
 import type * as WebFetch from '../integrations/web/web-fetch.ts';
 import type { ToolPorts } from '../contract/tool-ports.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';
-import { errorText, HostError } from '../execution/engine-errors.ts';
+import { errorText, HostError } from '../contract/errors.ts';
 
 /** The tool that loads one of Wisp's authored skills. */
 export const SKILL = 'skill';

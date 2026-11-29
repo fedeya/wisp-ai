@@ -3,7 +3,7 @@ import type { TextStreamPart, ToolSet } from 'ai';
 import { Option, Result, Schema } from 'effect';
 import type { Effect } from 'effect';
 import { CONTROL_TOOLS, TOOL_CALL, type assembleTools } from './turn-tools.ts';
-import { errorText } from './engine-errors.ts';
+import { errorText } from '../contract/errors.ts';
 import { stepUsage } from './usage.ts';
 
 /** The stream events the bridge projects into a reply (`chat/events.ts`). */

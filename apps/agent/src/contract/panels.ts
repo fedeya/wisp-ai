@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Context, Schema } from 'effect';
 import type { Effect } from 'effect';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 import type { HostReading } from './host-reading.ts';
 import { nodeError, UIKey, uiNode } from './ui-schema.ts';
 import { referenceSchema } from './rich-reference.ts';

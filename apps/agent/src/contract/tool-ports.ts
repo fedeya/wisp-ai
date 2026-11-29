@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Context, Effect, Layer } from 'effect';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 import * as ConversationTitle from './conversation-title.ts';
 import * as Database from './database.ts';
 import * as Panels from './panels.ts';

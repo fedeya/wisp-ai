@@ -1,7 +1,7 @@
 // @effect-migrated
 import type { FeatureFlag } from '@wisp/protocol/features';
 import { Context, Effect, FileSystem, Layer, Schema } from 'effect';
-import { HostError } from '../execution/engine-errors.ts';
+import { HostError } from '../contract/errors.ts';
 import { AgentConfig } from './agent-config.ts';
 import { readSettings } from './read-settings.ts';
 

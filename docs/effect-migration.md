@@ -203,22 +203,22 @@ Principles 1, 5, 7 and 8 apply to it. It has no entry point, platform adapters
 or servers, so its root holds only `engine.ts`, its doors are the package's
 exports rather than `#/` imports, and its tests keep their layout.
 
-Today it breaks principle 5: six of its eight folders (`execution`, `host`,
-`integrations`, `models`, `tools` and `wisp`) import each other in one cycle.
-Three spots cause it:
+Until phase 6's moves it broke principle 5: six of its eight folders
+(`execution`, `host`, `integrations`, `models`, `tools` and `wisp`) imported
+each other in one cycle. Three spots caused it:
 
-- `execution/engine-errors.ts` holds the errors that `host/`, `integrations/`,
-  `models/`, `tools/` and `wisp/` import, so each of them depends on
+- `execution/engine-errors.ts` held the errors that `host/`, `integrations/`,
+  `models/`, `tools/` and `wisp/` import, so each of them depended on
   `execution/`, and `execution/` depends on most of them.
-- `tools/` holds both the API for writing a tool and the assembly of each
+- `tools/` held both the API for writing a tool and the assembly of each
   turn's tools (`turn-tools.ts`, `turn-toolbox.ts`), which reads the catalog in
   `wisp/` while the catalog imports `tools/`.
-- `host/` mixes the ports with the agent's own configuration, and two of its
-  files import `tools/` (`engine-config.ts`) and `wisp/` (`agent-config.ts`).
+- `host/` mixed the ports with the agent's own configuration, and two of its
+  files imported `tools/` (`engine-config.ts`) and `wisp/` (`agent-config.ts`).
 
-The contract is split as well: the ports are in `host/` and the data they carry
-in `contract/`, and `Game` and `Memory` fail with a plain `Error` while
-`HostError` sits in `execution/`. The package has 24 single-file exports besides
+The contract was split as well: the ports were in `host/` and the data they
+carry in `contract/`. `Game` and `Memory` still fail with a plain `Error`
+rather than `HostError`. The package has 24 single-file exports besides
 `./contract/*`: `./memory`, `./agent-memory` and `./memory-history` are a port,
 the memory slots the tools use and an in-memory history store, and nothing
 imports `./tools`.
@@ -235,11 +235,17 @@ wisp/          the catalog: instructions, skills, authored tools and registry, m
 execution/     the turn: loop, events, input, compaction, usage, toolbox, tool_search and tool_call
 ```
 
-Each folder imports only the folders to its left here:
+Each folder imports only the folders to its left here, and folders on one
+level don't import each other:
 
 ```text
 contract < config < session, models, integrations < tools < wisp < execution < engine.ts
 ```
+
+`tests/agent-layers.test.ts` enforces this order, with no baseline. It counts
+every import: relative paths, `import type`, and the package's own
+`@wisp/agent/...` specifiers, which the catalog uses, resolved through the
+package's `exports`.
 
 The turn sits above the catalog: `execution/` assembles each turn's tools from
 `wisp/`, which writes them with `tools/`.
@@ -573,9 +579,11 @@ merges.
         schemas in `contract/memory.ts`.
   - [ ] `execution/engine-errors.ts` splits into `contract/errors.ts`,
         `models/errors.ts` and `execution/errors.ts`. No cycle is left after
-        it, so a test lands with it that fails on a cycle between folders of
-        `apps/agent/src` (the catalog's `@wisp/agent/...` imports included) or
-        on an import from `contract/` into another folder. It has no baseline.
+        it, so `tests/agent-layers.test.ts` lands with it and enforces the
+        whole folder order, not only the absence of cycles: a folder of
+        `apps/agent/src` imports only the folders to its left, folders on one
+        level don't import each other, and `import type` and the catalog's
+        `@wisp/agent/...` imports count. It has no baseline.
   - [ ] Move-only: the MCP files to `integrations/mcp/`.
   - [ ] The doors, one PR each, with every consumer (rule 8). The first removes
         `./tools`, which nothing imports.

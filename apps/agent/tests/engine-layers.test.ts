@@ -10,7 +10,7 @@ import {
   TurnToolbox,
   WispAgent,
 } from '../src/engine.ts';
-import { modelError } from '../src/execution/engine-errors.ts';
+import { modelError } from '../src/models/errors.ts';
 import * as MemoryHistory from '../src/session/memory-history.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { defineTool, effectToolInput, type TurnTool } from '../src/tools/tool.ts';

@@ -2,7 +2,7 @@
 import { Context } from 'effect';
 import type { Effect } from 'effect';
 import type { RoutineInput } from '@wisp/protocol/routines';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 import type { HostReading } from './host-reading.ts';
 
 /** The routines of a session's character, which the host stores and runs. */
