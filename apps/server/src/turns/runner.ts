@@ -21,7 +21,6 @@ import {
   Schema,
   Stream,
 } from 'effect';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
@@ -49,7 +48,7 @@ import {
 } from '#/chat';
 import type { Chat, Session } from '#/session';
 import type { TurnAlreadyRunning } from '#/chat';
-import { errorMessage } from '#/platform/errors';
+import { errorMessage, safeErrorMessage } from '#/platform/errors';
 import { ReplyPublisher } from './reply-publisher.ts';
 import { ModelConnections, turnFailureKind } from '#/models';
 
