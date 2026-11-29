@@ -166,7 +166,10 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
       models: [{ id: 'local-test', contextWindow: 64000 }],
     });
     expect(saved.status).toBe(200);
-    expect((await transport('resume', path.join(f.dataDirectory, 'missing'))).status).toBe(400);
+    expect(await transport('resume', path.join(f.dataDirectory, 'missing'))).toEqual({
+      status: 400,
+      data: { error: 'The Wisp addon is missing from the selected WoW folder.' },
+    });
     expect(JSON.parse(await readFile(config, 'utf8')).wow).toBe(first.folder);
 
     // Failed installs can restore the previous folder. Successful installs switch it.
