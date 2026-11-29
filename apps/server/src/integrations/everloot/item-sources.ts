@@ -1,4 +1,5 @@
-import { Option, Schema } from 'effect';
+// @effect-migrated
+import { Effect, Option, Schema } from 'effect';
 import type { Everloot } from '@wisp/agent/mcp';
 import type { ItemSourcesResult } from '@wisp/agent/contract/game';
 import type { sourceNamesInput } from '@wisp/agent/contract/game-inspection';
@@ -39,7 +40,7 @@ const namedEntity = Schema.Struct({
   questLevel: Schema.optional(Schema.Number),
 });
 const namedEntities = Schema.optional(Schema.Array(namedEntity));
-const decodeSourceNames = Schema.decodeUnknownSync(
+const decodeSourceNames = Schema.decodeUnknownEffect(
   Schema.Struct({
     data: Schema.optional(
       Schema.Struct({
@@ -70,44 +71,55 @@ type Relations = {
   status: ItemSourcesResult['items'][number]['sourcesStatus'];
 };
 
-async function relations(itemId: number, readEverloot: Everloot.Lookup): Promise<Relations> {
+/** An item's relations in Everloot; unavailable when Everloot does not answer with a page. */
+const relations = <E>(itemId: number, readEverloot: Everloot.Lookup<E>) => {
   const unavailable: Relations = { itemId, edges: [], notShown: 0, status: 'unavailable' };
-  try {
-    const content = await readEverloot('entity_relations', {
-      kind: 'item',
-      id: itemId,
-      direction: 'from',
-      limit: 10,
-    });
-    const page = Option.getOrUndefined(decodePage(content.page));
-    if (!page) return unavailable;
-    const edges = (page.edges ?? []).flatMap((entry) => Option.toArray(decodeEdge(entry)));
-    // Everloot caps lines per relation, so an obtain relation is never missing
-    // entirely; notShown counts extra lines the agent may want to know about.
-    return { itemId, edges, notShown: page.notShown ?? 0, status: 'available' };
-  } catch {
-    return unavailable;
-  }
-}
+  return readEverloot('entity_relations', {
+    kind: 'item',
+    id: itemId,
+    direction: 'from',
+    limit: 10,
+  }).pipe(
+    Effect.map((content): Relations => {
+      const page = Option.getOrUndefined(decodePage(content.page));
+      if (!page) return unavailable;
+      const edges = (page.edges ?? []).flatMap((entry) => Option.toArray(decodeEdge(entry)));
+      // Everloot caps lines per relation, so an obtain relation is never missing
+      // entirely; notShown counts extra lines the agent may want to know about.
+      return { itemId, edges, notShown: page.notShown ?? 0, status: 'available' };
+    }),
+    // However the lookup fails, the item's other sources still answer.
+    Effect.orElseSucceed(() => unavailable),
+    Effect.catchDefect(() => Effect.succeed(unavailable)),
+  );
+};
 
-// One call for several items: observed and game-file sources from Everloot,
-// named by the game (QuestieDB, spell API) with cached Auctionator prices.
-export async function itemSources(
+/** The game's reading of source names and prices. */
+export type ReadSourceNames<E, R> = (inspection: {
+  kind: 'source_names';
+  args: typeof sourceNamesInput.Type;
+}) => Effect.Effect<unknown, E, R>;
+
+/**
+ * One call for several items: observed and game-file sources from Everloot,
+ * named by the game (QuestieDB, spell API) with cached Auctionator prices.
+ * Fails when the game's reading is not one.
+ */
+export const itemSources = Effect.fnUntraced(function* <E, R, L>(
   itemIds: readonly number[],
-  readGame: (inspection: {
-    kind: 'source_names';
-    args: typeof sourceNamesInput.Type;
-  }) => Promise<unknown>,
+  readGame: ReadSourceNames<E, R>,
   options: {
     everloot: boolean;
     questie: boolean;
     auctionator: boolean;
-    readEverloot: Everloot.Lookup;
+    readEverloot: Everloot.Lookup<L>;
   },
-): Promise<ItemSourcesResult> {
+): Effect.fn.Return<ItemSourcesResult, E | Schema.SchemaError, R> {
   const ids = [...new Set(itemIds)];
   const found: Relations[] = options.everloot
-    ? await Promise.all(ids.map((id) => relations(id, options.readEverloot)))
+    ? yield* Effect.forEach(ids, (id) => relations(id, options.readEverloot), {
+        concurrency: 'unbounded',
+      })
     : ids.map((itemId) => ({ itemId, edges: [], notShown: 0, status: 'disabled' }));
   const wanted = { npc: new Set<number>(), quest: new Set<number>(), spell: new Set<number>() };
   for (const { edges } of found) {
@@ -118,7 +130,7 @@ export async function itemSources(
       }
     }
   }
-  const reading = await readGame({
+  const reading = yield* readGame({
     kind: 'source_names',
     // Questie names and Auctionator prices follow their own integration settings.
     args: {
@@ -129,7 +141,7 @@ export async function itemSources(
       useQuestie: options.questie,
     },
   });
-  const names = decodeSourceNames(reading ?? {}).data ?? {};
+  const names = (yield* decodeSourceNames(reading ?? {})).data ?? {};
   const byId = (list: readonly (typeof namedEntity.Type)[] | undefined) =>
     new Map((list ?? []).map((entry) => [entry.id, entry]));
   const npcs = byId(names.npcs);
@@ -188,4 +200,4 @@ export async function itemSources(
     },
     note: 'Player-observed sources need 3 agreeing installs; game-file sources are unconfirmed. sourceKnown=false means no known source, not proof the item is unobtainable. Auction prices are cached unit prices in copper.',
   };
-}
+});

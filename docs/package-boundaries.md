@@ -80,7 +80,7 @@ first place.
   reading. An external catalog lookup, if needed, could also run in the agent.
 - [`wow__item_sources`](../apps/agent/src/wisp/tools/wow__item_sources.ts) is a
   candidate for the same split. Today the server
-  [combines Everloot relations with in-game names and prices](../apps/server/src/integrations/item-sources.ts).
+  [combines Everloot relations with in-game names and prices](../apps/server/src/integrations/everloot/item-sources.ts).
   The agent can own that composition while the host continues to enforce
   access to the active game session and the enabled integrations.
 
