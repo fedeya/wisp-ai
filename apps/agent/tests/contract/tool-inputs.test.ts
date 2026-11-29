@@ -165,7 +165,7 @@ describe('a string record', () => {
   });
 
   it('drops an own __proto__ key and keeps the rest, as zod did', () => {
-    const input = JSON.parse('{"__proto__":{"polluted":true},"raid":{"parties":[]}}');
+    const input: unknown = JSON.parse('{"__proto__":{"polluted":true},"raid":{"parties":[]}}');
     const decode = Schema.decodeUnknownExit(StringRecord(Schema.Unknown));
     // Dropped under any parse options, not rejected as an excess key.
     for (const options of [undefined, rejectUnknownKeys]) {
@@ -178,7 +178,8 @@ describe('a string record', () => {
     const nested = Schema.decodeUnknownExit(
       Schema.Struct({ request: StringRecord(Schema.Unknown) }),
     );
-    const request = decoded(nested({ request: JSON.parse('{"__proto__":1}') }, rejectUnknownKeys));
+    const only: unknown = JSON.parse('{"__proto__":1}');
+    const request = decoded(nested({ request: only }, rejectUnknownKeys));
     expect(Object.keys(request?.request ?? {})).toEqual([]);
     const numbers = Schema.decodeUnknownExit(StringRecord(Schema.Finite));
     expect(decoded(numbers(JSON.parse('{"__proto__":1,"a":1}')))).toEqual({ a: 1 });
