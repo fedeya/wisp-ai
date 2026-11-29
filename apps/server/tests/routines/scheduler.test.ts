@@ -14,8 +14,7 @@ import {
 } from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
 import { serverLogging } from '#/platform/logger';
-import { RoutineRepository } from '../../src/routines/repo.ts';
-import { start } from '../../src/routines/scheduler.ts';
+import { RoutineRepository, startScheduler as start } from '#/routines';
 import { logged } from '../logged.ts';
 import { current, sessionState } from '../session-fixture.ts';
 import { storage, temporaryDatabase } from '../storage-fixture.ts';

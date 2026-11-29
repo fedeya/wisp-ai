@@ -17,9 +17,9 @@ import {
   memoryEntries,
   metadata,
 } from '@wisp/db/schema';
-import { importMemory, StoredMemoryEntry } from '../memory/repo.ts';
-import { encodePanel } from '../panels/panel-record.ts';
-import { encodeRoutine, encodeRun } from '../routines/routine-record.ts';
+import { importMemory, StoredMemoryEntry } from '#/memory';
+import { encodePanel } from '#/panels';
+import { encodeRoutine, encodeRun } from '#/routines';
 import { errorMessage } from '#/platform/errors';
 
 // zod's `safeExtend` kept the panel's checks, which hold with these fields added.

@@ -2,7 +2,7 @@ import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import { initialSession, SessionState } from '#/session';
 import { sessionState } from '../session-fixture.ts';
-import { make as makeMemoryAccess } from '../../src/memory/agent-access.ts';
+import { makeAgentAccess as makeMemoryAccess } from '#/memory';
 import { newChat } from '#/chat';
 import { failureText } from '../failure-text.ts';
 

@@ -4,7 +4,7 @@ import { Effect, Option, Schema, Tracer } from 'effect';
 import { TestClock } from 'effect/testing';
 import { routineDefinition } from '@wisp/protocol/routines';
 import { SqlDatabase } from '@wisp/db/sql-database';
-import { RoutineRepository } from '../src/routines/repo.ts';
+import { RoutineRepository } from '#/routines';
 import { storage, temporaryDatabase } from './storage-fixture.ts';
 
 const decodeDefinition = Schema.decodeUnknownSync(routineDefinition);
