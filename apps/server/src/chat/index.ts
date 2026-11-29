@@ -1,5 +1,5 @@
 // @effect-migrated
-export { make as makeTitleAccess } from './agent-access.ts';
+export { layer as titleLayer, make as makeTitleAccess } from './agent-access.ts';
 export { CharacterKeys, layer as characterKeysLayer } from './character-keys.ts';
 export { createCharacterAdoption } from './character-adoption.ts';
 export { accountModel, chooseChatModel, resolveDefaultModel } from './chat-model.ts';
@@ -27,6 +27,7 @@ export { TITLE_INSTRUCTIONS, titleFromCompletion, titleRequest } from './convers
 export { applyEvent } from './events.ts';
 export { linkedReferences } from './references.ts';
 export { PresentationRejected, ReplyProjection } from './replies/projection.ts';
+export { layer as persistenceLayer } from './persistence.ts';
 export { ChatRepository, conversationInstanceId, layer as chatRepositoryLayer } from './repo.ts';
 export type { ChatRepositoryOptions } from './repo.ts';
 export { isEmptyDraft, resumeChat } from './sessions.ts';

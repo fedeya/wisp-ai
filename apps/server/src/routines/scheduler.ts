@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Clock, Duration, Effect, FiberHandle, Option, Schedule } from 'effect';
+import { Clock, Duration, Effect, FiberHandle, Layer, Option, Schedule } from 'effect';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import type { RoutinePresence } from '#/session';
@@ -154,3 +154,6 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
   const loop = yield* FiberHandle.make();
   yield* FiberHandle.run(loop, tick.pipe(Effect.schedule(Schedule.windowed(TICK_INTERVAL))));
 });
+
+/** The scheduler, ticking from when the layer is built until it closes. */
+export const layer = Layer.effectDiscard(start());

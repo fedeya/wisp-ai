@@ -136,11 +136,12 @@ const doubles = Layer.unwrap(
       Layer.succeed(
         SimulationCharacter,
         SimulationCharacter.of({
-          read: Effect.fail(
-            new HostOperationError({
-              cause: Error('Connect WoW and enable Character readings first.'),
-            }),
-          ),
+          read: () =>
+            Effect.fail(
+              new HostOperationError({
+                cause: Error('Connect WoW and enable Character readings first.'),
+              }),
+            ),
         }),
       ),
       Layer.mock(ChatGPTAuth, {
