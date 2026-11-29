@@ -9,7 +9,7 @@ import type { ChatRepositoryOptions } from '#/chat';
 import * as Memory from '#/memory';
 import * as ProductImport from '../src/migrations/product-json.ts';
 import { decodePanel, encodePanel, repositoryLayer as panelsLayer } from '#/panels';
-import * as Routines from '../src/routines/repo.ts';
+import { repositoryLayer as routinesLayer } from '#/routines';
 import { AppVersion } from '../src/platform/app-version.ts';
 import * as Turns from '../src/turns/index.ts';
 
@@ -30,7 +30,7 @@ export const temporaryDatabase = Effect.gen(function* () {
 export const storage = (file: string) =>
   Layer.mergeAll(
     Memory.repositoryLayer,
-    Routines.layer,
+    routinesLayer,
     panelsLayer,
     characterKeysLayer,
     Turns.agentHistoryLayer,

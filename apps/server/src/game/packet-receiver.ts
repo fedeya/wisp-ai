@@ -10,7 +10,7 @@ import path from 'node:path';
 import { SessionState, type AccountModel, type MemoryView, type Session } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { ModelCatalog, ModelConnections } from '#/models';
-import type { RoutineRepository } from '../routines/repo.ts';
+import type { RoutineRepository } from '#/routines';
 import type { PanelRepository } from '#/panels';
 import type { MemoryRepository } from '#/memory';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';

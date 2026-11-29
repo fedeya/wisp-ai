@@ -5,8 +5,7 @@ import { routineEvents } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
 import { makeAgentAccess as makePanelsAccess, PanelRepository } from '#/panels';
-import * as RoutinesAccess from '../../src/routines/agent-access.ts';
-import { RoutineRepository } from '../../src/routines/repo.ts';
+import { makeAgentAccess as makeRoutinesAccess, RoutineRepository } from '#/routines';
 import { newChat } from '#/chat';
 import { sessionState } from '../session-fixture.ts';
 
@@ -31,7 +30,7 @@ const capabilities = Layer.mock(CapabilitySettings, {
 it.effect('routines read for anyone and change for the player only', () => {
   const mutate = vi.fn<RoutineRepository['Service']['mutate']>(() => Effect.succeed([]));
   return Effect.gen(function* () {
-    const routines = yield* RoutinesAccess.make();
+    const routines = yield* makeRoutinesAccess();
     expect(yield* routines.manage('automatic', { operation: 'catalog' })).toMatchObject({
       events: routineEvents,
       interval: { minimumSeconds: 60, onlineOnly: true },

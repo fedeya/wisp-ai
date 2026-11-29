@@ -11,7 +11,7 @@ import { createCharacterAdoption } from '../src/chat/character-adoption.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { importMemory, MemoryRepository } from '#/memory';
 import { PanelRepository } from '#/panels';
-import { encodeRoutine, encodeRun } from '../src/routines/routine-record.ts';
+import { encodeRoutine, encodeRun } from '#/routines';
 import { initialSession, SessionState } from '#/session';
 import { sessionState } from './session-fixture.ts';
 import { savedPanels, seedPanels, temporaryDatabase, withStorage } from './storage-fixture.ts';

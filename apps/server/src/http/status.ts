@@ -16,7 +16,7 @@ import { SessionState } from '#/session';
 import type { Settings } from '#/settings';
 import { EngineReady } from '#/turns';
 import { PanelRepository } from '#/panels';
-import { RoutineRepository } from '../routines/repo.ts';
+import { RoutineRepository } from '#/routines';
 import { DesktopHost } from './desktop.ts';
 
 /** The status the desktop polls, read from each domain when it asks, and the stop it asks for. */

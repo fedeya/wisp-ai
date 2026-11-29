@@ -15,7 +15,7 @@ import * as Turns from '#/turns';
 import type { TurnRequest } from '#/turns';
 import { current, sessionState } from './session-fixture.ts';
 import { unsavedCapabilities } from './capabilities/fixture.ts';
-import { RoutineRepository } from '../src/routines/repo.ts';
+import { RoutineRepository } from '#/routines';
 import { PanelRepository } from '#/panels';
 import { gameEvent } from './game-event-fixture.ts';
 

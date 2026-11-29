@@ -35,10 +35,7 @@ import * as Simulation from './integrations/simulation/simulator.ts';
 import * as Memory from '#/memory';
 import * as ProductImport from './migrations/product-json.ts';
 import * as Panels from '#/panels';
-import * as RoutinesAccess from './routines/agent-access.ts';
-import { routineHandlers } from './routines/api.ts';
-import * as Routines from './routines/repo.ts';
-import * as RoutineScheduler from './routines/scheduler.ts';
+import * as Routines from '#/routines';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -141,7 +138,9 @@ const services = Layer.mergeAll(
   SessionState.layer,
   Memory.repositoryLayer.pipe(Layer.provide(sqlLayer)),
   Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
-  Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
+  Routines.repositoryLayer.pipe(
+    Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom]),
+  ),
   Panels.repositoryLayer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
   Chats.chatRepositoryLayer().pipe(
@@ -176,7 +175,7 @@ const agentPorts = Layer.mergeAll(
   Game.agentLayer.pipe(Layer.provide(Game.connectionLayer)),
   Memory.agentLayer,
   Panels.agentLayer,
-  RoutinesAccess.layer,
+  Routines.agentLayer,
   Chats.titleLayer,
   TheWoWDB.agentLayer,
   WebSearch.agentLayer,
@@ -201,7 +200,7 @@ const transport = Game.transportLayer.pipe(
   Layer.provide([packets, Game.connectionLayer, WowBridge.layer.pipe(Layer.provide(wowPlatform))]),
 );
 // Closing stops the ticks once a routine that is running has finished.
-const scheduler = RoutineScheduler.layer.pipe(Layer.provide(turns));
+const scheduler = Routines.schedulerLayer.pipe(Layer.provide(turns));
 
 /**
  * The Desktop API on `port`, after `bridge.pid` is written. It stops before
@@ -221,7 +220,7 @@ const desktop = (port: number) =>
       Models.modelHandlers,
       Mcp.mcpHandlers,
       Panels.panelHandlers,
-      routineHandlers,
+      Routines.routineHandlers,
       simulatorHandlers,
       Game.appUpdateHandlers,
       Game.addonHandlers,
