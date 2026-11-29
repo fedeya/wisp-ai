@@ -15,6 +15,7 @@ import type { SimulationInput } from '@wisp/agent/contract/simulation';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { ClassMetadata } from '../src/integrations/simulation/adapters/types.ts';
 import { adapters } from '../src/integrations/simulation/adapters/index.ts';
+import { defined, first } from './support.ts';
 
 /**
  * The simulator on the repository's pinned data, running the CLI through
@@ -63,7 +64,11 @@ const firstPlayer = (output: typeof Simulation.SimulationOutput.Type) =>
 
 const hasBinary = existsSync('simulator/wowsimcli.exe');
 const native = 60000;
-const input = { plans: [{ label: 'Frostbolt', priority: [{ spellId: 205 }] }] };
+const frostbolt = { label: 'Frostbolt', priority: [{ spellId: 205 }] };
+const input = { plans: [frostbolt] };
+/** The one player of a prepared engine request. */
+const playerOf = <P>(request: { raid: { parties: { players: P[] }[] } }) =>
+  first(first(request.raid.parties).players);
 
 export function mageSnapshot(level = 11) {
   return {
@@ -116,7 +121,7 @@ function classFixture(token: string, level: number) {
   snapshot.sections.character.data.raceToken =
     token === 'SHAMAN' ? 'Orc' : token === 'DRUID' ? 'NightElf' : 'Human';
   snapshot.sections.talents.data.selected = [];
-  const metadata = classMetadata[token];
+  const metadata = defined(classMetadata[token], 'Expected pinned metadata for ' + token);
   const known = Object.values(metadata.ranks)
     .flat()
     .filter((r) => r.level <= level)
@@ -126,17 +131,21 @@ function classFixture(token: string, level: number) {
   }
   snapshot.sections.spells.data.known = known;
   const weapon = token === 'PALADIN' ? 2847 : 2218;
-  if (adapters[token].melee) {
+  if (defined(adapters[token], 'Expected an adapter for ' + token).melee) {
     snapshot.sections.gear.data.items.push({ slot: 16, id: weapon, link: 'item:' + weapon });
   }
   if (token === 'HUNTER') {
     snapshot.sections.gear.data.items.push({ slot: 18, id: 2505, link: 'item:2505' });
   }
-  const spellId = metadata.ranks[baselineFamilies[token]]
-    .filter((r) => r.level <= level)
-    .at(-1)!.id;
-  const plan = { label: token, priority: [{ spellId }] };
-  return { snapshot, input: { plans: [plan], iterations: 100 } };
+  const family = defined(baselineFamilies[token], 'Expected a baseline family for ' + token);
+  const { id: spellId } = defined(
+    metadata.ranks[family]?.filter((r) => r.level <= level).at(-1),
+    'Expected a learned rank of ' + family,
+  );
+  /** The plan's one action, a learned rank of the class's baseline spell. */
+  const action = { spellId };
+  const plan = { label: token, priority: [action] };
+  return { snapshot, input: { plans: [plan], iterations: 100 }, action };
 }
 
 /** Asserts that preparing the request fails with a `SimulationError`. */
@@ -214,7 +223,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         const simulator = yield* Simulation.Simulator;
         const prepared = yield* simulator.prepare(mageSnapshot(22), { ...input, iterations: 2 });
         const request = structuredClone(prepared.request);
-        request.raid.parties[0].players[0].rotation.priorityList = [
+        playerOf(request).rotation.priorityList = [
           { action: { castSpell: { spellId: { spellId: 2948 } } } },
         ];
         const original = structuredClone(request);
@@ -225,7 +234,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
           const player = firstPlayer(yield* decodeOutput(nativeResult.result));
           assert.ok(player?.actions?.some((a) => a.id?.spellId === 2948));
         }
-        request.raid.parties[0].players[0].rotation.priorityList = [];
+        playerOf(request).rotation.priorityList = [];
         const zero = yield* simulator.run(undefined, { nativeRequest: request });
         assert.equal(zero.status, 'native', JSON.stringify(zero));
         if (zero.status === 'native') {
@@ -243,9 +252,9 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         });
         assert.equal(structuredZero.status, 'available', JSON.stringify(structuredZero));
         if (structuredZero.status === 'available') {
-          assert.equal(structuredZero.results[0].dps.average, 0);
-          assert.equal(structuredZero.results[0].relativeToFirstPercent, null);
-          assert.equal(structuredZero.results[0].equipmentDeltaPercent, null);
+          assert.equal(first(structuredZero.results).dps.average, 0);
+          assert.equal(first(structuredZero.results).relativeToFirstPercent, null);
+          assert.equal(first(structuredZero.results).equipmentDeltaPercent, null);
         }
       }),
     native,
@@ -257,7 +266,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       Effect.gen(function* () {
         const options = {
           iterations: 2,
-          plans: Array.from({ length: 4 }, (_, i) => ({ ...input.plans[0], label: 'Plan ' + i })),
+          plans: Array.from({ length: 4 }, (_, i) => ({ ...frostbolt, label: 'Plan ' + i })),
         };
         const first = yield* Simulation.Simulator.use((simulator) =>
           simulator.run(mageSnapshot(), options),
@@ -292,12 +301,12 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       Effect.gen(function* () {
         const simulator = yield* Simulation.Simulator;
         const prepared = yield* simulator.prepare(mageSnapshot(), input);
-        const p = prepared.request.raid.parties[0].players[0];
+        const p = playerOf(prepared.request);
         assert.equal(p.level, 11);
         assert.equal(prepared.scenario.targetLevel, 11);
         assert.deepEqual(prepared.scenario.spellIds, [205]);
         assert.equal(prepared.scenario.talentPoints, 2);
-        assert.equal(p.talentsString.split('-')[2][1], '2');
+        assert.equal(p.talentsString.split('-')[2]?.[1], '2');
         assert.equal(p.equipment.items.length, 17);
         assert.deepEqual(p.rotation.priorityList, [
           { action: { castSpell: { spellId: { spellId: 205 } } } },
@@ -349,15 +358,19 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
           return;
         }
         assert.ok(
-          result.results[0].castsBySpell.some((s) => s.spellId === 133 && s.castsPerFight > 0),
+          first(result.results).castsBySpell.some((s) => s.spellId === 133 && s.castsPerFight > 0),
         );
         assert.ok(
-          result.results[1].castsBySpell.some((s) => s.spellId === 145 && s.castsPerFight > 0),
+          defined(result.results[1]).castsBySpell.some(
+            (s) => s.spellId === 145 && s.castsPerFight > 0,
+          ),
         );
-        assert.notEqual(result.results[0].dps.average, result.results[1].dps.average);
+        assert.notEqual(first(result.results).dps.average, defined(result.results[1]).dps.average);
         for (const id of [133, 143]) {
           assert.ok(
-            result.results[2].castsBySpell.some((s) => s.spellId === id && s.castsPerFight > 0),
+            defined(result.results[2]).castsBySpell.some(
+              (s) => s.spellId === id && s.castsPerFight > 0,
+            ),
           );
         }
         assert.deepEqual(snapshot, original);
@@ -372,7 +385,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         });
         assert.equal(cooldown.status, 'available', JSON.stringify(cooldown));
         if (cooldown.status === 'available') {
-          assert.ok(cooldown.results[0].unusedSpellIds.includes(2136));
+          assert.ok(first(cooldown.results).unusedSpellIds.includes(2136));
         }
       }),
     native,
@@ -465,9 +478,9 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         assert.equal(result.status, 'available', JSON.stringify(result));
         if (result.status === 'available' && 'results' in result) {
           assert.equal(result.character.level, 11);
-          assert.equal(result.results[0].scenario.targetLevel, 11);
-          assert.ok(result.results[0].dps.average > 0);
-          assert.ok(result.results[0].damageBySpell.some((s: any) => s.spellId === 205));
+          assert.equal(first(result.results).scenario.targetLevel, 11);
+          assert.ok(first(result.results).dps.average > 0);
+          assert.ok(first(result.results).damageBySpell.some((s) => s.spellId === 205));
         }
       }),
     native,
@@ -508,14 +521,14 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         assert.equal(result.status, 'available', JSON.stringify(result));
         if (result.status === 'available') {
           assert.equal(result.results.length, 3);
-          const spells = result.results[1].damageBySpell.map((a: any) => a.spellId);
+          const spells = defined(result.results[1]).damageBySpell.map((a) => a.spellId);
           for (const id of [205, 122, 2136, 5143, 5019]) {
             assert.ok(spells.includes(id), 'requested spell dealt damage: ' + id);
           }
-          assert.ok(Number.isFinite(result.results[1].relativeToFirstPercent));
+          assert.ok(Number.isFinite(defined(result.results[1]).relativeToFirstPercent));
           const blast = (i: number) =>
-            result.results[i].damageBySpell.find((a: any) => a.spellId === 2136)?.damagePerFight ??
-            0;
+            defined(result.results[i]).damageBySpell.find((a) => a.spellId === 2136)
+              ?.damagePerFight ?? 0;
           assert.ok(
             blast(2) > blast(1) * 2,
             'priority list reuses Fire Blast as its cooldown becomes ready',
@@ -539,11 +552,9 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
               return;
             }
             assert.equal(result.character.class, token);
-            assert.ok(result.results[0].dps.average > 0);
+            assert.ok(first(result.results).dps.average > 0);
             assert.ok(
-              result.results[0].damageBySpell.some(
-                (s: any) => s.spellId === fixture.input.plans[0].priority[0].spellId,
-              ),
+              first(result.results).damageBySpell.some((s) => s.spellId === fixture.action.spellId),
             );
           }),
         native,
@@ -569,14 +580,16 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
           return;
         }
         assert.equal(result.results.length, 2);
-        assert.equal(result.results[1].planIndex, 0);
-        assert.equal(result.results[1].equipmentLabel, 'Channeling ring');
-        assert.equal(result.results[0].equipmentDeltaDps, 0);
+        assert.equal(defined(result.results[1]).planIndex, 0);
+        assert.equal(defined(result.results[1]).equipmentLabel, 'Channeling ring');
+        assert.equal(first(result.results).equipmentDeltaDps, 0);
         assert.equal(
-          result.results[1].equipmentDeltaDps,
-          result.results[1].dps.average - result.results[0].dps.average,
+          defined(result.results[1]).equipmentDeltaDps,
+          defined(result.results[1]).dps.average - first(result.results).dps.average,
         );
-        assert.ok(result.results[1].scenario.equipment.some((i) => i.slot === 11 && i.id === 1449));
+        assert.ok(
+          defined(result.results[1]).scenario.equipment.some((i) => i.slot === 11 && i.id === 1449),
+        );
       }),
     native,
   );
@@ -624,9 +637,9 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
           return;
         }
         assert.equal(result.results.length, 2);
-        assert.equal(result.results[0].equipmentLabel, 'Naked');
-        assert.equal(result.results[0].relativeToFirstPercent, 0);
-        assert.ok(result.results[1].dps.average > 0);
+        assert.equal(first(result.results).equipmentLabel, 'Naked');
+        assert.equal(first(result.results).relativeToFirstPercent, 0);
+        assert.ok(defined(result.results[1]).dps.average > 0);
         for (const row of result.results) {
           assert.equal(row.equipmentDeltaDps, null);
           assert.equal(row.equipmentDeltaPercent, null);
@@ -656,7 +669,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       assert.equal(prepared.scenario.talentPoints, 2);
       assert.deepEqual(snapshot, original);
       const nakedBuild = yield* simulator.prepare(snapshot, {
-        plans: [{ ...input.plans[0], talents: [] }],
+        plans: [{ ...frostbolt, talents: [] }],
       });
       assert.equal(nakedBuild.scenario.talentPoints, 0);
       for (const talents of [
@@ -666,7 +679,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
           { id: 11070, rank: 1 },
         ],
       ]) {
-        yield* rejects(simulator.prepare(snapshot, { plans: [{ ...input.plans[0], talents }] }));
+        yield* rejects(simulator.prepare(snapshot, { plans: [{ ...frostbolt, talents }] }));
       }
     }),
   );
@@ -689,7 +702,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
               {
                 label: 'Level 60',
                 talents: [],
-                priority: [{ spellId: classMetadata.MAGE.ranks.Frostbolt.at(-1)!.id }],
+                priority: [{ spellId: defined(classMetadata.MAGE?.ranks.Frostbolt?.at(-1)).id }],
               },
             ],
           },
@@ -724,9 +737,12 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         assert.equal(result.status, 'available', JSON.stringify(result));
         if (result.status === 'available') {
           assert.equal(result.results.length, 2);
-          assert.notEqual(result.results[0].dps.average, result.results[1].dps.average);
-          assert.equal(result.results[0].scenario.talentPoints, 0);
-          assert.equal(result.results[1].scenario.talentPoints, 2);
+          assert.notEqual(
+            first(result.results).dps.average,
+            defined(result.results[1]).dps.average,
+          );
+          assert.equal(first(result.results).scenario.talentPoints, 0);
+          assert.equal(defined(result.results[1]).scenario.talentPoints, 2);
         }
         assert.deepEqual(snapshot, original);
       }),
@@ -808,11 +824,12 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
             const simulator = yield* Simulation.Simulator;
             const fixture = classFixture(token, 60);
             if (family === 'Incinerate') {
-              fixture.snapshot.sections.talents.data.selected =
-                classMetadata.WARLOCK.talents[2].map((t) => ({ id: t.id, rank: t.max }));
+              fixture.snapshot.sections.talents.data.selected = defined(
+                classMetadata.WARLOCK?.talents[2],
+              ).map((t) => ({ id: t.id, rank: t.max }));
             }
-            const spellId = classMetadata[token].ranks[family].at(-1)!.id;
-            const filler = fixture.input.plans[0].priority[0];
+            const { id: spellId } = defined(classMetadata[token]?.ranks[family]?.at(-1));
+            const filler = fixture.action;
             const action = { spellId };
             const utility = ['Bloodrage', 'HuntersMark', 'AspectOfTheHawk', 'RapidFire'].includes(
               family,
@@ -832,7 +849,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
             if (result.status !== 'available') {
               return;
             }
-            const report = result.results[0];
+            const report = first(result.results);
             if (utility) {
               assert.ok(
                 report.castsBySpell.some((a) => a.spellId === spellId && a.castsPerFight > 0),
@@ -860,22 +877,19 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
           plans: [
             {
               label: 'Maintain Corruption',
-              priority: [
-                { spellId: 6223, dotRefreshBelowSeconds: 1 },
-                fixture.input.plans[0].priority[0],
-              ],
+              priority: [{ spellId: 6223, dotRefreshBelowSeconds: 1 }, fixture.action],
             },
           ],
           iterations: 100,
         });
         assert.equal(result.status, 'available', JSON.stringify(result));
         if (result.status === 'available') {
-          for (const id of [6223, fixture.input.plans[0].priority[0].spellId]) {
-            assert.ok(result.results[0].damageBySpell.some((a) => a.spellId === id));
+          for (const id of [6223, fixture.action.spellId]) {
+            assert.ok(first(result.results).damageBySpell.some((a) => a.spellId === id));
           }
-          const casts = result.results[0].castsBySpell.find(
-            (a) => a.spellId === 6223,
-          )!.castsPerFight;
+          const { castsPerFight: casts } = defined(
+            first(result.results).castsBySpell.find((a) => a.spellId === 6223),
+          );
           assert.ok(casts >= 1 && casts < 4, 'Corruption is refreshed, not spammed');
         }
       }),
@@ -888,7 +902,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       Effect.gen(function* () {
         const simulator = yield* Simulation.Simulator;
         const result = yield* simulator.run(mageSnapshot(), {
-          plans: [input.plans[0], { label: 'Fireball', priority: [{ spellId: 143 }] }],
+          plans: [frostbolt, { label: 'Fireball', priority: [{ spellId: 143 }] }],
           iterations: 100,
           equipmentSets: [
             { label: 'Ring A', replacements: [{ slot: 11, itemId: 1449 }] },
@@ -901,7 +915,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
         }
         assert.equal(result.results.length, 6);
         for (const report of result.results) {
-          const baselineDps: number = result.results[report.planIndex].dps.average;
+          const baselineDps: number = defined(result.results[report.planIndex]).dps.average;
           assert.equal(report.equipmentDeltaDps, report.dps.average - baselineDps);
           assert.equal(report.scenario.iterations, 100);
           assert.equal(report.scenario.targetLevel, 11);
