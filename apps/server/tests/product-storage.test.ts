@@ -180,7 +180,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
     // Schema's message, where the JSON.parse in Effect.try read "An error occurred in Effect.try".
     ['{invalid', 'Expected a valid JSON string'],
     ['[{}]', 'Missing key at [0]["id"]'],
-  ]) {
+  ] as const) {
     it.effect(
       `invalid panels ${invalid} stop the whole import and retry succeeds after repair`,
       () =>
