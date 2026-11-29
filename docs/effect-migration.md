@@ -878,11 +878,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
         `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383)).
   - [ ] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`
         (`Digest`), which can reject legacy files it accepts today ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
-- [ ] Capabilities: keep the capability state in a `SubscriptionRef`, and
+- [x] Capabilities: keep the capability state in a `SubscriptionRef`, and
       publish the agent's file and call `changed()` from one subscriber instead
       of the explicit `publish` calls and the before and after comparisons in
       the packet receiver and the health check. It changes when the addon and
-      the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360)).
+      the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360), done in [#508](https://github.com/fedeya/wisp-ai/pull/508)). An availability that says
+      something new is a change too; `publish` stays only where the file has to be
+      current first, the agent's start and a turn's start.
 - [ ] Model connections: decode a provider's discovery body strictly, per
       provider, instead of reading each listed model through lenient fields,
       and keep the connection state in a `SubscriptionRef`, so the catalog
@@ -1003,11 +1005,14 @@ its description; it is added here, with a link to that PR, after the PR merges.
       the packet receiver's `invalidate` after a `routine_action` is redundant
       now that `RoutineRepository` announces its changes; give each a stream and
       drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422)).
-- [ ] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
+- [x] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
       MCP server before it saves the switch, undoes that when the save fails and
       fails the request when the server cannot be switched. Reacting to
       `CapabilitySettings.changes` would save first and only log a failed
-      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425)).
+      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425), done in [#521](https://github.com/fedeya/wisp-ai/pull/521)).
+      The servers follow every saved switch; `setCapability` saves first, then waits
+      for the switch, and a server that cannot be switched fails the request with the
+      switch kept saved.
 - [ ] The engine's `send` stream: the server's turn runner,
       `agent/agent-session.ts` and the packet receiver read a turn through
       `send`'s `AsyncIterable` and Promise and `end`'s Promise. Reading
