@@ -11,7 +11,7 @@ import {
   SubscriptionRef,
 } from 'effect';
 import type { AccountModel } from '#/session';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { ModelConnections } from './connections.ts';
 
 /** The models the player can choose, or why they could not be loaded. */

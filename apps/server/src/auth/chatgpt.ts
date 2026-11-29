@@ -23,7 +23,7 @@ import type { HttpClientResponse } from 'effect/http';
 import { AppConfig } from '#/platform/config';
 import { accountModel } from '#/chat';
 import type { AccountModel } from '#/session';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { SecretVault } from '#/platform/secret-vault';
 import type { SecretVaultError } from '#/platform/secret-vault';
 import { callbackPage } from './callback-page.ts';

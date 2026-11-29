@@ -1,8 +1,32 @@
 // @effect-migrated
-import { Array as Arr, Context, Effect, Option, Ref, Schedule, Stream } from 'effect';
+import {
+  Array as Arr,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Ref,
+  Schedule,
+  Stream,
+} from 'effect';
 import type { Connection } from '@wisp/wow-bridge';
+import { CapabilitySettings, IntegrationState } from '#/capabilities';
+import { defaultModel } from '#/chat';
+import { Features } from '#/features';
+import { AppVersion } from '#/platform/app-version';
+import { AppConfig } from '#/platform/config';
+import { errorMessage } from '#/platform/errors';
 import { SessionState, type Session } from '#/session';
+import type { Settings } from '#/settings';
+import { EngineReady, ReplyPublisher } from '#/turns';
+import { PanelRepository } from '../panels/repo.ts';
+import { RoutineRepository } from '../routines/repo.ts';
 import { buildAddonSnapshot, type AddonSnapshotInputs } from './addon-snapshot.ts';
+import { addonVersionFromToc } from './addon-version.ts';
+import { AppUpdate } from './app-update.ts';
+import { GameConnection } from './connection.ts';
 import * as PublishScheduler from './publish-scheduler.ts';
 
 /**
@@ -122,3 +146,96 @@ export const make = Effect.fn('SnapshotPublisher.make')(function* (sources: Snap
     flush: Ref.set(dirty, true).pipe(Effect.andThen(publish('flush'))),
   });
 });
+
+/**
+ * The publisher of the server's snapshot to the running transport. Besides
+ * the session, the snapshot shows the character's panels and routines, the
+ * capabilities and flags, the app update and whether the agent is ready, and
+ * each of those marks it stale when it changes. A health check that stopped
+ * counting a report does too.
+ */
+export const layer = Layer.effect(
+  SnapshotPublisher,
+  Effect.gen(function* () {
+    const connection = yield* GameConnection;
+    const session = yield* SessionState;
+    const ready = yield* EngineReady;
+    const appUpdate = yield* AppUpdate;
+    const { version: bridgeVersion } = yield* AppVersion;
+    const { paths } = yield* AppConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const panels = yield* PanelRepository;
+    const routines = yield* RoutineRepository;
+    const capabilities = yield* CapabilitySettings;
+    const integrations = yield* IntegrationState;
+    const features = yield* Features;
+    const chatModel = Effect.provideContext(
+      defaultModel,
+      yield* Effect.context<Settings | SessionState>(),
+    );
+    const expectedAddonVersion = yield* fs
+      .readFileString(path.join(paths.root, 'addon/WispAI/WispAI.toc'))
+      .pipe(
+        Effect.map(addonVersionFromToc),
+        Effect.orElseSucceed(() => undefined),
+      );
+    // A saved override changed a flag: the agent reads it on its next turn, the
+    // addon on its next snapshot and the desktop on its next status poll. The
+    // capabilities read the flags from `Features`, so they only need publishing.
+    const flagsPublished = features.changes.pipe(
+      Stream.mapEffect(() =>
+        capabilities.publish.pipe(
+          Effect.catch((error) =>
+            Effect.logWarning('Feature flags could not reach the agent').pipe(
+              Effect.annotateLogs({ event: 'features.publish_failed', error: errorMessage(error) }),
+            ),
+          ),
+        ),
+      ),
+    );
+    return yield* make({
+      transport: connection.current,
+      // A routine read that fails is a defect here, as its throw was before.
+      inputs: Effect.gen(function* () {
+        const { currentCharacterKey: character, modelCatalog: catalog } = yield* session.get;
+        const model = yield* chatModel;
+        return {
+          connected: ready.isOpen(),
+          bridgeVersion,
+          expectedAddonVersion,
+          appUpdateVersion: yield* Ref.get(appUpdate),
+          contextWindowTokens: catalog.find((m) => m.slug === model)?.contextWindow,
+          defaultModel: model,
+          panels: character ? yield* panels.list(character) : [],
+          routines: character ? yield* Effect.orDie(routines.list(character)) : [],
+          routineRuns: character
+            ? yield* Effect.orDie(
+                routines.history({ characterKey: character, includeSilent: false, limit: 50 }),
+              )
+            : [],
+          routinesAllowed: !!character && (yield* capabilities.enabled('tool:manage_routine')),
+          capabilities: yield* capabilities.snapshot,
+          features: yield* features.values,
+        };
+      }),
+      changes: [
+        capabilities.changes,
+        panels.changes,
+        routines.changes,
+        flagsPublished,
+        integrations.healthChecks,
+        // The agent finished loading.
+        Stream.fromEffect(ready.await),
+      ],
+    });
+  }),
+);
+
+/** The turn runner's publish, which skips the coalescing window: `SnapshotPublisher.flush`. */
+export const replyPublisherLayer = Layer.effect(
+  ReplyPublisher,
+  Effect.gen(function* () {
+    return ReplyPublisher.of({ publishNow: (yield* SnapshotPublisher).flush });
+  }),
+);

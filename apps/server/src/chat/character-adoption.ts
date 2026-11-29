@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import { SessionState } from '#/session';
 import { CharacterKeys } from './character-keys.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import type { PanelRepository } from '../panels/repo.ts';
 import type { CharacterProfile } from './context.ts';
 
