@@ -27,6 +27,7 @@ import {
   failureMessage,
   nativeCall,
   promised,
+  rejection,
   type DesktopCallError,
 } from './api/calls';
 import * as ServerLifecycle from './server-lifecycle';
@@ -463,7 +464,7 @@ function createDesktopSession() {
   function run<A>(operation: Effect.Effect<A, DesktopCallError>, stopped: A): Promise<A> {
     if (disposed) return Promise.resolve(stopped);
     return runtime
-      .runPromiseExit(Effect.mapError(operation, (error) => error.cause))
+      .runPromiseExit(Effect.mapError(operation, rejection))
       .then((exit) =>
         Exit.isSuccess(exit)
           ? exit.value
