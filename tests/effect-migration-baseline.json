@@ -1,17 +1,17 @@
 {
   "apps/server": {
-    "zodImports": 4,
+    "zodImports": 0,
     "honoImports": 0,
-    "nodeIoImports": 4,
+    "nodeIoImports": 3,
     "fetchCalls": 0,
     "timers": 1,
     "processEnv": 0,
     "newPromise": 0,
-    "asyncFunctions": 11,
-    "effectRuns": 10,
-    "effectPromises": 7,
-    "throwStatements": 14,
-    "tryBlocks": 4,
+    "asyncFunctions": 0,
+    "effectRuns": 3,
+    "effectPromises": 3,
+    "throwStatements": 0,
+    "tryBlocks": 0,
     "jsonParse": 4
   },
   "apps/agent": {
