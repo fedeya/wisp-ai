@@ -17,7 +17,7 @@ After installing the addon, **Connect AI** offers ChatGPT, Claude and Gemini dir
 3. If discovery leaves out a model, use **Add a model manually** with its exact ID. Fill in any missing context window before saving. For local models, use the context allocated by the server so Wisp can compact long conversations correctly.
 4. Use **Test** next to a selected model to send a small, potentially billable tool-calling check that executes no game actions. **Save connection** enables the selected models. To choose a **Default model** for new chats, return to **AI Providers**. Each chat can use another configured model in game.
 
-API keys are stored in the operating system's protected credential store and stay in the bridge; the agent receives only a local transport token. Editing with a blank API key retains the saved key. Custom endpoints require HTTPS, except HTTP on localhost. Only use endpoints you trust with the key and chat context. A local server may omit its key. For OpenAI-compatible endpoints, include their API prefix, typically `/v1`.
+API keys are stored in the operating system's protected credential store and stay in the bridge; the agent never receives them, because the bridge adds the key to each model request. Editing with a blank API key retains the saved key. Custom endpoints require HTTPS, except HTTP on localhost. Only use endpoints you trust with the key and chat context. A local server may omit its key. For OpenAI-compatible endpoints, include their API prefix, typically `/v1`.
 
 Use **Effort** in each in-game chat (including inline questions) to choose reasoning for supported models. **Default** keeps the provider's behavior; available levels depend on the exact model. Toggle-only models show **On/Off** instead of effort levels. Claude and Gemini models that use token budgets receive the native SDK's budget for the chosen level. Higher effort can increase latency and billed tokens. Models with unknown or unsupported controls keep the provider default. Existing API chats remain on their provider default until you choose a level; ChatGPT retains its account-provided controls. Gateway discovery preserves its model-specific reasoning metadata. Refresh the model list to pick up newly supported levels.
 
@@ -154,7 +154,7 @@ WoW character readings, inventory, progression, references, settings, maps and m
 Desktop **Integrations** groups tools by category and shows which addons WoW has detected. Open **Manage** for tool controls, **Setup instructions** for an addon you need to install or update, or **Add MCP** to connect a server.
 Desktop and WoW **Settings > Integrations** share the same optional capability controls. Each capability group has a master switch and individual tools. Disabling a parent
 preserves child preferences. Enabled and available capabilities are projected into
-the agent's tools each turn; the bridge enforces the same checks on game/RPC calls.
+the agent's tools each turn; the bridge enforces the same checks on the agent's game and tool calls.
 
 - **Questie:** installed QuestieDB Forever NPC locations, with optional Questie trainer/service indexes. Missing, incompatible and partial providers are distinguished. No addon source is modified.
 - **TheWoWDB / Wowhead / Everloot:** primary Forever catalog, scoped fallback search, and complementary MCP observations respectively. Configured network sources are not claimed to be online until a request succeeds.

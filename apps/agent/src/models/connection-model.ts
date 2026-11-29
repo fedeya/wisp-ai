@@ -2,14 +2,13 @@ import { createProviderModel } from './providers.ts';
 import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';
 import type { SharedV4ProviderOptions } from '@ai-sdk/provider';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { normalizeModelError } from '../contract/model-errors.ts';
-import { MODEL_SESSION_HEADER, type SelectedModel } from '../contract/agent-rpc.ts';
+import { MODEL_ORIGIN, MODEL_SESSION_HEADER } from '../contract/agent-rpc.ts';
+import type { ModelRequest, SelectedModel } from '../contract/agent-rpc.ts';
 import { subscriptionCallOptions, filterWebSearch } from './model-tools.ts';
 import { applyModelReasoning } from './reasoning.ts';
 import { withAnthropicCache } from './prompt-cache.ts';
-
-const ModelErrorBody = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) });
 
 /** The provider and model of a connection's native model; a connection without them is misconfigured. */
 function nativeTarget(selected: SelectedModel) {
@@ -20,10 +19,18 @@ function nativeTarget(selected: SelectedModel) {
   return { provider, modelId };
 }
 
+/**
+ * Sends a model request to the host and answers its response, or rejects as
+ * `fetch` does: with the signal's reason once it aborted, else with why.
+ */
+export type ModelSend = (
+  request: ModelRequest,
+  signal: AbortSignal | undefined,
+) => Promise<Response>;
+
 export function connectionModel(
   selected: SelectedModel,
-  origin: string,
-  token: string,
+  send: ModelSend,
   webSearchEnabled: (signal?: AbortSignal) => Promise<boolean>,
   cacheKey?: string,
   sessionId?: string,
@@ -31,32 +38,36 @@ export function connectionModel(
   const nativeModel = selected.connectionId ? nativeTarget(selected) : undefined;
   const native = nativeModel !== undefined;
   const baseURL = native
-    ? `${origin}/model/connections/${selected.connectionId}`
-    : origin + '/model';
-  // Native adapters only see the authenticated loopback transport. Real API
-  // keys stay in the bridge's OS vault, including during compaction calls.
+    ? `${MODEL_ORIGIN}/model/connections/${selected.connectionId}`
+    : MODEL_ORIGIN + '/model';
+  // Native adapters only reach the host, never a provider. Real API keys stay
+  // in the bridge's OS vault, including during compaction calls.
   const transport: typeof fetch = async (input, init) => {
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
-    );
-    if (url.origin !== origin || !url.href.startsWith(baseURL + '/')) {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    if (url.origin !== MODEL_ORIGIN || !url.href.startsWith(baseURL + '/')) {
       throw Error('Unsupported model route');
     }
-    const headers = new Headers(init?.headers);
+    const headers = new Headers(request.headers);
+    headers.delete('authorization');
     headers.delete('x-api-key');
     headers.delete('x-goog-api-key');
-    headers.set('authorization', 'Bearer ' + token);
     if (sessionId) {
       headers.set(MODEL_SESSION_HEADER, sessionId);
     }
-    const response = await fetch(input, { ...init, headers });
-    if (response.headers.has('x-wisp-model-error')) {
-      const body = Schema.decodeUnknownSync(ModelErrorBody)(await response.json());
-      throw Error(body.error.message);
-    }
+    const { signal } = init ?? {};
+    const sent = await send(
+      { path: url.pathname + url.search, headers, body: await request.text() },
+      signal ?? undefined,
+    );
+    // Like a fetch body, the response fails with the signal's reason once it aborts.
+    const response =
+      signal && sent.body
+        ? new Response(sent.body.pipeThrough(new TransformStream(), { signal }), sent)
+        : sent;
     return native ? response : Effect.runPromise(normalizeModelError(response));
   };
-  const options = { apiKey: 'wisp-loopback', baseURL, fetch: transport };
+  const options = { apiKey: 'wisp-host', baseURL, fetch: transport };
   const model = nativeModel
     ? createProviderModel(nativeModel.provider, nativeModel.modelId, options)
     : createOpenAI(options).responses(selected.model);

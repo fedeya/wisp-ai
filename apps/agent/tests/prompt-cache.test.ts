@@ -6,6 +6,7 @@ import { generateText } from 'ai';
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
 
 import { connectionModel } from '../src/models/connection-model.ts';
+import { fetchSend } from './model-send.ts';
 import { withAnthropicCache } from '../src/models/prompt-cache.ts';
 
 const cached = { anthropic: { cacheControl: { type: 'ephemeral' } } };
@@ -90,8 +91,7 @@ test('an Anthropic connection sends the breakpoints as cache_control', async () 
         provider: 'anthropic',
         modelId: 'claude-test',
       },
-      origin,
-      'token',
+      fetchSend(origin),
       async () => false,
       'cache-key',
     );

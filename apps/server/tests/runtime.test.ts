@@ -14,7 +14,7 @@ import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { agentHost } from '@wisp/agent/agent-host';
+import { ModelHost } from '@wisp/agent/contract/agent-rpc';
 import * as AgentWebSearch from '@wisp/agent/contract/web-search';
 import { wowheadQuery } from '@wisp/protocol/search';
 
@@ -32,7 +32,7 @@ async function fixture(configured = true, env: Record<string, string> = {}) {
   return {
     dataDirectory,
     config: ConfigProvider.fromEnv({ env: { ...env, WISP_DATA_DIR: dataDirectory } }),
-    options: { agentPort: 0, desktopPort: 0 } satisfies ServerOptions,
+    options: { desktopPort: 0 } satisfies ServerOptions,
     secrets: new Map<string, string>(),
   };
 }
@@ -203,7 +203,6 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
   let bridge: Awaited<ReturnType<typeof start>> | undefined;
   try {
     bridge = await start(f);
-    const { origin, token: agentToken } = agentHost()!;
     const identity = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
@@ -228,24 +227,22 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     chat.status = 'working';
     chat.modelSettings = { model: `connection:${id}:local`, effort: 'provider-default' };
     Effect.runSync(bridge.session.update((state) => ({ ...state, chats: [...state.chats, chat] })));
-    const agent = async (route: string, body?: unknown) => {
-      const r = await actualFetch(origin + route, {
-        method: body ? 'POST' : 'GET',
-        headers: { authorization: 'Bearer ' + agentToken, 'content-type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      expect(r.ok).toBe(true);
-      return r.json();
-    };
     // The agent's web search tool, as the in-process agent calls it.
     const { agentPorts } = bridge;
+    // The model the in-process agent reads for the chat's session.
+    const selected = () =>
+      Effect.runPromise(
+        Effect.flatMap(ModelHost, (host) => host.selected('eve-search')).pipe(
+          Effect.provideContext(agentPorts),
+        ),
+      );
     const search = (input: unknown) =>
       Effect.runPromise(
         Effect.flatMap(AgentWebSearch.Service, (web) =>
           web.search('eve-search', decodeQuery(input)),
         ).pipe(Effect.provideContext(agentPorts)),
       );
-    expect((await agent('/session-model?session=eve-search')).webSearchAvailable).toBe(true);
+    expect((await selected()).webSearchAvailable).toBe(true);
     expect(await search({ query: 'Frost Nova' })).toMatchObject({
       status: 'available',
       provider: 'Exa',
@@ -253,7 +250,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     chat.status = 'done';
     await desktop('/search/save', { provider: 'auto', apiKey: 'private-exa-key' });
     chat.status = 'working';
-    expect((await agent('/session-model?session=eve-search')).webSearchAvailable).toBe(true);
+    expect((await selected()).webSearchAvailable).toBe(true);
     const result = await search({
       query: 'Frost Nova',
       depth: 'deep',
@@ -289,7 +286,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     );
     await desktop('/search/remove-exa', {});
     chat.status = 'working';
-    expect((await agent('/session-model?session=eve-search')).webSearchAvailable).toBe(true);
+    expect((await selected()).webSearchAvailable).toBe(true);
   } finally {
     await bridge?.stop();
     vi.unstubAllGlobals();
@@ -336,26 +333,24 @@ test('the assembled runtime serves validated status, receives packets, persists 
   }
 });
 
-test('occupied bridge ports fall back to free ones that the clients can reach', async () => {
+test('an occupied desktop port falls back to a free one the desktop can reach', async () => {
   const f = await fixture();
   const occupied = createServer();
   await new Promise<void>((resolve) => occupied.listen(0, '127.0.0.1', resolve));
   const port = (occupied.address() as { port: number }).port;
   let bridge: Awaited<ReturnType<typeof start>> | undefined;
   try {
-    bridge = await start(f, { ...f.options, agentPort: port, desktopPort: port });
-    const { origin: WOW_BRIDGE_URL, token: WOW_BRIDGE_TOKEN } = agentHost()!;
-    const agentPort = Number(new URL(WOW_BRIDGE_URL!).port);
+    bridge = await start(f, { ...f.options, desktopPort: port });
     const desktop = JSON.parse(
       await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
     );
-    expect(new Set([port, agentPort, desktop.port]).size).toBe(3);
-
-    const agentResponse = await fetch(WOW_BRIDGE_URL + '/session-model?session=missing', {
-      headers: { authorization: 'Bearer ' + WOW_BRIDGE_TOKEN },
-    });
-    expect(agentResponse.status).toBe(503);
-    expect(await agentResponse.text()).toBe('No model selected for this turn.');
+    expect(desktop.port).not.toBe(port);
+    const missing = await Effect.runPromise(
+      Effect.flip(Effect.flatMap(ModelHost, (host) => host.selected('missing'))).pipe(
+        Effect.provideContext(bridge.agentPorts),
+      ),
+    );
+    expect(missing.cause).toEqual(Error('No model selected for this turn.'));
 
     const desktopResponse = await fetch('http://127.0.0.1:' + desktop.port + '/status', {
       headers: { authorization: 'Bearer ' + desktop.token },
@@ -377,8 +372,6 @@ test('a late startup failure closes the agent and already-started runtime resour
     await expect(start(f, { ...f.options, desktopPort: -1 })).rejects.toMatchObject({
       code: 'ERR_SOCKET_BAD_PORT',
     });
-    const { origin } = agentHost()!;
-    await expect(fetch(origin)).rejects.toThrow();
   } finally {
     await rm(f.dataDirectory, { recursive: true, force: true });
   }

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { connectionModel } from '../src/models/connection-model.ts';
+import { fetchSend } from './model-send.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -28,8 +29,7 @@ test.each([true, false])(
                 }
               : {}),
           },
-          'http://127.0.0.1:43187',
-          'local-token',
+          fetchSend('http://127.0.0.1:43187'),
           async () => enabled,
         );
         await expect(

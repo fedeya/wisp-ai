@@ -10,6 +10,7 @@ import { ChatGPTAuth, ChatGPTAuthError } from '@wisp/server/auth';
 import type { ChatGPTAuthStatus } from '@wisp/server/auth';
 import type { AccountModel } from '@wisp/server/chat-model';
 import { connectionModel } from '@wisp/agent/connection-model';
+import type { ModelSend } from '@wisp/agent/connection-model';
 import {
   connectionDiscovery,
   connectionModelSlug,
@@ -944,16 +945,14 @@ layer(testLayer)('ModelConnections', (it) => {
           baseURL: definition.id === 'compatible' ? 'http://localhost:1234/v1' : undefined,
           models: [{ id: definition.example, contextWindow: 32768 }],
         });
-        vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-          const url = new URL(String(input));
-          const headers = headersOf(init);
-          expect(url.origin).toBe('http://127.0.0.1:43187');
-          expect(headers.get('authorization')).toBe('Bearer loopback-token');
+        // The agent sends its model requests to the host, which forwards them.
+        const send: ModelSend = async ({ path, headers, body }) => {
+          expect(path.startsWith('/model/connections/' + id + '/')).toBe(true);
+          expect(headers.has('authorization')).toBe(false);
           expect(headers.has('x-api-key')).toBe(false);
           expect(headers.has('x-goog-api-key')).toBe(false);
-          const suffix = url.pathname.slice(('/model/connections/' + id).length) + url.search;
-          return forward(id, suffix, String(init?.body), headers);
-        });
+          return forward(id, path.slice(('/model/connections/' + id).length), body, headers);
+        };
         const model = connectionModel(
           {
             model: connectionModelSlug(id, definition.example),
@@ -963,8 +962,7 @@ layer(testLayer)('ModelConnections', (it) => {
             modelId: definition.example,
             webSearchAvailable: true,
           },
-          'http://127.0.0.1:43187',
-          'loopback-token',
+          send,
           async () => true,
         );
         const failure = yield* Effect.flip(
@@ -1235,15 +1233,8 @@ layer(testLayer)('ModelConnections', (it) => {
           baseURL: provider === 'compatible' ? 'http://localhost:1234/v1' : undefined,
           models: [{ id: 'native-test', contextWindow: 32000 }],
         });
-        vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-          const url = new URL(String(input));
-          return forward(
-            id,
-            url.pathname.slice(('/model/connections/' + id).length) + url.search,
-            String(init?.body),
-            headersOf(init),
-          );
-        });
+        const send: ModelSend = ({ path, headers, body }) =>
+          forward(id, path.slice(('/model/connections/' + id).length), body, headers);
         const model = connectionModel(
           {
             model: connectionModelSlug(id, 'native-test'),
@@ -1252,8 +1243,7 @@ layer(testLayer)('ModelConnections', (it) => {
             provider,
             modelId: 'native-test',
           },
-          'http://127.0.0.1:43187',
-          'loopback',
+          send,
           async () => true,
         );
         const prompt = [

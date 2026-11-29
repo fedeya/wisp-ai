@@ -845,30 +845,3 @@ export const layer = Layer.effect(
     return yield* make(paths.runtime);
   }),
 );
-
-/** What the unmigrated consumers pass to `authorized`. */
-export interface ChatGPTRequestInit {
-  readonly method: 'GET' | 'POST';
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly body?: string;
-  readonly signal?: AbortSignal;
-}
-
-/**
- * The Promise interface the consumers that are not migrated yet take.
- * `runtime.ts` adapts `ChatGPTAuth` to it; remove it when they migrate.
- * Rejections carry what the consumers checked before: a `ChatGPTAuthError`,
- * or what `fetch` failed with.
- */
-export interface PromiseChatGPTAuth {
-  state(): ChatGPTAuthState;
-  /** True while a browser sign-in is in progress. */
-  readonly pending: boolean;
-  beginSignIn(profileId?: string, newAccount?: boolean): Promise<{ authorizationUrl: string }>;
-  cancel(): Promise<void>;
-  select(id: string): Promise<ChatGPTAuthState>;
-  accessToken(): Promise<string>;
-  disconnect(): Promise<ChatGPTAuthState>;
-  models(): Promise<readonly AccountModel[]>;
-  authorized(url: string, init: ChatGPTRequestInit): Promise<Response>;
-}
