@@ -1,14 +1,14 @@
 // @effect-migrated
 import { Context, Effect, Schema } from 'effect';
-import type { GameAction } from '../contract/game-actions.ts';
-export type { GameAction } from '../contract/game-actions.ts';
-import type { characterSections, itemSourcesInput } from '../contract/game-inspection.ts';
-import type { GameInspection, InspectionResult } from '../contract/game-inspection-results.ts';
-export { inspectionResults } from '../contract/game-inspection-results.ts';
-export type { GameInspection, InspectionResult } from '../contract/game-inspection-results.ts';
-import type { ItemSourcesResult } from '../contract/item-sources-result.ts';
-export type { ItemSourcesResult } from '../contract/item-sources-result.ts';
-export { itemSourcesResult } from '../contract/item-sources-result.ts';
+import type { GameAction } from './game-actions.ts';
+export type { GameAction } from './game-actions.ts';
+import type { characterSections, itemSourcesInput } from './game-inspection.ts';
+import type { GameInspection, InspectionResult } from './game-inspection-results.ts';
+export { inspectionResults } from './game-inspection-results.ts';
+export type { GameInspection, InspectionResult } from './game-inspection-results.ts';
+import type { ItemSourcesResult } from './item-sources-result.ts';
+export type { ItemSourcesResult } from './item-sources-result.ts';
+export { itemSourcesResult } from './item-sources-result.ts';
 
 export const gameReading = Schema.Record(Schema.String, Schema.Unknown);
 export type GameReading = typeof gameReading.Type;

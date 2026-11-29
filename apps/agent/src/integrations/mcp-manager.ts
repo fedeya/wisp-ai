@@ -19,9 +19,9 @@ import {
   ScopedCache,
   Semaphore,
 } from 'effect';
-import * as Environment from '../host/environment.ts';
-import * as McpStorage from '../host/mcp-storage.ts';
-import type { SavedServer } from '../host/mcp-storage.ts';
+import * as Environment from '../config/environment.ts';
+import * as McpStorage from '../contract/mcp-storage.ts';
+import type { SavedServer } from '../contract/mcp-storage.ts';
 import * as McpConnection from './mcp-connection.ts';
 import { McpConnectionError } from './mcp-connection.ts';
 import type { McpCallResult, McpSession, McpTool } from './mcp-connection.ts';

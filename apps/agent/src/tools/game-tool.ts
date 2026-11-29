@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import { Service as Game } from '../host/game-access.ts';
-import type { CharacterSections, GameAction, ItemSourcesInput } from '../host/game-access.ts';
+import { Service as Game } from '../contract/game.ts';
+import type { CharacterSections, GameAction, ItemSourcesInput } from '../contract/game.ts';
 import { interruptAfter, toolError } from './tool.ts';
 import type { ToolContext } from './tool.ts';
 

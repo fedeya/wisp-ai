@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { LanguageModel } from 'ai';
 import { Context, Effect, Layer, Schema } from 'effect';
 import { ModelHost, selectedModel, type SelectedModel } from '../contract/agent-rpc.ts';
-import * as Capabilities from '../host/capabilities.ts';
+import * as Capabilities from '../config/capabilities.ts';
 import { connectionModel } from './connection-model.ts';
 import type { ModelSend } from './connection-model.ts';
 import { HostError } from '../execution/engine-errors.ts';

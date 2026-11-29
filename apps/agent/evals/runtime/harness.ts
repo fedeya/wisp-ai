@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Effect, Layer, Logger, Predicate, Schema } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import { inspectionResults, unavailableGameAccess } from '../../src/host/game-access.ts';
-import * as Game from '../../src/host/game-access.ts';
-import * as Memory from '../../src/host/memory.ts';
-import * as AgentConfig from '../../src/host/agent-config.ts';
-import * as Capabilities from '../../src/host/capabilities.ts';
+import { inspectionResults, unavailableGameAccess } from '../../src/contract/game.ts';
+import * as Game from '../../src/contract/game.ts';
+import * as Memory from '../../src/contract/memory.ts';
+import * as AgentConfig from '../../src/config/agent-config.ts';
+import * as Capabilities from '../../src/config/capabilities.ts';
 import * as Mcp from '../../src/integrations/mcp-tools.ts';
 import * as Everloot from '../../src/integrations/everloot.ts';
 import * as ToolPorts from '../../src/contract/tool-ports.ts';

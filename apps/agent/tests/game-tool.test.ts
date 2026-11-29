@@ -1,7 +1,7 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Exit, Fiber, Layer } from 'effect';
 import { TestClock } from 'effect/testing';
-import { Service as Game, unavailableGameAccess } from '../src/host/game-access.ts';
+import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
 import { runGame } from '../src/tools/game-tool.ts';
 
 const game = (access: Partial<Game['Service']>) =>

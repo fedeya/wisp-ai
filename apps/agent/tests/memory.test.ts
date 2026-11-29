@@ -1,9 +1,9 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, FileSystem, Layer } from 'effect';
 import { asSchema } from 'ai';
-import * as Capabilities from '../src/host/capabilities.ts';
-import * as Memory from '../src/host/memory.ts';
-import { authored, assembleTools } from '../src/tools/turn-tools.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
+import * as Memory from '../src/contract/memory.ts';
+import { authored, assembleTools } from '../src/execution/turn-tools.ts';
 import { localMemory } from '../src/wisp/agent-memory.ts';
 import type { MemoryEdit } from '../src/contract/memory.ts';
 

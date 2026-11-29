@@ -1,5 +1,6 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Context, Schema } from 'effect';
+import type { Effect } from 'effect';
 
 export const MemorySlot = Schema.Literals(['preferences', 'character']);
 export type MemorySlot = typeof MemorySlot.Type;
@@ -24,3 +25,19 @@ export const MemoryEdit = Schema.Union([Schema.Struct(save), Schema.Struct(remov
 export type MemoryEdit = typeof MemoryEdit.Type;
 
 export const MemoryEntries = Schema.Array(MemoryEntry);
+
+type Entries = typeof MemoryEntries.Type;
+
+/** Memory available to an agent session. The host resolves identity and permissions. */
+export class Service extends Context.Service<
+  Service,
+  {
+    readonly characterKey: (session: string) => Effect.Effect<string | null, Error>;
+    readonly read: (session: string, slot: MemorySlot) => Effect.Effect<Entries, Error>;
+    readonly update: (
+      session: string,
+      slot: MemorySlot,
+      edit: MemoryEdit,
+    ) => Effect.Effect<Entries, Error>;
+  }
+>()('@wisp/agent/Memory') {}

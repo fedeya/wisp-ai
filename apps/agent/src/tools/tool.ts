@@ -3,7 +3,7 @@ import type { JSONValue, ToolResultPart } from 'ai';
 import { Effect, JsonSchema, Predicate, Schema, SchemaIssue } from 'effect';
 import type { Duration, SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
-import type * as Game from '../host/game-access.ts';
+import type * as Game from '../contract/game.ts';
 import type * as WebFetch from '../integrations/web/web-fetch.ts';
 import type { ToolPorts } from '../contract/tool-ports.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';

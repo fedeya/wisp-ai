@@ -20,7 +20,7 @@ import { TestClock } from 'effect/testing';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
-import * as Capabilities from '../src/host/capabilities.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
 import * as Impit from '../src/integrations/web/impit-client.ts';
 import * as Tunnel from '../src/integrations/web/public-web-tunnel.ts';
 import * as Pages from '../src/integrations/web/web-fetch-pages.ts';

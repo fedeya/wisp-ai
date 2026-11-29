@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import type { CapabilitySnapshot } from '../host/capabilities.ts';
-import type * as Memory from '../host/memory.ts';
+import type { CapabilitySnapshot } from '../config/capabilities.ts';
+import type * as Memory from '../contract/memory.ts';
 import { HostError } from '../execution/engine-errors.ts';
 import {
   defineTool,

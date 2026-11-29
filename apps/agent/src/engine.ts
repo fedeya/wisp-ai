@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Queue, Stream } from 'effect';
 import { v7 as uuidv7 } from 'uuid';
-import { EngineConfig } from './host/engine-config.ts';
+import { EngineConfig } from './contract/engine-config.ts';
 import { SessionModels } from './models/session-models.ts';
 import { compactHistory } from './execution/compaction.ts';
 import {
@@ -16,12 +16,12 @@ import type { Emit, EngineEvent } from './execution/turn-events.ts';
 import type { TurnInput } from './execution/turn-input.ts';
 import * as SessionHistory from './session/session-history.ts';
 import type { HistoryError } from './session/session-history.ts';
-import { TurnToolbox } from './tools/turn-toolbox.ts';
+import { TurnToolbox } from './execution/turn-toolbox.ts';
 import * as WebFetch from './integrations/web/web-fetch.ts';
 import * as Wisp from './wisp/wisp-agent.ts';
 
 export type { ModelMessage } from 'ai';
-export { EngineConfig, type EngineHost, type ToolStubOutcome } from './host/engine-config.ts';
+export { EngineConfig, type EngineHost, type ToolStubOutcome } from './contract/engine-config.ts';
 export { Mcp } from './integrations/mcp-tools.ts';
 export { SessionModels, type SelectedModel } from './models/session-models.ts';
 export { compactionSplit, estimateTokens } from './execution/compaction.ts';
@@ -54,8 +54,8 @@ export {
   type Message,
   type StoredMessage,
 } from './session/session-message.ts';
-export { TurnToolbox, type TurnTools } from './tools/turn-toolbox.ts';
-export { TOOL_CALL, TOOL_SEARCH, searchTools } from './tools/turn-tools.ts';
+export { TurnToolbox, type TurnTools } from './execution/turn-toolbox.ts';
+export { TOOL_CALL, TOOL_SEARCH, searchTools } from './execution/turn-tools.ts';
 export { WispAgent } from './wisp/wisp-agent.ts';
 
 export interface EngineResult {
