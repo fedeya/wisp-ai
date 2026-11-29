@@ -3,8 +3,8 @@ import { Effect, Fiber, Schema } from 'effect';
 import type { Scope } from 'effect';
 import { HostError } from '@wisp/agent/engine';
 import * as ReplyPresentation from '@wisp/agent/contract/reply-presentation';
-import { SessionState } from '#/session';
-import type { TurnRunner } from './runner.ts';
+import { SessionState } from './index.ts';
+import type { Chat } from './chat.ts';
 
 /** The host refused a call from an agent tool; the model reads `message`. */
 export class ToolCallRefused extends Schema.TaggedError<ToolCallRefused>()('ToolCallRefused', {
@@ -85,8 +85,12 @@ export const finishing =
     Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join);
 
 /** The reply of each session's running turn, for the agent's presentations. */
-export const presentation = Effect.fnUntraced(function* (
-  present: TurnRunner['Service']['present'],
+export const presentation = Effect.fnUntraced(function* <E>(
+  present: (
+    chat: Chat,
+    callId: string,
+    input: ReplyPresentation.ReplyPresentation,
+  ) => Effect.Effect<ReplyPresentation.ReplyPresentation, E>,
 ) {
   const session = yield* SessionState;
   return ReplyPresentation.Service.of({

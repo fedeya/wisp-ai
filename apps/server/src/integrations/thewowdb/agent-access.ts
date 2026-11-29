@@ -2,8 +2,7 @@
 import { Effect } from 'effect';
 import * as Database from '@wisp/agent/contract/database';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
-import { agentCall, agentChat, requireEnabled, withinLimit } from '#/turns';
+import { agentCall, agentChat, requireEnabled, SessionState, withinLimit } from '#/session';
 import { TheWoWDB } from './index.ts';
 
 /** The agent's TheWoWDB lookups, for the working chat of the session that asks. */

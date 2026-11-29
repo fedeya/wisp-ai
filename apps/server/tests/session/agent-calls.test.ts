@@ -3,15 +3,16 @@ import { Effect, Exit, Fiber, Schema, Scope } from 'effect';
 import { replyPresentation } from '@wisp/agent/contract/reply-presentation';
 import { TestClock } from 'effect/testing';
 import type { HostError } from '@wisp/agent/engine';
-import { initialSession, SessionState } from '#/session';
 import {
   agentCall,
   agentChat,
   finishing,
+  initialSession,
   makeAgentPresentation,
-  PresentationFailed,
+  SessionState,
   withinLimit,
-} from '#/turns';
+} from '#/session';
+import { PresentationFailed } from '#/turns';
 import { newChat } from '../../src/chat/chat-lifecycle.ts';
 import { ReplyProjection } from '../../src/chat/replies/projection.ts';
 import type { Chat } from '../../src/chat/events.ts';
