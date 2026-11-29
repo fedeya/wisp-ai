@@ -192,7 +192,10 @@ export const presentPatterns = (counts: Counts) =>
     counts[pattern] > 0 ? [{ pattern, count: counts[pattern] }] : [],
   );
 
-const ScoreboardSchema = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int));
+export const ScoreboardSchema = Schema.Record(
+  Schema.String,
+  Schema.Record(Schema.String, Schema.Int),
+);
 /** Pattern counts by workspace, as stored in the baseline file. */
 export type Scoreboard = typeof ScoreboardSchema.Type;
 
