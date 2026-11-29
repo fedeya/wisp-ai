@@ -4,8 +4,8 @@ import { HttpClientRequest } from 'effect/http';
 import type { Headers, HttpClientError, HttpClientResponse } from 'effect/http';
 import { ChatGPTAuth } from '#/auth';
 import { ModelConnections } from './connections.ts';
-import { httpFailureKind, requestSession, thrownFailureKind } from './model-failures.ts';
-import type { ModelFailuresService } from './model-failures.ts';
+import { ModelProxyFailure, thrownFailureKind } from './model-failures.ts';
+import type { ModelFailureKind } from '#/telemetry';
 import { ModelTiming } from './model-timing.ts';
 import { completedResponse } from './response-stream.ts';
 
@@ -28,12 +28,6 @@ export interface ModelReply {
   readonly body: Stream.Stream<Uint8Array, ModelStreamBroken>;
 }
 
-/** The proxy refused or could not send a model request; the agent reads `message`. */
-export class ModelProxyFailure extends Schema.TaggedError<ModelProxyFailure>()(
-  'ModelProxyFailure',
-  { message: Schema.String },
-) {}
-
 /** A reply's body broke after the provider answered; `cause` is what the transport failed with. */
 export class ModelStreamBroken extends Schema.TaggedError<ModelStreamBroken>()(
   'ModelStreamBroken',
@@ -54,10 +48,14 @@ const thrown = (error: unknown): unknown =>
     ? error.cause
     : error;
 
-/** The message the agent reads for a request the proxy could not send. */
-const refusal = (error: unknown) =>
+/**
+ * The message the agent reads for a request the proxy could not send, with
+ * why it failed: `kind`, or what `thrownFailureKind` makes of the error.
+ */
+const refusal = (error: unknown, kind: ModelFailureKind | undefined = thrownFailureKind(error)) =>
   new ModelProxyFailure({
     message: error instanceof Error ? error.message : 'Model request failed',
+    kind,
   });
 
 /** What reading a response's body failed with, as `fetch` reported it. */
@@ -87,29 +85,17 @@ const within =
     );
 
 /**
- * A provider's body, which fails once the request runs out of time. A body
- * that breaks after a successful status is recorded as the turn's failure
- * when it lost the network or its time; the agent going away is not.
+ * A provider's body, which fails once the request runs out of time with what
+ * the transport failed with, or the deadline's `TimeoutError`.
  */
-const body = (
-  response: HttpClientResponse.HttpClientResponse,
-  started: number,
-  record: (kind: ReturnType<typeof thrownFailureKind>) => Effect.Effect<void>,
-) =>
+const body = (response: HttpClientResponse.HttpClientResponse, started: number) =>
   response.stream.pipe(
     Stream.interruptWhen(
       Effect.flatMap(remaining(started), Effect.sleep).pipe(
         Effect.andThen(Effect.fail(new Cause.TimeoutError(TIMED_OUT))),
       ),
     ),
-    Stream.mapError(bodyFailure),
-    Stream.tapError((cause) => {
-      const kind = thrownFailureKind(cause);
-      return isOk(response) && (kind === 'network' || kind === 'timeout')
-        ? record(kind)
-        : Effect.void;
-    }),
-    Stream.mapError((cause) => new ModelStreamBroken({ cause })),
+    Stream.mapError((error) => new ModelStreamBroken({ cause: bodyFailure(error) })),
   );
 
 /**
@@ -126,41 +112,40 @@ const owned = <E, R>(open: Effect.Effect<ModelReply, E, R>) =>
     return { ...reply, body: reply.body.pipe(Stream.ensuring(Scope.close(scope, Exit.void))) };
   });
 
-/** Records a failure of the session's model request for chat telemetry. */
-const recorder =
-  (failures: ModelFailuresService | undefined, headers: Headers.Headers) =>
-  (kind: ReturnType<typeof thrownFailureKind>) =>
-    failures?.record(requestSession(headers), kind) ?? Effect.void;
-
 /**
  * Sends a Responses request to ChatGPT with the player's subscription: the
  * model must be one the account offers, the response is never stored, and a
  * request that did not ask to stream gets the completed response as JSON.
  */
-export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
-  request: ModelRequest,
-  failures?: ModelFailuresService,
-) {
+export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (request: ModelRequest) {
   const auth = yield* ChatGPTAuth;
-  const record = recorder(failures, request.headers);
   return yield* owned(
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
       const sent = yield* Effect.gen(function* () {
         if (request.body.length > MAX_REQUEST_LENGTH) {
-          return yield* new ModelProxyFailure({ message: 'Model request is too large' });
+          return yield* new ModelProxyFailure({
+            message: 'Model request is too large',
+            kind: 'wisp_rejected',
+          });
         }
         const json = yield* decodeJson(request.body).pipe(
-          Effect.mapError((error) => new ModelProxyFailure({ message: error.message })),
+          Effect.mapError(
+            (error) => new ModelProxyFailure({ message: error.message, kind: 'wisp_rejected' }),
+          ),
         );
         const body = Option.getOrUndefined(asRecord(json));
         if (!body || !Predicate.isString(body.model)) {
-          return yield* new ModelProxyFailure({ message: 'Invalid model request' });
+          return yield* new ModelProxyFailure({
+            message: 'Invalid model request',
+            kind: 'wisp_rejected',
+          });
         }
         const { model } = body;
         if (!(yield* auth.models).some((m) => m.slug === model)) {
           return yield* new ModelProxyFailure({
             message: 'Choose an available model in Wisp > ChatGPT.',
+            kind: 'wisp_rejected',
           });
         }
         const upstream = { ...body, store: false, stream: true };
@@ -173,24 +158,21 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
         return { response, upstream, streaming: body.stream === true, timing };
       }).pipe(
         within(started),
-        Effect.tapError((error) => record(thrownFailureKind(thrown(error)))),
-        Effect.mapError((error) => refusal(thrown(error))),
+        Effect.mapError((error) =>
+          Predicate.isTagged(error, 'ModelProxyFailure') ? error : refusal(thrown(error)),
+        ),
       );
       const { response, upstream, streaming } = sent;
-      if (!isOk(response)) {
-        yield* record(httpFailureKind(response.status));
-      }
       if (isOk(response) && !streaming) {
         const completed = yield* completedResponse(response.stream).pipe(
           within(started),
           Effect.mapError((error) =>
             Predicate.isTagged(error, 'ResponseStreamError') ? error : bodyFailure(error),
           ),
-          Effect.tapError((error) => {
+          Effect.mapError((error) => {
             const kind = thrownFailureKind(error);
-            return kind === 'network' || kind === 'timeout' ? record(kind) : Effect.void;
+            return refusal(error, kind === 'network' || kind === 'timeout' ? kind : undefined);
           }),
-          Effect.mapError(refusal),
         );
         return {
           status: 200,
@@ -207,7 +189,7 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
           'content-type': response.headers['content-type'] || 'application/json',
           'cache-control': 'no-store',
         },
-        body: observed(body(response, started, record)),
+        body: observed(body(response, started)),
       } satisfies ModelReply;
     }),
   );
@@ -219,10 +201,8 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
  */
 export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
   request: ModelRequest,
-  failures?: ModelFailuresService,
 ) {
   const connections = yield* ModelConnections;
-  const record = recorder(failures, request.headers);
   const route = /^\/model\/connections\/([0-9a-f-]{36})(\/.*)$/i.exec(request.path);
   const [, connection, path] = route ?? [];
   if (connection === undefined || path === undefined) {
@@ -238,12 +218,8 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
         .forward({ connection, path, body: request.body, headers: request.headers })
         .pipe(
           within(started),
-          Effect.tapError((error) => record(thrownFailureKind(thrown(error)))),
           Effect.mapError((error) => refusal(thrown(error))),
         );
-      if (!isOk(response)) {
-        yield* record(httpFailureKind(response.status));
-      }
       const retryAfter = response.headers['retry-after'];
       return {
         status: response.status,
@@ -252,7 +228,7 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
           'cache-control': 'no-store',
           ...(retryAfter === undefined ? {} : { 'retry-after': retryAfter }),
         },
-        body: body(response, started, record),
+        body: body(response, started),
       } satisfies ModelReply;
     }),
   );
@@ -261,8 +237,7 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
 /** Sends a model request on to the route it names. */
 export const proxyModel = (
   request: ModelRequest,
-  failures?: ModelFailuresService,
 ): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections | ModelTiming> =>
   request.path === '/model/responses' || request.path.startsWith('/model/responses?')
-    ? proxyChatGPT(request, failures)
-    : proxyConnection(request, failures);
+    ? proxyChatGPT(request)
+    : proxyConnection(request);

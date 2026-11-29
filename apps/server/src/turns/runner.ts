@@ -51,8 +51,7 @@ import type { Chat, Session } from '#/session';
 import type { TurnAlreadyRunning } from '#/chat';
 import { errorMessage } from '#/platform/errors';
 import { ReplyPublisher } from './reply-publisher.ts';
-import { ModelConnections } from '#/models';
-import type { ModelFailuresService } from '#/models';
+import { ModelConnections, turnFailureKind } from '#/models';
 
 /**
  * How long an admitted turn may receive nothing from the engine before it
@@ -245,8 +244,6 @@ export interface TurnRunnerOptions {
   readonly defaultModel: Effect.Effect<string>;
   /** Whether an account operation is running, which a turn must not start during. */
   readonly accountBusy: Effect.Effect<boolean>;
-  /** Why this turn's proxied model requests failed, as fixed categories. */
-  readonly modelFailures: Pick<ModelFailuresService, 'since'>;
   /** The MCP connections the player added, whose tools telemetry keeps generic. */
   readonly isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>;
   /** How long an admitted turn may go without engine activity; defaults to `TURN_IDLE_TIMEOUT`. */
@@ -283,7 +280,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const capabilities = yield* CapabilitySettings;
   const telemetry = yield* UsageTelemetry;
   const publisher = yield* ReplyPublisher;
-  const { engine, ready, stopping, defaultModel, accountBusy, modelFailures } = options;
+  const { engine, ready, stopping, defaultModel, accountBusy } = options;
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? TURN_IDLE_TIMEOUT);
   const idleMinutes = Math.round(Duration.toMillis(idleTimeout) / 60_000) || 1;
 
@@ -380,8 +377,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         let preparedMs: number | undefined;
         let admittedMs: number | undefined;
         let firstTextMs: number | undefined;
-        // Failure paths clear chat.agentSession before telemetry reads which session failed.
-        let agentSession: string | undefined;
+        // How the engine failed the turn, which says why its model request failed.
+        let engineFailure: TurnFailed | undefined;
         usageLimited.delete(id);
         cancelled.delete(id);
         const generation = Symbol();
@@ -562,7 +559,6 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             return next;
           });
           const events = sendChatTurn(engine, sent, sessionId, input);
-          agentSession = sessionId;
           yield* assertCurrent;
           admittedMs = Math.round(yield* millisSince(started));
           yield* session.commit;
@@ -581,6 +577,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             yield* edit((chat) => ({ ...chat, tipSkipped: parts.noTip }));
           }
           if (Option.isSome(failed)) {
+            engineFailure = failed.value;
             return yield* resultFailed(failed.value);
           }
           const settledAt = yield* Clock.currentTimeMillis;
@@ -707,8 +704,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
               ? {
                   provider: yield* models.provider(model),
                   failureKind:
-                    outcome === 'failed' || outcome === 'timeout'
-                      ? yield* modelFailures.since(agentSession, started)
+                    (outcome === 'failed' || outcome === 'timeout') && engineFailure
+                      ? turnFailureKind(engineFailure)
                       : undefined,
                 }
               : {}),
