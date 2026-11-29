@@ -945,9 +945,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] The turn runner's default message id comes from `node:crypto`'s
       `randomUUID`; `SecureRandom.uuidV4` needs the runner's layer to provide it,
       as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495)).
-- [ ] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
+- [x] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
       Nothing reaches it today, because WoWSims requests have no such field
-      ([#356](https://github.com/fedeya/wisp-ai/pull/356)).
+      ([#356](https://github.com/fedeya/wisp-ai/pull/356), done in [#515](https://github.com/fedeya/wisp-ai/pull/515)). It drops the key under any parse
+      options, as zod did, and still decodes the value under it.
 - [x] Reply presentation: a reference keyed `toString`, `valueOf` or
       `hasOwnProperty` was rejected as "already identifies something else",
       because `validatePresentation` read a plain object through its
@@ -1028,14 +1029,18 @@ its description; it is added here, with a link to that PR, after the PR merges.
       tool or model call that arrives while the turns drain now reaches the host
       until the turn is interrupted, where closing the agent server refused it
       ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
-- [ ] Desktop API: three differences from Hono. A request without
+- [x] Desktop API: three differences from Hono. A request without
       `content-type` has its body parsed as JSON, where Hono ignored it and
       decoded `{}`, and a JSON request with another `content-type` answers 415 as
       text, where Hono decoded `{}`; a chunked body over 100 kB answers 400 with
       the body reader's message instead of "Request is too large" (a body with
       `Content-Length` answers as before); and a reply that fails its own schema
       is a 500, where Hono sent it and the webview rejected it. The Rust host
-      always sends `application/json` ([#414](https://github.com/fedeya/wisp-ai/pull/414)).
+      always sends `application/json` ([#414](https://github.com/fedeya/wisp-ai/pull/414), done in [#510](https://github.com/fedeya/wisp-ai/pull/510)). Decided: a body
+      without `content-type` stays read as JSON and another type answers
+      `400 { error }` instead of the text 415, so the host can show it; a chunked
+      body over the limit answers "Request is too large" again; and an invalid
+      reply stays a 500, now `{ error }` and logged as `desktop.reply_invalid`.
 - [ ] Snapshot publishing: `invalidate` still follows what has no change stream
       (the app update and the game's reports; the flags, health checks and
       engine readiness became publisher change streams in [#465](https://github.com/fedeya/wisp-ai/pull/465)), and
