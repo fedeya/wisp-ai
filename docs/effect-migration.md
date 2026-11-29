@@ -894,11 +894,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       the preview in the session, or on the chat's view, would make every tell
       follow a stored change ([#487](https://github.com/fedeya/wisp-ai/pull/487), done in [#544](https://github.com/fedeya/wisp-ai/pull/544)). `Session.replyPreviews`
       holds them, stored with the chat by `SessionState.stageReply`.
-- [ ] The undo button's preview: after a settings action, "Undo changes"
+- [x] The undo button's preview: after a settings action, "Undo changes"
       reached the reply's preview through an array the preview's shallow copy
       shared with the message. `reviseReplyMessage` adds it to the shown preview
       explicitly now; when the last preview was taken from an equal but different
-      array, the button shows where it did not before ([#487](https://github.com/fedeya/wisp-ai/pull/487)).
+      array, the button shows where it did not before ([#487](https://github.com/fedeya/wisp-ai/pull/487), done in [#547](https://github.com/fedeya/wisp-ai/pull/547)).
+      A turn's previews end with the turn, so a reply changed after it shows itself
+      and the button always shows.
 - [ ] The turn runner's default message id comes from `node:crypto`'s
       `randomUUID`; `SecureRandom.uuidV4` needs the runner's layer to provide it,
       as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495)).
