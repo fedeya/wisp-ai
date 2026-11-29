@@ -6,8 +6,7 @@ import * as Environment from './environment.ts';
 
 /**
  * The agent's settings from the environment its process starts with, read
- * once. What the host registers with `setAgentHost` takes precedence where both
- * name the same thing.
+ * once.
  */
 export class AgentConfig extends Context.Service<
   AgentConfig,

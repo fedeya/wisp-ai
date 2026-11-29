@@ -2,6 +2,16 @@
 import { Context, Effect, Layer, Stream, SubscriptionRef } from 'effect';
 import type { Chat } from './chat.ts';
 
+export {
+  agentCall,
+  agentChat,
+  finishing,
+  hostFailure,
+  presentation as makeAgentPresentation,
+  requireEnabled,
+  ToolCallRefused,
+  withinLimit,
+} from './agent-calls.ts';
 export { chatSchema } from './chat.ts';
 export type { Activity, Chat, ChatStatus, Message, ReplyPart } from './chat.ts';
 

@@ -255,7 +255,7 @@ ns.Locales.esES = {
     ["memory.character"] = "Personaje",
     ["memory.editTitle"] = "Editar recuerdo guardado",
     ["integrations.title"] = "Integraciones",
-    ["integrations.waiting"] = "Esperando al bridge...",
+    ["integrations.waiting"] = "Esperando al servidor...",
     ["integrations.savingChanges"] = "Guardando cambios...",
     ["integrations.hint"] = "Las nuevas llamadas usan estos ajustes. Las que están en curso pueden terminar.",
 
@@ -286,7 +286,7 @@ ns.Locales.esES = {
     ["link.viewQuest"] = "Haz clic para ver la misión. Mayús+clic para enlazarla.",
 
     -- Message rows
-    ["message.waitingBridge"] = "Esperando al bridge",
+    ["message.waitingBridge"] = "Esperando al servidor",
     ["message.retry"] = "Reintentar",
     ["message.toolInput"] = "Entrada",
     ["message.toolResult"] = "Resultado",

@@ -1,5 +1,8 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Context, Schema } from 'effect';
+import type { Effect } from 'effect';
+import type { HostError } from '../execution/engine-errors.ts';
+import type { HostReading } from './host-reading.ts';
 import { nodeError, UIKey, uiNode } from './ui-schema.ts';
 import { referenceSchema } from './rich-reference.ts';
 import {
@@ -86,3 +89,12 @@ export type Panel = typeof panelContent.Type & {
   /** The pre-GUID key this panel moved from, so the addon can keep its saved layout. */
   formerKey?: string;
 };
+
+/** The persistent panels of a session's character, which the host stores and shows. */
+export class Service extends Context.Service<
+  Service,
+  {
+    /** Lists, reads, saves or removes a panel; the result is what the model reads. */
+    readonly manage: (session: string, input: PanelInput) => Effect.Effect<HostReading, HostError>;
+  }
+>()('@wisp/agent/Panels') {}
