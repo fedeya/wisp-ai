@@ -20,10 +20,10 @@ import {
   httpFailureKind,
   ModelConnectionError,
   ModelConnections,
-  ModelFailures,
+  makeModelFailures,
   ModelRequestError,
 } from '#/models';
-import type { ModelProvider } from '#/models';
+import type { ModelFailuresService, ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
 import { currentChat, sessionState } from '../session-fixture.ts';
 
@@ -87,7 +87,7 @@ interface FixtureOptions {
   readonly titlesEnabled?: boolean;
   readonly defaultModel?: string;
   readonly idleTimeout?: Duration.Input;
-  readonly modelFailures?: ModelFailures;
+  readonly modelFailures?: ModelFailuresService;
   readonly provider?: (model: string) => ModelProvider | undefined;
 }
 
@@ -182,7 +182,7 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     stopping,
     defaultModel: Effect.succeed(options.defaultModel ?? 'model'),
     accountBusy: Effect.sync(() => accountBusy()),
-    modelFailures: options.modelFailures ?? new ModelFailures(),
+    modelFailures: options.modelFailures ?? (yield* makeModelFailures),
     isCustomMcpConnection: () => Effect.succeed(false),
     ...(options.idleTimeout ? { idleTimeout: options.idleTimeout } : {}),
   }).pipe(Scope.provide(scope), Effect.provide(services));
@@ -993,7 +993,7 @@ describe('TurnRunner', () => {
     'chat telemetry names the provider and why its own model requests failed during the turn',
     () =>
       Effect.gen(function* () {
-        const failures = new ModelFailures();
+        const failures = yield* makeModelFailures;
         const connection = '00000000-0000-4000-8000-000000000001';
         const connectionModel = 'connection:' + connection + ':private-model';
         const f = yield* fixture({
@@ -1007,7 +1007,8 @@ describe('TurnRunner', () => {
         const failedTurn = failedWith(providerError('Private provider error', { code: 'unknown' }));
 
         // A failure from an earlier turn is not this turn's cause.
-        failures.record('eve', 'rate_limited');
+        yield* failures.record('eve', 'rate_limited');
+        yield* TestClock.adjust('1 millis');
         f.send.mockResolvedValueOnce(failedTurn);
         yield* f.run('Private question');
         expect(f.lastChat()).toMatchObject({
@@ -1018,9 +1019,9 @@ describe('TurnRunner', () => {
         });
 
         f.send.mockImplementationOnce(async () => {
-          failures.record('eve', httpFailureKind(404));
+          await f.runPromise(failures.record('eve', httpFailureKind(404)));
           // Another chat's failure on the same connection is not this turn's.
-          failures.record('other-eve-session', 'rate_limited');
+          await f.runPromise(failures.record('other-eve-session', 'rate_limited'));
           return failedTurn;
         });
         yield* f.run('Private question');
@@ -1033,7 +1034,7 @@ describe('TurnRunner', () => {
 
         // A retried request that later succeeded does not mark a completed turn.
         f.send.mockImplementationOnce(async () => {
-          failures.record('eve', 'provider_error');
+          await f.runPromise(failures.record('eve', 'provider_error'));
           return delivered([]);
         });
         yield* f.run('Private question');

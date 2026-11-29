@@ -27,7 +27,7 @@ import { McpManager, McpTools } from '@wisp/agent/mcp';
 import { AccountOperations } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { defaultModel } from '#/chat';
-import { LatestFailures } from '#/models';
+import { ModelFailures } from '#/models';
 import * as AppConfig from '#/platform/config';
 import { errorMessage } from '#/platform/errors';
 import { Lifecycle } from '#/platform/lifecycle';
@@ -78,7 +78,7 @@ export const layer = Layer.effectContext(
     const ready = yield* EngineReady;
     const { stopping } = yield* Lifecycle;
     const accounts = yield* AccountOperations;
-    const failures = yield* LatestFailures;
+    const failures = yield* ModelFailures;
     const { paths } = yield* AppConfig.AppConfig;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
