@@ -175,6 +175,22 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
       }),
   );
 
+  it.effect('imports a panel with its saved keys in order, and the filled-in ones after', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* temporaryDatabase;
+      const { references: _references, bindings: _bindings, ...bare } = panel;
+      yield* fs.writeFileString(
+        path.join(path.dirname(file), 'panels.json'),
+        JSON.stringify([{ ...bare, extension: 'keep' }]),
+      );
+      yield* runImport(file);
+      expect(inspect(file, (db) => db.prepare('SELECT content FROM panels').get()?.content)).toBe(
+        JSON.stringify({ ui: panel.ui, extension: 'keep', bindings: [], references: {} }),
+      );
+    }),
+  );
+
   for (const [invalid, reason] of [
     ['null', 'Expected array'],
     // Schema's message, where the JSON.parse in Effect.try read "An error occurred in Effect.try".

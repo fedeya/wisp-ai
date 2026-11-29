@@ -101,15 +101,13 @@ const readProductFiles = Effect.fnUntraced(function* (file: string) {
   );
   const validatedPanels = yield* decodeSavedPanels(panelData);
   // A panel keeps its keys and values as saved, in their order, with the
-  // bindings and references the schema filled in. The decoded panel in the
-  // middle only gives the value its type: the saved one is spread over it.
-  const importedPanels = validatedPanels.map((panel, i) => ({
-    ...panelData[i],
-    ...panel,
-    ...panelData[i],
-    bindings: panel.bindings,
-    references: panel.references,
-  }));
+  // bindings and references the schema filled in, after them when it had
+  // none. The first spreads set that key order; the decoded panel only gives
+  // the value its type, and the saved one is spread over it again.
+  const importedPanels = validatedPanels.map((panel, i) => {
+    const filled = { bindings: panel.bindings, references: panel.references };
+    return { ...panelData[i], ...filled, ...panel, ...panelData[i], ...filled };
+  });
   const names = yield* fs
     .readDirectory(path.join(root, 'memory'))
     .pipe(Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeed([])));
