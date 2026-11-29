@@ -5,7 +5,7 @@ import { KeyedRecord, withDefault } from '../contract/tool-inputs.ts';
 import type { ToolStub, ToolStubOutcome } from '../contract/engine-config.ts';
 import type { AuthoredSkill } from '../wisp/content.ts';
 import { effectToolInput, SKILL, ToolError } from '../tools/tool.ts';
-import type { ToolDefinition, TurnTool } from '../tools/tool.ts';
+import type { ToolInput, ToolLabels, TurnTool } from '../tools/tool.ts';
 
 /** A fixture's answer as the tool's: its response, or its failure for the model to read. */
 export const stubbed = (outcome: ToolStubOutcome): Effect.Effect<unknown, ToolError> =>
@@ -36,7 +36,7 @@ export interface DeferredTool {
   name: string;
   description: string;
   inputSchema: unknown;
-  label?: ToolDefinition['label'];
+  labels?: ToolLabels;
   run: (
     input: DeferredInput,
     call: { session: string; callId: string },
@@ -75,11 +75,11 @@ export function searchTools(tools: DeferredTool[], query: string, limit = 8) {
 }
 
 // What tool_search shows for a deferred tool: its input's JSON Schema, in draft 2020-12.
-const jsonSchema = (schema: ToolDefinition['inputSchema']) =>
+const jsonSchema = (schema: ToolInput<unknown, unknown>) =>
   schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
 
 /** `input` as `name` takes it, or why it does not match, as the model reads it. */
-const parseInput = (name: string, schema: ToolDefinition['inputSchema'], input: unknown) =>
+const parseInput = <Input>(name: string, schema: ToolInput<unknown, Input>, input: unknown) =>
   schema
     .decode(input)
     .pipe(
@@ -91,21 +91,21 @@ const parseInput = (name: string, schema: ToolDefinition['inputSchema'], input: 
 
 /** An authored tool as tool_call runs it: input validated against its schema, then executed. */
 export function authored(name: string, tool: TurnTool, stub?: ToolStub): DeferredTool {
-  return {
+  return tool.use((definition) => ({
     name,
-    description: tool.description,
-    inputSchema: jsonSchema(tool.inputSchema),
-    label: tool.label,
+    description: definition.description,
+    inputSchema: jsonSchema(definition.inputSchema),
+    labels: tool.labels,
     run: (input, call) =>
-      parseInput(name, tool.inputSchema, input).pipe(
+      parseInput(name, definition.inputSchema, input).pipe(
         Effect.flatMap((parsed) => {
           const fixture = stub?.(name, parsed);
           return fixture
             ? stubbed(fixture)
-            : tool.execute(parsed, { session: { id: call.session }, callId: call.callId });
+            : definition.execute(parsed, { session: { id: call.session }, callId: call.callId });
         }),
       ),
-  };
+  }));
 }
 
 /**
@@ -130,7 +130,7 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const run = <A>(call: () => Effect.Effect<A, ToolError>, callSignal: AbortSignal | undefined) =>
     runPromise(Effect.suspend(call), { signal: callSignal ?? signal });
-  const labels = new Map<string, ToolDefinition['label']>();
+  const labels = new Map<string, ToolLabels>();
   const deferred = new Map(options.deferred.map((entry) => [entry.name, entry]));
   // tool_call also reaches direct tools, for a model that routes every call through it.
   const callable = new Map([
@@ -138,20 +138,22 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
     ...Object.entries(direct).map(([name, entry]) => [name, authored(name, entry, stub)] as const),
   ]);
   const tools: ToolSet = {};
-  for (const [name, definition] of Object.entries(direct)) {
-    labels.set(name, definition.label);
-    const toModelOutput = definition.toModelOutput;
-    tools[name] = tool({
-      description: definition.description,
-      inputSchema: definition.inputSchema,
-      execute: (input: unknown, context) =>
-        run(() => {
-          const fixture = stub?.(name, input);
-          return fixture
-            ? stubbed(fixture)
-            : definition.execute(input, { session: { id: session }, callId: context.toolCallId });
-        }, context.abortSignal),
-      ...(toModelOutput ? { toModelOutput: ({ output }) => toModelOutput(output) } : {}),
+  for (const [name, entry] of Object.entries(direct)) {
+    labels.set(name, entry.labels);
+    tools[name] = entry.use((definition) => {
+      const toModelOutput = definition.toModelOutput;
+      return tool({
+        description: definition.description,
+        inputSchema: definition.inputSchema,
+        execute: (input, context) =>
+          run((): Effect.Effect<unknown, ToolError> => {
+            const fixture = stub?.(name, input);
+            return fixture
+              ? stubbed(fixture)
+              : definition.execute(input, { session: { id: session }, callId: context.toolCallId });
+          }, context.abortSignal),
+        ...(toModelOutput ? { toModelOutput: ({ output }) => toModelOutput(output) } : {}),
+      });
     });
   }
   if (skills.length) {

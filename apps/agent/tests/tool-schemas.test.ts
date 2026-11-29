@@ -2,7 +2,8 @@
 import { expect, it } from '@effect/vitest';
 import { asSchema } from 'ai';
 import { Effect } from 'effect';
-import type { ToolDefinition, TurnTool } from '../src/tools/tool.ts';
+import { defineTool } from '../src/tools/tool.ts';
+import type { Tool, TurnTool } from '../src/tools/tool.ts';
 import { authored, assembleTools } from '../src/execution/turn-tools.ts';
 import { authoredTools } from '../src/wisp/tool-registry.ts';
 
@@ -12,10 +13,12 @@ import { authoredTools } from '../src/wisp/tool-registry.ts';
  */
 const modelInputSchema = Effect.fnUntraced(function* (
   name: string,
-  definition: ToolDefinition,
+  authoredTool: Tool,
 ): Effect.fn.Return<unknown, unknown, never> {
   // Only the schema is read; the tool never runs.
-  const tool: TurnTool = { ...definition, execute: () => Effect.die(new Error('Not run')) };
+  const tool: TurnTool = authoredTool.use((definition) =>
+    defineTool({ ...definition, execute: () => Effect.die(new Error('Not run')) }),
+  );
   if (tool.deferred) return authored(name, tool).inputSchema;
   const { tools } = yield* assembleTools({
     session: 'session',

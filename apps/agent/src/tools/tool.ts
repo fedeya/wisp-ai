@@ -1,7 +1,7 @@
-// @effect-migrated allow=typescript/no-explicit-any: ToolDefinition is invariant in Input and Output (execute and label read them, inputSchema and execute produce them), so a record of differently typed tools erases them with any
+// @effect-migrated
 import type { JSONValue, ToolResultPart } from 'ai';
-import { Duration, Effect, JsonSchema, Schema, SchemaIssue } from 'effect';
-import type { SchemaAST } from 'effect';
+import { Duration, Effect, JsonSchema, Option, Result, Schema, SchemaIssue } from 'effect';
+import type { Context, SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
 import type * as Game from '../contract/game.ts';
 import type * as WebFetch from '../integrations/web/web-fetch.ts';
@@ -80,11 +80,15 @@ export const hostDeadline =
 export type ToolModelOutput = ToolResultPart['output'];
 
 /**
- * A tool the model may call. `execute` fails with a `ToolError`, which the
- * model reads, and needs the services `R`: an authored tool reads
- * `ToolServices`, which the toolbox binds, so the tools of a turn need none.
+ * A tool the model may call, as its author writes it. `execute` fails with a
+ * `ToolError`, which the model reads, and needs the services `R`: an authored
+ * tool reads `ToolServices`, which the toolbox binds. `defineTool` turns it
+ * into a `Tool`, which no longer shows `Input` and `Output`.
+ *
+ * What reaches `toModelOutput` and a completed label is the call's output,
+ * or the response an eval's fixture gave instead, so they read it as `unknown`.
  */
-export interface ToolDefinition<Input = any, Output = any, R = ToolServices> {
+export interface ToolDefinition<Input, Output, R = ToolServices> {
   description: string;
   inputSchema: ToolInput<unknown, Input>;
   outputSchema?: StandardSchemaV1<unknown, Output> & StandardJSONSchemaV1<unknown, Output>;
@@ -96,26 +100,64 @@ export interface ToolDefinition<Input = any, Output = any, R = ToolServices> {
   deferred?: boolean;
   /** The turn ends once the model calls this tool, without another model step. */
   endsTurn?: boolean;
-  /** Presentation-safe activity labels shown to the player. */
+  /**
+   * Presentation-safe activity labels shown to the player, from the call's
+   * decoded input. A call whose input does not decode shows none.
+   */
   label?: {
     start?: (input: Input) => string;
-    complete?: (input: Input, output: Output) => string;
+    complete?: (input: Input, output: unknown) => string;
   };
   execute: (input: Input, ctx: ToolContext) => Effect.Effect<Output, ToolError, R>;
   /** What the model sees instead of the full output. */
-  toModelOutput?: (output: Output) => ToolModelOutput;
-  /** Capability switch that must be on for the model to see the tool. */
-  capability?: string;
+  toModelOutput?: (output: unknown) => ToolModelOutput;
 }
 
-/** `Tool` with nothing left for its context to provide. */
-type Bound<Tool> =
-  Tool extends ToolDefinition<infer Input, infer Output, ToolServices>
-    ? ToolDefinition<Input, Output, never>
-    : never;
+/**
+ * A call's input: the AI SDK's decoded input of a direct call it validated, or
+ * the input the model sent, through `tool_call` or in a direct call the AI SDK
+ * rejected.
+ */
+export type CallInput = { readonly decoded: unknown } | { readonly sent: unknown };
+
+/** A tool's activity labels for a call; none when its input does not decode or the label throws. */
+export interface ToolLabels {
+  readonly start: (input: CallInput) => string | undefined;
+  readonly complete: (input: CallInput, output: unknown) => string | undefined;
+}
+
+/**
+ * A tool as the registry and a turn hold it, whatever its input and output:
+ * `use` hands its definition, with those types, to a caller that works for any.
+ */
+export interface Tool<R = ToolServices> {
+  readonly description: string;
+  readonly deferred: boolean;
+  readonly endsTurn: boolean;
+  /** Capability switch that must be on for the model to see the tool. */
+  readonly capability: string | undefined;
+  readonly labels: ToolLabels;
+  readonly use: <A>(open: <Input>(definition: ToolDefinition<Input, unknown, R>) => A) => A;
+}
 
 /** A tool of a turn: the toolbox bound its services, so it runs with the turn's context alone. */
-export type TurnTool = Bound<ToolDefinition>;
+export type TurnTool = Tool<never>;
+
+/** `label`, or none when it throws. */
+const safeLabel = (label: () => string | undefined) => Result.getOrUndefined(Result.try(label));
+
+/** `tool` running on `services`, so it needs nothing else. */
+export const bindTool = <R>(tool: Tool<R>, services: Context.Context<R>): TurnTool => ({
+  ...tool,
+  use: (open) =>
+    tool.use((definition) =>
+      open({
+        ...definition,
+        execute: (input, ctx) =>
+          definition.execute(input, ctx).pipe(Effect.provideContext(services)),
+      }),
+    ),
+});
 
 type Draft = 'draft-2020-12' | 'draft-07';
 const isDraft = (target: string): target is Draft =>
@@ -158,12 +200,14 @@ export class InvalidToolInput extends Schema.TaggedError<InvalidToolInput>()('In
 
 /**
  * A tool's input: a Standard Schema for the AI SDK, which validates direct
- * calls, and `decode` for calls through `tool_call`, which fails as `validate`
- * reports.
+ * calls, `decode` for calls through `tool_call`, which fails as `validate`
+ * reports, and `read` for the labels of a call.
  */
 export type ToolInput<Encoded, Type> = StandardSchemaV1<Encoded, Type> &
   StandardJSONSchemaV1<Encoded, Type> & {
     readonly decode: (input: unknown) => Effect.Effect<Type, InvalidToolInput>;
+    /** A call's input as this type: decoded input is checked, sent input decoded. */
+    readonly read: (input: CallInput) => Option.Option<Type>;
   };
 
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
@@ -177,6 +221,14 @@ export function effectToolInput<S extends Schema.ConstraintDecoder<unknown>>(
   // The options `validate` decodes with.
   const decodeOptions: SchemaAST.ParseOptions = { errors: 'all', ...parseOptions };
   const decodeInput = Schema.decodeUnknownEffect(schema);
+  const decodeSent = Schema.decodeUnknownOption(schema);
+  const isType = Schema.is(Schema.toType(schema));
+  const read = (input: CallInput): Option.Option<S['Type']> =>
+    'decoded' in input
+      ? isType(input.decoded)
+        ? Option.some(input.decoded)
+        : Option.none()
+      : decodeSent(input.sent, decodeOptions);
   const decode = (input: unknown) =>
     decodeInput(input, decodeOptions).pipe(
       Effect.mapError(
@@ -202,13 +254,29 @@ export function effectToolInput<S extends Schema.ConstraintDecoder<unknown>>(
       },
     },
     decode,
+    read,
   };
 }
 
+/** A tool from its definition; its labels read the call's decoded input. */
 export function defineTool<Input, Output, R = never>(
   definition: ToolDefinition<Input, Output, R>,
-): ToolDefinition<Input, Output, R> {
-  return definition;
+): Tool<R> {
+  const { start, complete } = definition.label ?? {};
+  const label = <A>(input: CallInput, text: ((input: Input) => A) | undefined) =>
+    Option.getOrUndefined(Option.map(definition.inputSchema.read(input), (read) => text?.(read)));
+  return {
+    description: definition.description,
+    deferred: definition.deferred ?? false,
+    endsTurn: definition.endsTurn ?? false,
+    capability: undefined,
+    labels: {
+      start: (input) => safeLabel(() => label(input, start)),
+      complete: (input, output) =>
+        safeLabel(() => label(input, complete && ((read) => complete(read, output)))),
+    },
+    use: (open) => open(definition),
+  };
 }
 
 export const toolOutput = {
