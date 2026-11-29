@@ -1,5 +1,5 @@
 import { ReplyProjection } from '../src/chat/replies/projection.ts';
-import { test, vi } from 'vitest';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { applyEvent } from '../src/chat/events.ts';
 import type { EngineEvent } from '@wisp/agent/engine';
@@ -17,9 +17,9 @@ function working(id: string, title: string) {
     get chat() {
       return chat;
     },
-    /** Applies `event`, and says whether the chat changed visibly. */
-    apply(event: EngineEvent) {
-      const applied = applyEvent(chat, event, parts);
+    /** Applies `event` at `now`, and says whether the chat changed visibly. */
+    apply(event: EngineEvent, now = 0) {
+      const applied = applyEvent(chat, event, parts, now);
       chat = applied.chat;
       return applied.changed;
     },
@@ -75,54 +75,48 @@ test.each([
 ])(
   'deltas every $interval ms coalesce into previews while all source is saved',
   ({ interval, expectedUpdates, visibleLength }) => {
-    vi.useFakeTimers();
-    try {
-      const f = working('chat', 'Test');
-      const gate = new SnapshotGate();
-      const delta = 'a';
-      let updates = 0;
-      for (let index = 0; index < 100; index++) {
-        vi.setSystemTime(index * interval);
-        f.apply({ type: 'content.delta', data: { partId: 'answer', kind: 'text', delta } });
-        if (gate.next(projectChats(f.state()))) {
-          updates++;
-        }
-      }
-      assert.equal(updates, expectedUpdates);
-      assert.equal(f.chat.messages[0].text, delta.repeat(100));
-      assert.equal(
-        projectChats(f.state()).chats[0].messages?.[0].text,
-        delta.repeat(visibleLength),
+    const f = working('chat', 'Test');
+    const gate = new SnapshotGate();
+    const delta = 'a';
+    let updates = 0;
+    for (let index = 0; index < 100; index++) {
+      f.apply(
+        { type: 'content.delta', data: { partId: 'answer', kind: 'text', delta } },
+        index * interval,
       );
-      assert.ok(!JSON.stringify(projectChats(f.state())).includes('rawReply'));
-      assert.equal(f.parts.flush(100 * interval + 600), true);
-      assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, delta.repeat(100));
-      assert.ok(gate.next(projectChats(f.state())));
-      f.apply({
+      if (gate.next(projectChats(f.state()))) {
+        updates++;
+      }
+    }
+    assert.equal(updates, expectedUpdates);
+    assert.equal(f.chat.messages[0].text, delta.repeat(100));
+    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, delta.repeat(visibleLength));
+    assert.ok(!JSON.stringify(projectChats(f.state())).includes('rawReply'));
+    assert.equal(f.parts.flush(100 * interval + 600), true);
+    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, delta.repeat(100));
+    assert.ok(gate.next(projectChats(f.state())));
+    f.apply(
+      {
         type: 'content.completed',
         data: { partId: 'answer', kind: 'text', value: delta.repeat(100) },
-      });
-      assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, 'a'.repeat(100));
-      assert.ok(gate.next(projectChats(f.state())));
-    } finally {
-      vi.useRealTimers();
-    }
+      },
+      99 * interval,
+    );
+    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, 'a'.repeat(100));
+    assert.ok(gate.next(projectChats(f.state())));
   },
 );
 
 test('long replies keep publishing partial previews beyond eight updates', () => {
-  vi.useFakeTimers();
-  try {
-    const f = working('long', 'Long reply');
-    const gate = new SnapshotGate();
-    for (let index = 0; index < 20; index++) {
-      vi.setSystemTime(index * 600);
-      f.apply({ type: 'content.delta', data: { partId: 'answer', kind: 'text', delta: 'a' } });
-      assert.ok(gate.next(projectChats(f.state())));
-      assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, 'a'.repeat(index + 1));
-      assert.equal(f.chat.messages[0].streaming, true);
-    }
-  } finally {
-    vi.useRealTimers();
+  const f = working('long', 'Long reply');
+  const gate = new SnapshotGate();
+  for (let index = 0; index < 20; index++) {
+    f.apply(
+      { type: 'content.delta', data: { partId: 'answer', kind: 'text', delta: 'a' } },
+      index * 600,
+    );
+    assert.ok(gate.next(projectChats(f.state())));
+    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, 'a'.repeat(index + 1));
+    assert.equal(f.chat.messages[0].streaming, true);
   }
 });

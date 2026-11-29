@@ -13,7 +13,7 @@ import {
   withinLimit,
 } from '#/session';
 import { PresentationFailed } from '#/turns';
-import { newChat, ReplyProjection } from '#/chat';
+import { makeTurnReply, newChat } from '#/chat';
 import type { Chat } from '#/session';
 import { currentChat, sessionState } from '../session-fixture.ts';
 
@@ -117,18 +117,22 @@ it.effect('presentations reach the running turn of the session’s chat only', (
       agentSession: 'eve',
     };
     const session = sessionState({ ...initialSession([chat]), activeTransport: 'addon' });
-    /** Stores what `f` makes of the chat, as the turn does with its projection. */
-    const edit = (f: (chat: Chat) => Chat) => session.updateChat(chat.id, f);
-    const projection = new ReplyProjection();
+    const turn = yield* makeTurnReply(chat).pipe(Effect.provideService(SessionState, session));
     const presented: string[] = [];
     const reply = yield* makeAgentPresentation((_chat, callId, input) =>
       Effect.sync(() => presented.push(callId)).pipe(
-        Effect.andThen(projection.acceptPresentation(callId, input)),
+        Effect.andThen(turn.accept(callId, input)),
         Effect.mapError(({ message }) => new PresentationFailed({ message })),
       ),
     ).pipe(Effect.provideService(SessionState, session));
     const input = presentation({ references: { nova: { kind: 'spell', id: 122, label: 'Nova' } } });
-    yield* Effect.addFinalizer(() => edit((chat) => projection.finish(chat)));
+    yield* Effect.addFinalizer(() => turn.finish);
+    /** The engine's event for the presentation call `callId`. */
+    const call = (type: string, callId: string, data: Record<string, unknown> = {}) =>
+      turn.apply({
+        type,
+        data: { callId, capability: { kind: 'tool', name: 'wisp__present_ui' }, ...data },
+      });
 
     expect(yield* failureText(reply.present('other', 'one', input))).toBe(
       'No active connection for this character',
@@ -139,11 +143,11 @@ it.effect('presentations reach the running turn of the session’s chat only', (
     );
     yield* session.update((state) => ({ ...state, activeTransport: 'addon' }));
     expect(presented).toEqual([]);
-    yield* edit((chat) => projection.requestPresentation(chat, 'one'));
+    yield* call('call.requested', 'one');
     const accepted = yield* reply.present('eve', 'one', input);
     expect(accepted).toEqual(input);
-    yield* edit((chat) => projection.settlePresentation(chat, 'one', accepted, true));
-    yield* edit((chat) => projection.requestPresentation(chat, 'two'));
+    yield* call('call.settled', 'one', { output: accepted, outcome: 'completed' });
+    yield* call('call.requested', 'two');
     expect(
       yield* failureText(
         reply.present(

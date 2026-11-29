@@ -26,7 +26,7 @@ function turn(fields: Partial<Chat> = {}) {
       chat = f(chat);
     },
     apply(event: EngineEvent, parts: ReplyProjection) {
-      chat = applyEvent(chat, event, parts).chat;
+      chat = applyEvent(chat, event, parts, 0).chat;
     },
   };
 }
@@ -144,28 +144,32 @@ test('new-format event history reconstructs historical tool calls without duplic
     ],
     activity: [],
   };
-  const restored = rebuildHistory(chat, [
-    { type: 'delivery.consumed', data: { parts: [{ kind: 'text', text: 'Question' }] } },
-    {
-      type: 'call.requested',
-      data: { callId: 'tool', capability: { name: 'query_character', kind: 'tool' } },
-    },
-    { type: 'call.settled', data: { callId: 'tool', outcome: 'completed' } },
-    {
-      type: 'content.completed',
-      data: {
-        partId: 'answer',
-        kind: 'text',
-        phase: 'reply',
-        value: 'Answer',
+  const restored = rebuildHistory(
+    chat,
+    [
+      { type: 'delivery.consumed', data: { parts: [{ kind: 'text', text: 'Question' }] } },
+      {
+        type: 'call.requested',
+        data: { callId: 'tool', capability: { name: 'query_character', kind: 'tool' } },
       },
-    },
-  ]);
+      { type: 'call.settled', data: { callId: 'tool', outcome: 'completed' } },
+      {
+        type: 'content.completed',
+        data: {
+          partId: 'answer',
+          kind: 'text',
+          phase: 'reply',
+          value: 'Answer',
+        },
+      },
+    ],
+    0,
+  );
   assert.deepEqual(
     restored?.map((m) => m.role),
     ['user', 'tool', 'assistant'],
   );
-  assert.equal(rebuildHistory(chat, []), null);
+  assert.equal(rebuildHistory(chat, [], 0), null);
 });
 
 test('a turn that stops mid-call leaves no call running', () => {

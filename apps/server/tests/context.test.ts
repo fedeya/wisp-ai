@@ -281,9 +281,11 @@ test('a turn keeps the message as written apart from its context, and history ma
   assert.doesNotMatch(JSON.stringify(packed), /needsTitle/);
   // The engine reports the message as written, which history matches against.
   assert.equal(
-    rebuildHistory(chat, [
-      { type: 'delivery.consumed', data: { parts: [{ kind: 'text', text: packed.text }] } },
-    ])?.[0].text,
+    rebuildHistory(
+      chat,
+      [{ type: 'delivery.consumed', data: { parts: [{ kind: 'text', text: packed.text }] } }],
+      0,
+    )?.[0].text,
     text,
   );
 });
@@ -305,11 +307,13 @@ test('conversation naming updates stay out of game activity and titles are bound
       data: { callId: 'title', capability: { name: 'wisp__set_conversation_title', kind: 'tool' } },
     },
     parts,
+    0,
   ).chat;
   const settled = applyEvent(
     requested,
     { type: 'call.settled', data: { callId: 'title', outcome: 'completed' } },
     parts,
+    0,
   ).chat;
   assert.deepEqual(settled.activity, []);
   assert.deepEqual(settled.messages, []);
