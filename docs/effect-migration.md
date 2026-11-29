@@ -857,7 +857,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
       parse ([#341](https://github.com/fedeya/wisp-ai/pull/341)). The tests that pin the failure change with
       it: `search.json` in `web-search.test.ts` [#343](https://github.com/fedeya/wisp-ai/pull/343), the telemetry file in
       `usage.test.ts` [#353](https://github.com/fedeya/wisp-ai/pull/353), and `platform/json-file.test.ts`.
-- [ ] Tool schemas: drop `effectToolInput`'s `layout: 'zod'`, now that every
+- [x] Tool schemas: drop `effectToolInput`'s `layout: 'zod'`, now that every
       family is on `Schema`, and send the model Effect's own JSON Schema. The shim
       rewrites it as zod wrote it: zod's keyword order, `properties: {}` on every
       object without properties, and no `additionalProperties: true`. One
@@ -865,7 +865,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `Const`, `DiscriminatedUnion` and the `zodJsonSchemaKey` marker in
       `contract/tool-inputs.ts`, the `const` and `oneOf` rewrites in
       `zodLayoutObject`, and the other zod wording there (`StringRecord`,
-      `KeyedRecord`, `Described`) ([#346](https://github.com/fedeya/wisp-ai/pull/346), [#352](https://github.com/fedeya/wisp-ai/pull/352), [#356](https://github.com/fedeya/wisp-ai/pull/356), [#363](https://github.com/fedeya/wisp-ai/pull/363)).
+      `KeyedRecord`, `Described`) ([#346](https://github.com/fedeya/wisp-ai/pull/346), [#352](https://github.com/fedeya/wisp-ai/pull/352), [#356](https://github.com/fedeya/wisp-ai/pull/356), [#363](https://github.com/fedeya/wisp-ai/pull/363), done in [#513](https://github.com/fedeya/wisp-ai/pull/513)).
+      Tagged unions read as `anyOf` with one-value `enum`s, and a keyed record's
+      values sit under `patternProperties`; the evals pass 9/9 before and after.
+      `KeyedRecord` and `LimitedString` stay, since they decode differently
+      from the plain schema.
 - [ ] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
   - [ ] The startup read of chats takes `BEGIN IMMEDIATE`; every write
         transaction already does, and the read stays deferred.
