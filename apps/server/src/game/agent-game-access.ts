@@ -5,22 +5,23 @@ import {
   inspectionSchema,
   itemSourcesInput,
 } from '@wisp/agent/contract/game-inspection';
+import { HostError } from '@wisp/agent/engine';
 import { Effect, Schema } from 'effect';
 import {
   inspectionResults,
   gameReading,
   itemSourcesResult,
   type GameInspection,
-} from '@wisp/agent/game-access';
-import * as Game from '@wisp/agent/game-access';
+} from '@wisp/agent/contract/game';
+import * as Game from '@wisp/agent/contract/game';
 import { actionParseOptions, actionSchema, actionTools } from '@wisp/agent/contract/game-actions';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { expectedCharacter } from '@wisp/protocol/character-key';
-import type * as McpManager from '@wisp/agent/mcp-manager';
-import * as Everloot from '@wisp/agent/everloot';
+import type { McpManager } from '@wisp/agent/mcp';
+import { Everloot } from '@wisp/agent/mcp';
 import type { Connection, GameCall } from '@wisp/wow-bridge';
-import type { Chat } from '../chat/events.ts';
-import { queryCharacterSections } from '../chat/context.ts';
+import { queryCharacterSections } from '#/chat';
+import type { Chat } from '#/session';
 import { searchGear } from '../integrations/gear-search.ts';
 import { itemSources } from '../integrations/item-sources.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
@@ -64,6 +65,8 @@ interface Dependencies {
   mcpManager: Pick<McpManager.Interface, 'call'>;
 }
 
+/** A failure of the game port: the agent reads the message of the error it carries. */
+const hostFailure = Effect.mapError((cause: unknown) => new HostError({ cause }));
 const asError = (cause: unknown) =>
   cause instanceof Error ? cause : new Error(errorMessage(cause));
 const parseReading = Schema.decodeUnknownEffect(gameReading);
@@ -134,7 +137,7 @@ export function make(deps: Dependencies) {
         try: (signal) => readLoadedItems(() => run(read, { signal }), signal),
         catch: asError,
       }).pipe(Effect.flatMap(decode));
-    });
+    }, hostFailure);
   };
 
   const gearSearchMethod = <K extends 'search_armor' | 'search_weapons'>(kind: K) =>
@@ -170,7 +173,7 @@ export function make(deps: Dependencies) {
           ),
         catch: asError,
       }).pipe(Effect.tap(Schema.decodeUnknownEffect(inspectionResults[kind])));
-    });
+    }, hostFailure);
 
   return Game.Service.of({
     readCharacter: Effect.fn('GameAccess.readCharacter')(function* (session, input, refresh) {
@@ -190,7 +193,7 @@ export function make(deps: Dependencies) {
           ),
         catch: asError,
       });
-    }),
+    }, hostFailure),
     itemSources: Effect.fn('GameAccess.itemSources')(function* (session, input) {
       const { itemIds } = yield* decodeItemSources(input, rejectUnknownKeys);
       const { request } = yield* authorize(session, 'item_sources');
@@ -215,7 +218,7 @@ export function make(deps: Dependencies) {
           ),
         catch: asError,
       }).pipe(Effect.tap(Schema.decodeUnknownEffect(itemSourcesResult)));
-    }),
+    }, hostFailure),
     readSettings: inspectionMethod('settings', inspectionResults.settings),
     findNpcLocations: inspectionMethod('npc_locations', inspectionResults.npc_locations),
     readQuestieQuest: inspectionMethod('questie_quest', inspectionResults.questie_quest),
@@ -249,6 +252,6 @@ export function make(deps: Dependencies) {
         kind: 'act',
         action: { ...action, expectedCharacter: expectedCharacter(character) },
       }).pipe(Effect.flatMap(parseReading));
-    }),
+    }, hostFailure),
   });
 }

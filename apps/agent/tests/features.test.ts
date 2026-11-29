@@ -2,9 +2,8 @@ import { expect, it } from '@effect/vitest';
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
-import * as AgentConfig from '../src/host/agent-config.ts';
-import { setAgentHost } from '../src/host/agent-host.ts';
-import * as Capabilities from '../src/host/capabilities.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
 
 const platform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
@@ -54,19 +53,5 @@ it.effect('every flag is off without a published file or features', () =>
     expect(yield* featureEnabled('new_panel')).toBe(false);
     expect(yield* featureEnabled('new_panel', '')).toBe(false);
     expect(yield* featureEnabled('new_panel', yield* capabilities({ enabled: {} }))).toBe(false);
-  }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
-it.effect("the host's capability file takes precedence over the environment's", () =>
-  Effect.gen(function* () {
-    const environment = yield* capabilities({ enabled: {}, features: { new_panel: false } });
-    const host = yield* capabilities({ enabled: {}, features: { new_panel: true } }, 'host.json');
-    yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        setAgentHost({ origin: 'http://127.0.0.1:1', token: 'test-token', capabilitiesFile: host }),
-      ),
-      () => Effect.sync(() => setAgentHost(undefined)),
-    );
-    expect(yield* featureEnabled('new_panel', environment)).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

@@ -2,7 +2,7 @@ import { Schema } from 'effect';
 import { providerDefinitions, providerId, type ProviderId } from '@wisp/protocol/providers';
 import Icon from '../ui/Icon';
 
-const featured = {
+const featured: Partial<Record<ProviderId, { name: string; description: string }>> = {
   openai: { name: 'ChatGPT', description: 'Subscription or API key' },
   anthropic: { name: 'Claude', description: 'Anthropic API key' },
   google: { name: 'Gemini', description: 'Google API key' },
@@ -12,11 +12,17 @@ const featured = {
   alibaba: { name: 'Qwen', description: 'Alibaba Cloud API key' },
   moonshotai: { name: 'Kimi', description: 'Moonshot API key' },
   minimax: { name: 'MiniMax', description: 'MiniMax API key' },
-} satisfies Partial<Record<ProviderId, { name: string; description: string }>>;
-
-export const featuredProviders = Object.keys(featured) as (keyof typeof featured)[];
+};
 
 const isProviderId = Schema.is(providerId);
+
+export const featuredProviders = Object.keys(featured).filter(isProviderId);
+
+/** The registry entry of a provider, which every `ProviderId` has. */
+export function providerDefinition(id: ProviderId) {
+  return providerDefinitions.find((provider) => provider.id === id);
+}
+
 const modelProviderAliases = new Map<string, ProviderId>([
   ['mistralai', 'mistral'],
   ['moonshot', 'moonshotai'],
@@ -39,12 +45,10 @@ export function modelProvider(provider: ProviderId, modelId: string): ProviderId
 }
 
 export function providerPresentation(id: ProviderId) {
-  const definition = providerDefinitions.find((provider) => provider.id === id)!;
-  const entry = (featured as Partial<Record<ProviderId, { name: string; description: string }>>)[
-    id
-  ];
+  const definition = providerDefinition(id);
+  const entry = featured[id];
   return {
-    name: entry?.name ?? definition.name,
+    name: entry?.name ?? definition?.name ?? id,
     description:
       entry?.description ?? (id === 'compatible' ? 'Local or custom endpoint' : 'API key'),
   };

@@ -344,7 +344,7 @@ Replace the example with the folder containing `Wow.exe`. Installation updates `
 
 The Wisp server runs alongside Desktop. It composes the agent, storage, the WoW bridge and the Desktop API in one backend process. The WoW bridge exchanges data with the addon; the `game/` module connects that transport to Wisp's state and workflows. Desktop goes through its native host to call the API.
 
-The server prefers loopback **43187** for the agent RPC/model endpoint and **43190** for the Desktop API. If a preferred port is occupied, the operating system assigns that endpoint a free port. The agent endpoint uses an ephemeral token. Credential and data boundaries are documented under [privacy](usage.md#what-leaves-your-computer).
+The server prefers loopback **43190** for the Desktop API. If it is occupied, the operating system assigns a free port. The agent calls the server's services directly, in process, through the ports in its [contract](../apps/agent/src/contract); its model requests reach the server's model proxy, which adds the credentials, without a network hop. Credential and data boundaries are documented under [privacy](usage.md#what-leaves-your-computer).
 
 The agent runs inside the server on the [AI SDK](https://ai-sdk.dev), with each
 turn run as an [Effect](https://effect.website) program:
@@ -352,11 +352,12 @@ turn run as an [Effect](https://effect.website) program:
 ```text
 apps/agent/src/
   engine.ts     AgentEngine: service wiring and the in-process entrypoint
-  execution/    Turn execution, stream events, and compaction
+  execution/    Turn execution, the per-turn toolbox, stream events, and compaction
   session/      Session log and replay
   models/       Model selection and provider adapters
-  host/         Agent configuration and host RPC
-  tools/        Per-turn toolbox and AI SDK tool assembly
+  contract/     Ports the host provides and the data they carry
+  config/       Agent configuration and capability switches
+  tools/        The API for writing a tool
   integrations/ MCP and web fetching
   wisp/         Instructions, skills, memory, and authored tools
 ```

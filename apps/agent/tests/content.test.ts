@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ConfigProvider, Effect, FileSystem, Layer, PlatformError } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import * as AgentConfig from '../src/host/agent-config.ts';
-import { readSkills } from '../src/wisp/content.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
+import { readContent, readSkills } from '../src/wisp/content.ts';
 import * as Wisp from '../src/wisp/wisp-agent.ts';
 
 /** A source checkout's settings: none of the agent's variables are set. */
@@ -38,8 +38,8 @@ test('skills are the folders with a SKILL.md; other entries are skipped', async 
 });
 
 test("Wisp's own skills all load", async () => {
-  const skills = await Effect.runPromise(
-    Effect.flatMap(AgentConfig.AgentConfig, ({ contentRoot }) => readSkills(contentRoot)).pipe(
+  const { skills } = await Effect.runPromise(
+    Effect.flatMap(AgentConfig.AgentConfig, ({ contentRoot }) => readContent(contentRoot)).pipe(
       Effect.provide([NodeFileSystem.layer, sourceConfig]),
     ),
   );

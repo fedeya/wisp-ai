@@ -28,8 +28,7 @@ import type {
   DiscoveredConnectionModel,
   ProviderId,
 } from '@wisp/protocol/providers';
-import { modelReasoningEfforts } from '@wisp/agent/reasoning';
-import { modelContextWindow } from '@wisp/agent/context-windows';
+import { modelReasoningEfforts, modelContextWindow } from '@wisp/agent/models';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import { ChatGPTAuth } from '#/auth';
 import type { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
@@ -190,21 +189,6 @@ export class ModelConnections extends Context.Service<
     >;
   }
 >()('@wisp/server/models/ModelConnections') {}
-
-/** What the consumers that are not migrated call; `runtime.ts` adapts `ModelConnections` to it. */
-export interface PromiseModelConnections {
-  models(): Promise<AccountModel[]>;
-  prepare(model: string): Promise<void>;
-  complete(model: string, instructions: string, text: string, signal: AbortSignal): Promise<string>;
-  selection(model: string): Promise<Partial<ConnectionSelection>>;
-  forward(
-    id: string,
-    suffix: string,
-    body: string,
-    headers: globalThis.Headers,
-    signal: AbortSignal,
-  ): Promise<Response>;
-}
 
 interface State {
   readonly connections: readonly ConnectionConfig[];

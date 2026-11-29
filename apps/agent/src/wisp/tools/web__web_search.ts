@@ -1,8 +1,13 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { agentRPC } from '@wisp/agent/agent-rpc';
+import {
+  defineTool,
+  effectToolInput,
+  hostDeadline,
+  hostToolError,
+  enabledTool,
+} from '@wisp/agent/tool';
+import * as WebSearch from '../../contract/web-search.ts';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { wowheadQuery, searchBudget } from '@wisp/protocol/search';
 
@@ -24,10 +29,9 @@ export default enabledTool(
       complete: ({ query }) => `Searched the web for “${displayQuery(query)}”`,
     },
     execute: (args, ctx) =>
-      agentRPC(
-        'wowhead',
-        { agentSession: ctx.session.id, ...args },
-        searchBudget(args).timeoutSeconds * 1000 + 15000,
-      ).pipe(Effect.mapError(hostToolError)),
+      Effect.flatMap(WebSearch.Service, (search) => search.search(ctx.session.id, args)).pipe(
+        hostDeadline(searchBudget(args).timeoutSeconds * 1000 + 15000),
+        Effect.mapError(hostToolError),
+      ),
   }),
 );

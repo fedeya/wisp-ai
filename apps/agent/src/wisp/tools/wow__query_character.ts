@@ -1,9 +1,7 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, readCharacter, enabledTool } from '@wisp/agent/tool';
 import { Schema } from 'effect';
 import { characterSections } from '../../contract/game-inspection.ts';
-import { readCharacter } from '../../tools/game-tool.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
 export default enabledTool(
   'query_character',
   defineTool({

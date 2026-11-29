@@ -14,14 +14,16 @@ import type { AccountModel } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
-import { projectChats } from '../../src/chat/chat-projection.ts';
-import { queryCharacterSections } from '../../src/chat/context.ts';
-import { bridgeLogging } from '../../src/logger.ts';
-import { ModelConnections } from '../../src/models/connections.ts';
-import type { ModelProvider } from '../../src/models/connections.ts';
-import { ModelConnectionError, ModelRequestError } from '../../src/models/errors.ts';
-import { ModelFailures, httpFailureKind } from '../../src/models/model-failures.ts';
+import { newChat, projectChats, queryCharacterSections } from '#/chat';
+import { serverLogging } from '../../src/logger.ts';
+import {
+  httpFailureKind,
+  ModelConnectionError,
+  ModelConnections,
+  ModelFailures,
+  ModelRequestError,
+} from '#/models';
+import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
 import { sessionState } from '../session-fixture.ts';
 
@@ -242,7 +244,7 @@ describe('TurnRunner', () => {
       const [timing] = yield* logged('chat.turn_timing');
       expect(timing?.firstTextMs).toBeGreaterThanOrEqual(0);
       yield* f.drain;
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a second turn on a working chat does nothing', () =>
@@ -260,7 +262,7 @@ describe('TurnRunner', () => {
       yield* f.turns.interrupt(f.chat);
       yield* Fiber.join(first);
       expect(f.chat.status).toBe('interrupted');
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a chat starts on the first available model when no default is known yet', () =>
@@ -270,7 +272,7 @@ describe('TurnRunner', () => {
       expect(f.chat.status).toBe('done');
       expect(f.prepare).toHaveBeenCalledWith('model');
       expect(f.chat.modelSettings).toEqual({ model: 'model', effort: 'medium' });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a streamed comparison requests publication before the tool settles', () =>
@@ -305,7 +307,7 @@ describe('TurnRunner', () => {
       expect(f.chat.status).toBe('done');
       expect(previewsBeforeSettlement).toEqual(['Creating comparison']);
       expect(projectChats(state).chats[0]?.messages?.some((m) => m.role === 'tool')).toBe(false);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('real streamed turns report their mode, outcome and tool lifecycle to telemetry', () =>
@@ -335,7 +337,7 @@ describe('TurnRunner', () => {
         firstTextMs: expect.any(Number),
         usage: noUsage,
       });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('chat telemetry distinguishes early failures before a turn reaches the engine', () =>
@@ -372,7 +374,7 @@ describe('TurnRunner', () => {
       }
       expect(f.chat.messages.at(-1)?.text).toBe('Private model catalog details');
       expect(f.send).not.toHaveBeenCalled();
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('chat telemetry distinguishes failed, timed-out and interrupted turns', () =>
@@ -403,7 +405,7 @@ describe('TurnRunner', () => {
       yield* f.run('Private question');
       expect(f.chat.status).toBe('interrupted');
       expect(f.lastChat()).toMatchObject({ outcome: 'cancelled', errorCode: undefined });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('chat telemetry separates plan usage limits from other failures', () =>
@@ -430,7 +432,7 @@ describe('TurnRunner', () => {
 
       yield* f.run('Private question');
       expect(yield* f.turns.endedOnUsageLimit(f.chat)).toBe(false);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('plain source schedules persistence before a reply can be rendered', () =>
@@ -456,7 +458,7 @@ describe('TurnRunner', () => {
         'Primera parte completa',
       );
       expect(f.send).toHaveBeenCalledTimes(1);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   for (const { interval, expectedPreviews } of [
@@ -511,7 +513,7 @@ describe('TurnRunner', () => {
           expect(previews).toBe(expectedPreviews);
           expect(completions).toBe(expectedPreviews + 1);
           expect(f.chat.status).toBe('done');
-        }).pipe(Effect.provide(bridgeLogging)),
+        }).pipe(Effect.provide(serverLogging)),
     );
   }
 
@@ -520,7 +522,7 @@ describe('TurnRunner', () => {
       const f = yield* fixture();
       f.send.mockResolvedValueOnce({
         stream: async function* () {
-          // The local RPC may arrive before its requested event reaches the bridge.
+          // The local RPC may arrive before its requested event reaches the server.
           const accepted = f.present('ui', panel);
           yield { type: 'turn.started', data: { turnId: 'turn' } };
           yield {
@@ -538,7 +540,7 @@ describe('TurnRunner', () => {
       expect(f.chat.activity).toEqual([]);
       const late = yield* Effect.flip(f.turns.present(f.chat, 'late', panel));
       expect(late.message).toContain('no longer active');
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   for (const change of ['character', 'delete', 'interrupt'] as const) {
@@ -567,7 +569,7 @@ describe('TurnRunner', () => {
         yield* Effect.promise(() => rejected ?? Promise.resolve());
         expect(f.chat.messages.some((message) => message.ui?.length)).toBe(false);
         expect(f.chat.status).toBe('interrupted');
-      }).pipe(Effect.provide(bridgeLogging)),
+      }).pipe(Effect.provide(serverLogging)),
     );
   }
 
@@ -594,7 +596,7 @@ describe('TurnRunner', () => {
         role: 'system',
         text: 'This operation was aborted',
       });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('old assistant messages cannot count as the first text of a new turn', () =>
@@ -618,7 +620,7 @@ describe('TurnRunner', () => {
       expect(timing).toBeDefined();
       expect(timing?.firstTextMs).toBeUndefined();
       expect(f.lastChat()).toMatchObject({ outcome: 'completed', firstTextMs: undefined });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect(
@@ -651,7 +653,7 @@ describe('TurnRunner', () => {
         yield* f.run('Another question', 'message2', undefined);
         yield* Effect.promise(() => queryCharacterSections(f.chat, ['quests'], live));
         expect(live).toHaveBeenCalledTimes(1);
-      }).pipe(Effect.provide(bridgeLogging)),
+      }).pipe(Effect.provide(serverLogging)),
   );
 
   for (const change of ['character', 'delete'] as const) {
@@ -675,7 +677,7 @@ describe('TurnRunner', () => {
           yield* Fiber.join(turn);
           expect(f.send).not.toHaveBeenCalled();
           expect(f.chat.status).toBe('interrupted');
-        }).pipe(Effect.provide(bridgeLogging)),
+        }).pipe(Effect.provide(serverLogging)),
     );
   }
 
@@ -701,7 +703,7 @@ describe('TurnRunner', () => {
       yield* f.drain;
       expect(aborted).toBe(true);
       expect(f.chat.status).toBe('interrupted');
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a cancelled turn settles as cancelled and keeps its message', () =>
@@ -718,7 +720,7 @@ describe('TurnRunner', () => {
       expect(f.chat.status).toBe('cancelled');
       expect(f.chat.messages.some((m) => m.role === 'system')).toBe(false);
       expect(f.lastChat()).toMatchObject({ outcome: 'cancelled', errorCode: undefined });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('no turn starts once Wisp is stopping', () =>
@@ -731,7 +733,7 @@ describe('TurnRunner', () => {
       expect(f.chat.status).toBe('idle');
       expect(f.chat.messages).toEqual([]);
       expect(f.chats).toEqual([]);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('closing the runner interrupts its turns and waits for their titles', () =>
@@ -752,7 +754,7 @@ describe('TurnRunner', () => {
       yield* Deferred.succeed(title, 'Ruta por Durotar');
       yield* Fiber.join(drained);
       expect(f.chat.title).toBe('Ruta por Durotar');
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a failed turn keeps its session, so a retry continues it', () =>
@@ -770,7 +772,7 @@ describe('TurnRunner', () => {
       // The same session continues; the engine logs the visible history only for a session without a log.
       expect(f.send.mock.calls.at(-1)?.[0]).toContain('"text":"Explain that quest"');
       expect(f.newSessionId).toHaveBeenCalledTimes(1);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a request the provider rejected starts a new session from the visible chat', () =>
@@ -791,7 +793,7 @@ describe('TurnRunner', () => {
       expect(input).toContain('Earlier question');
       expect(input).toContain('Explain that quest');
       expect(f.newSessionId).toHaveBeenCalledTimes(2);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('names a new conversation beside the reply without delaying it', () =>
@@ -813,7 +815,7 @@ describe('TurnRunner', () => {
       expect(f.chat.titleGenerated).toBe(true);
       yield* f.run('Otra pregunta');
       expect(f.complete).toHaveBeenCalledTimes(1);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a generated title never replaces a name chosen meanwhile', () =>
@@ -827,7 +829,7 @@ describe('TurnRunner', () => {
       yield* Deferred.succeed(title, 'Ruta por Durotar');
       yield* f.drain;
       expect(f.chat.title).toBe('Mi ruta');
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a title that takes too long is given up after 20 seconds', () =>
@@ -842,7 +844,7 @@ describe('TurnRunner', () => {
         { error: 'The operation was aborted due to timeout' },
       ]);
       expect(f.chat.titleGenerated).not.toBe(true);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a failed title keeps the reply and is retried on a later turn', () =>
@@ -861,7 +863,7 @@ describe('TurnRunner', () => {
       yield* f.drain;
       expect(f.complete).toHaveBeenCalledTimes(2);
       expect(f.chat.title).toBe('Generated title');
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('does not automatically name inline or proactive conversations', () =>
@@ -874,7 +876,7 @@ describe('TurnRunner', () => {
         expect(f.chat.title).toBe('New conversation');
         expect(f.complete).not.toHaveBeenCalled();
       }
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('disabled titles do not request automatic naming', () =>
@@ -884,7 +886,7 @@ describe('TurnRunner', () => {
       yield* f.drain;
       expect(f.chat.titleGenerated).not.toBe(true);
       expect(f.complete).not.toHaveBeenCalled();
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a turn with no AI provider stops before the engine and explains the fix', () =>
@@ -911,7 +913,7 @@ describe('TurnRunner', () => {
         role: 'system',
         text: 'Model is no longer configured.',
       });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a turn whose engine goes silent fails as a timeout and frees the engine session', () =>
@@ -933,7 +935,7 @@ describe('TurnRunner', () => {
       expect(f.end).not.toHaveBeenCalled();
       expect(f.chat.agentSession).toBe('eve');
       expect(f.lastChat()).toMatchObject({ outcome: 'timeout', errorCode: 'timeout' });
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('steady engine activity keeps a long turn alive past the idle timeout', () =>
@@ -963,7 +965,7 @@ describe('TurnRunner', () => {
       yield* Fiber.join(turn);
       expect(f.chat.status).toBe('done');
       expect(f.end).not.toHaveBeenCalled();
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect(
@@ -1020,6 +1022,6 @@ describe('TurnRunner', () => {
           provider: 'google',
           failureKind: undefined,
         });
-      }).pipe(Effect.provide(bridgeLogging)),
+      }).pipe(Effect.provide(serverLogging)),
   );
 });

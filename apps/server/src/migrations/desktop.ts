@@ -6,7 +6,7 @@ import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect';
 import { Digest } from 'effect/crypto';
 import { HttpClient, HttpClientRequest } from 'effect/http';
 import * as Reactivity from 'effect/reactivity/Reactivity';
-import * as Chats from '../chat/repo.ts';
+import { ChatRepository, chatRepositoryLayer, conversationInstanceId } from '#/chat';
 import * as ProductImport from './product-json.ts';
 
 /** The import stopped; the message says why, and nothing was overwritten. */
@@ -57,7 +57,7 @@ const readText = Effect.fnUntraced(function* (file: string) {
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
 
-/** How the previous Desktop reaches its running bridge, from `runtime/desktop.json`. */
+/** How the previous Desktop reaches its running server, from `runtime/desktop.json`. */
 const DesktopIdentity = Schema.fromJsonString(
   Schema.Struct({
     port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
@@ -95,8 +95,8 @@ const importedRuntimeFiles = [
 
 const SavedData = Schema.Array(Schema.Struct({ present: Schema.Finite }));
 
-/** Asks a running bridge of the previous installation to stop and waits until it has. */
-const stopPreviousBridge = Effect.fn('DesktopMigration.stopPreviousBridge')(function* (
+/** Asks a running server of the previous installation to stop and waits until it has. */
+const stopPreviousServer = Effect.fn('DesktopMigration.stopPreviousServer')(function* (
   source: string,
 ) {
   const path = yield* Path.Path;
@@ -125,7 +125,7 @@ const stopPreviousBridge = Effect.fn('DesktopMigration.stopPreviousBridge')(func
         ),
     }),
     Effect.asSome,
-    // Nothing listens on the port: the previous bridge is not running.
+    // Nothing listens on the port: the previous server is not running.
     Effect.catchReason('HttpClientError', 'TransportError', (reason, error) =>
       reason.cause instanceof TypeError && /fetch failed/i.test(reason.cause.message)
         ? Effect.succeedNone
@@ -156,7 +156,7 @@ const stopPreviousBridge = Effect.fn('DesktopMigration.stopPreviousBridge')(func
     }
   }
   return yield* new DesktopMigrationError({
-    message: 'The previous Wisp bridge is still stopping. Try again in a moment.',
+    message: 'The previous Wisp server is still stopping. Try again in a moment.',
   });
 });
 
@@ -257,16 +257,14 @@ const prepareDatabase = Effect.fn('DesktopMigration.prepareDatabase')(function* 
   copiedFrom: string | undefined,
 ) {
   const storage = Layer.mergeAll(
-    Chats.layer(
-      copiedFrom === undefined
-        ? {}
-        : { inheritInstanceId: Chats.conversationInstanceId(copiedFrom) },
+    chatRepositoryLayer(
+      copiedFrom === undefined ? {} : { inheritInstanceId: conversationInstanceId(copiedFrom) },
     ),
     ProductImport.layer,
   ).pipe(Layer.provide(Sql.layer(file)));
   yield* Effect.gen(function* () {
     if (copiedFrom !== undefined) {
-      const chats = yield* Chats.ChatRepository;
+      const chats = yield* ChatRepository;
       const loaded = yield* chats.load;
       // Model histories start over; the visible conversations carry over.
       yield* chats.save(loaded.map(({ agentSession: _, ...chat }) => chat));
@@ -342,7 +340,7 @@ export const migrateDesktop = Effect.fn('DesktopMigration.migrate')(function* ({
       ),
     ),
   );
-  yield* stopPreviousBridge(source);
+  yield* stopPreviousServer(source);
   yield* fs.makeDirectory(path.join(destination, 'runtime'), { recursive: true });
   const databaseFile = path.join(destination, 'runtime', DATABASE_NAME);
   const sourceDatabase = path.join(source, 'runtime', DATABASE_NAME);

@@ -246,7 +246,7 @@ ns.Locales.ruRU = {
     ["memory.character"] = "Персонаж",
     ["memory.editTitle"] = "Изменить сохраненное воспоминание",
     ["integrations.title"] = "Интеграции",
-    ["integrations.waiting"] = "Ожидание моста...",
+    ["integrations.waiting"] = "Ожидание сервера...",
     ["integrations.savingChanges"] = "Сохранение изменений...",
     ["integrations.hint"] = "Новые вызовы используют эти настройки. Текущие могут завершиться.",
 
@@ -277,7 +277,7 @@ ns.Locales.ruRU = {
     ["link.viewQuest"] = "Нажмите, чтобы открыть задание. Shift+клик — ссылка.",
 
     -- Message rows
-    ["message.waitingBridge"] = "Ожидание моста",
+    ["message.waitingBridge"] = "Ожидание сервера",
     ["message.retry"] = "Повторить",
     ["message.toolInput"] = "Ввод",
     ["message.toolResult"] = "Результат",

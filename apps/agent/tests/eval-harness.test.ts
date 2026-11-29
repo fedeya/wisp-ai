@@ -5,15 +5,14 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setAgentHost } from '../src/host/agent-host.ts';
 import { avoidsTool } from '../evals/judges/tool-calls.ts';
-import { wispHarness } from '../evals/runtime/harness.ts';
+import { useEvalBridge, wispHarness } from '../evals/runtime/harness.ts';
 
 const decodeBody = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-afterEach(() => setAgentHost(undefined));
+afterEach(() => useEvalBridge(undefined));
 
 // A model that calls one deferred tool through tool_call, then answers.
 async function fakeModel() {
@@ -103,7 +102,7 @@ describeEval('Wisp eval adapter', { harness: wispHarness }, (it) => {
         }),
       );
       const { server, origin } = await fakeModel();
-      setAgentHost({ origin, token: 'offline-token', capabilitiesFile: flags });
+      useEvalBridge({ origin, token: 'offline-token', capabilitiesFile: flags });
       try {
         const stubs = [
           {

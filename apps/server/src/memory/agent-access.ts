@@ -1,6 +1,7 @@
 // @effect-migrated
+import { HostError } from '@wisp/agent/engine';
 import { Effect, Schema } from 'effect';
-import * as Memory from '@wisp/agent/memory';
+import * as Memory from '@wisp/agent/contract/memory';
 import { MemoryEntries } from '@wisp/agent/contract/memory';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
 import type { CapabilitySettings } from '#/capabilities';
@@ -19,6 +20,9 @@ class MemoryAccessDenied extends Schema.TaggedError<MemoryAccessDenied>()('Memor
 }) {}
 
 const publicEntries = Schema.decodeUnknownEffect(MemoryEntries);
+
+/** A failure of the memory port: the agent reads the message of the error it carries. */
+const hostFailure = Effect.mapError((cause: unknown) => new HostError({ cause }));
 
 /** The agent's memory, for the working chat of the session that asks, on `SessionState`. */
 export const make = Effect.fnUntraced(function* (deps: Dependencies) {
@@ -54,12 +58,12 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
   return Memory.Service.of({
     characterKey: Effect.fn('Memory.characterKey')(function* (agentSession) {
       return (yield* authorize(agentSession)).characterKey || null;
-    }),
+    }, hostFailure),
     read: Effect.fn('Memory.read')(function* (agentSession, slot) {
       const chat = yield* authorize(agentSession);
       const memoryScope = yield* scope(chat, slot);
       return yield* deps.repository.read(memoryScope).pipe(Effect.flatMap(publicEntries));
-    }),
+    }, hostFailure),
     update: Effect.fn('Memory.update')(function* (agentSession, slot, edit) {
       const chat = yield* authorize(agentSession);
       if (chat.proactive) {
@@ -76,6 +80,6 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
         chat.owner === state.activeTransport ? { ...state, memoryView } : state,
       );
       return yield* publicEntries(entries);
-    }),
+    }, hostFailure),
   });
 });

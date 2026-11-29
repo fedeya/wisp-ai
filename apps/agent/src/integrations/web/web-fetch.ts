@@ -5,7 +5,7 @@ import { parseHTML } from 'linkedom';
 import TurndownService from 'turndown';
 import { Context, Effect, Layer, Option, Schema, SchemaGetter, Stream } from 'effect';
 import { Described } from '../../contract/tool-inputs.ts';
-import { errorText } from '../../execution/engine-errors.ts';
+import { errorText } from '../../contract/errors.ts';
 import * as Impit from './impit-client.ts';
 import * as Tunnel from './public-web-tunnel.ts';
 import * as Pages from './web-fetch-pages.ts';

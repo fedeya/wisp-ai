@@ -1,7 +1,5 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGame } from '../../tools/game-tool.ts';
+import { defineTool, effectToolInput, enabledTool, runGame } from '@wisp/agent/tool';
 import { settingsRead } from '../../contract/settings.ts';
 export default enabledTool(
   'get_settings',

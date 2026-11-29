@@ -1,10 +1,10 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-import { inspectionResults } from '@wisp/agent/game-access';
+import { inspectionResults } from '@wisp/agent/contract/game';
 import { createLuaRuntime } from './lua-runtime.ts';
 import type { LuaValue } from './lua-runtime.ts';
 
-/** What the addon reports and answers, as the bridge receives it from the game. */
+/** What the addon reports and answers, as the server receives it from the game. */
 const addonReply = Schema.Struct({
   report: Schema.Unknown,
   inspections: Schema.Struct({

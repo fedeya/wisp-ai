@@ -50,7 +50,7 @@ layer(NodeServices.layer)('SecretVault', (it) => {
     }),
   );
 
-  // The write hits a closed pipe. That must fail the call, not the bridge.
+  // The write hits a closed pipe. That must fail the call, not the server.
   it.effect('fails a call whose helper exits without reading its input', () =>
     Effect.gen(function* () {
       const vault = yield* fixtureVault;

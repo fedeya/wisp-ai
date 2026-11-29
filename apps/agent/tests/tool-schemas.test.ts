@@ -3,7 +3,7 @@ import { expect, it } from '@effect/vitest';
 import { asSchema } from 'ai';
 import { Effect } from 'effect';
 import type { ToolDefinition, TurnTool } from '../src/tools/tool.ts';
-import { authored, assembleTools } from '../src/tools/turn-tools.ts';
+import { authored, assembleTools } from '../src/execution/turn-tools.ts';
 import { authoredTools } from '../src/wisp/tool-registry.ts';
 
 /**

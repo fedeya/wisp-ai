@@ -10,11 +10,11 @@ import {
   TurnToolbox,
   WispAgent,
 } from '../src/engine.ts';
-import { modelError } from '../src/execution/engine-errors.ts';
+import { modelError } from '../src/models/errors.ts';
 import * as MemoryHistory from '../src/session/memory-history.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { defineTool, effectToolInput, type TurnTool } from '../src/tools/tool.ts';
-import type { DeferredTool } from '../src/tools/turn-tools.ts';
+import type { DeferredTool } from '../src/execution/turn-tools.ts';
 
 const decodeText = Schema.decodeUnknownSync(
   Schema.Struct({ partId: Schema.String, value: Schema.String }),
@@ -63,7 +63,7 @@ function engineLayer(
         ),
       ),
     ),
-    Layer.provide(Layer.succeed(EngineConfig, EngineConfig.of({ origin: () => '', token: '' }))),
+    Layer.provide(Layer.succeed(EngineConfig, EngineConfig.of({}))),
     // The tests read the log back through MemoryHistory.Service.
     Layer.provideMerge(MemoryHistory.layer),
   );

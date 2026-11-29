@@ -6,7 +6,6 @@ import {
   connectionSetup,
   contextWindow,
   maxConnectionModels,
-  providerDefinitions,
   type ConnectionModel,
   type ConnectionView,
   type DiscoveredConnectionModel,
@@ -21,7 +20,7 @@ import Icon from '../ui/Icon';
 import { desktopLocked } from '../../desktop-controller';
 import { useDesktop, useDesktopActions } from '../../use-desktop';
 import ModelCatalog from './ModelCatalog';
-import { modelProvider, ProviderLogo } from './provider-directory';
+import { modelProvider, ProviderLogo, providerDefinition } from './provider-directory';
 import { suggestedModels } from './suggested-models';
 
 const labelClass = 'text-xs font-medium text-[#bdcccf]';
@@ -133,7 +132,7 @@ export default function ConnectionEditor({
   const hasModels =
     models.length > 0 && models.every(({ contextWindow }) => validContextWindow(contextWindow));
   const canSave = canDiscover && hasModels && !modelId.trim() && formCanSubmit;
-  const definition = providerDefinitions.find((item) => item.id === provider)!;
+  const definition = providerDefinition(provider);
   // Creating a connection, here or in onboarding: key first, then models only if needed.
   const guided = !!onConnected || !connection;
   const pickingModels = guided && showModelSettings;
@@ -233,7 +232,7 @@ export default function ConnectionEditor({
             id="ai-name"
             value={field.state.value}
             onChange={({ currentTarget }) => field.handleChange(currentTarget.value)}
-            placeholder={definition.name}
+            placeholder={definition?.name}
             maxLength={80}
             disabled={app.locked}
           />
@@ -252,7 +251,7 @@ export default function ConnectionEditor({
             id="ai-url"
             value={field.state.value}
             onChange={({ currentTarget }) => field.handleChange(currentTarget.value)}
-            placeholder={compatible ? 'http://localhost:1234/v1' : definition.baseURL}
+            placeholder={compatible ? 'http://localhost:1234/v1' : definition?.baseURL}
             disabled={app.locked}
           />
         )}
@@ -483,7 +482,7 @@ export default function ConnectionEditor({
                   aria-label="Model ID"
                   value={field.state.value}
                   onChange={({ currentTarget }) => field.handleChange(currentTarget.value)}
-                  placeholder={definition.example}
+                  placeholder={definition?.example}
                   disabled={app.locked}
                 />
               )}

@@ -1,6 +1,7 @@
 import { test, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Types } from 'effect';
-import { Predicate } from 'effect';
+import { Option, Predicate, Schema } from 'effect';
+import { connectionModel } from '@wisp/protocol/providers';
 import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 
 import App, { createDesktopRouter } from './App';
@@ -9,6 +10,7 @@ import { desktop, type Status } from './api';
 import { serverRequest as request } from './api/server-request';
 import { listen } from '@tauri-apps/api/event';
 import { mockIPC, clearMocks } from '@tauri-apps/api/mocks';
+import { desktopInfoFixture, fakeDesktop, statusFixture } from './desktop-test-helpers';
 import { chooseOption, openSelect } from './select-test-helpers';
 import { maxConnectionModels } from '@wisp/protocol/providers';
 vi.mock('./api/desktop', () => ({ native: true, desktop: vi.fn() }));
@@ -26,105 +28,109 @@ function renderApp(reactStrictMode = false) {
   render(<App router={router} />, { reactStrictMode });
   return router;
 }
+/** The native host a test starts from: set up, with nothing to detect. */
+const defaultDesktop = fakeDesktop({
+  detect_game_folders: () => [],
+  desktop_info: () => desktopInfoFixture(),
+});
+
+/** The server a test starts from; each reply is as the Desktop API sends it, and the client decodes it. */
+async function defaultRequest(...call: Parameters<typeof request>): ReturnType<typeof request> {
+  const [route, body] = call;
+  if (route === '/status') {
+    return status;
+  }
+  if (route === '/auth/models') {
+    return {
+      models: [
+        { slug: 'luna', displayName: 'Luna', efforts: ['low', 'medium'] },
+        { slug: 'sol', displayName: 'Sol', efforts: ['low', 'high'] },
+      ],
+    };
+  }
+  if (route === '/auth/start') {
+    return { authorizationUrl: 'https://auth.openai.com/authorize?test=1' };
+  }
+  if (route === '/search/save' || route === '/search/remove-exa') {
+    return { provider: 'auto', hasExaKey: false };
+  }
+  if (route === '/connections/save') {
+    return { id: '35302f8c-128a-48fb-98a1-9eb03bb71f72' };
+  }
+  if (route === '/connections/discover') {
+    return { models: [] };
+  }
+  if (route === '/mcps/save' || route === '/mcps/test') {
+    return { tools: [], count: 3 };
+  }
+  if (route === '/auth/model') {
+    return { ok: true, model: Predicate.hasProperty(body, 'model') ? body.model : undefined };
+  }
+  if (route === '/auth/cancel' || route === '/auth/select' || route === '/auth/disconnect') {
+    return status.auth;
+  }
+  return { ok: true };
+}
+
+/** The model a `/auth/model` request asks for. */
+function requestedModel(body: unknown): string {
+  if (Predicate.hasProperty(body, 'model') && typeof body.model === 'string') return body.model;
+  throw new Error('Expected the request to name a model');
+}
+
+/** The form a field submits, for tests that submit it without its button. */
+function formOf(field: HTMLInputElement): HTMLFormElement {
+  if (!field.form) throw new Error('Expected the field to be in a form');
+  return field.form;
+}
+
+const onboardingTelemetry = Schema.decodeUnknownOption(
+  Schema.Struct({ event: Schema.Record(Schema.String, Schema.Unknown) }),
+);
+
+/** What the tests rely on in the channel the app passes to a folder search. */
+function isProgressChannel(value: unknown): value is { onmessage: (folder: string) => void } {
+  return Predicate.hasProperty(value, 'onmessage') && Predicate.isFunction(value.onmessage);
+}
+
+/** The `onFound` channel the app passed to the last folder search, which the host reports folders through. */
+function folderSearchProgress(): (folder: string) => void {
+  const call = vi.mocked(desktop).mock.calls.find(([name]) => name === 'detect_game_folders');
+  const channel = call?.[1]?.onFound;
+  if (isProgressChannel(channel)) {
+    return (folder) => {
+      channel.onmessage(folder);
+    };
+  }
+  throw new Error('Expected the folder search to pass a progress channel');
+}
+
 beforeEach(() => {
   mockIPC(() => null);
   localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(listen).mockResolvedValue(() => {});
-  status = {
-    ready: true,
-    gameConnected: true,
-    activeTurns: 0,
-    connections: [],
-    model: 'luna',
-    auth: {
-      status: 'connected',
-      revision: 1,
-      activeId: 'first',
-      account: 'Player',
-      profiles: [{ id: 'first', label: 'First account', connected: true }],
-    },
-    mcps: [],
-    integrations: [],
-    panels: [],
-    routines: [],
-    routineRuns: [],
-    characters: {},
-    appUpdate: null,
-    features: { channel: 'stable', flags: [] },
-  };
-  vi.mocked(desktop).mockImplementation(async (command) => {
-    if (command === 'detect_game_folders') {
-      return [] as never;
-    }
-    if (command === 'desktop_info') {
-      return {
-        configured: true,
-        wow: 'E:\\WoW',
-        version: '0.0.1',
-        platform: 'windows',
-        dataDirectory: 'userdata',
-      } as never;
-    }
-    return undefined as never;
-  });
-  vi.mocked(request).mockImplementation(async (route, body) => {
-    if (route === '/status') {
-      return status as never;
-    }
-    if (route === '/auth/models') {
-      return {
-        models: [
-          { slug: 'luna', displayName: 'Luna', efforts: ['low', 'medium'] },
-          { slug: 'sol', displayName: 'Sol', efforts: ['low', 'high'] },
-        ],
-      } as never;
-    }
-    if (route === '/auth/start') {
-      return {
-        authorizationUrl: 'https://auth.openai.com/authorize?test=1',
-      } as never;
-    }
-    // Each reply as the Desktop API sends it: the client decodes it.
-    if (route === '/search/save' || route === '/search/remove-exa') {
-      return { provider: 'auto', hasExaKey: false };
-    }
-    if (route === '/connections/save') {
-      return { id: '35302f8c-128a-48fb-98a1-9eb03bb71f72' };
-    }
-    if (route === '/connections/discover') {
-      return { models: [] };
-    }
-    if (route === '/mcps/save' || route === '/mcps/test') {
-      return { tools: [], count: 3 };
-    }
-    if (route === '/auth/model') {
-      return { ok: true, model: Predicate.hasProperty(body, 'model') ? body.model : undefined };
-    }
-    if (route === '/auth/cancel' || route === '/auth/select' || route === '/auth/disconnect') {
-      return status.auth;
-    }
-    return { ok: true };
-  });
+  status = statusFixture();
+  vi.mocked(desktop).mockImplementation(defaultDesktop);
+  vi.mocked(request).mockImplementation(defaultRequest);
 });
 
 test('AI Providers stays available while the addon updates and the reload reminder can be dismissed', async () => {
-  const fallback = vi.mocked(desktop).getMockImplementation()!;
   let finishUpdate!: () => void;
   const updating = new Promise<void>((resolve) => {
     finishUpdate = resolve;
   });
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    if (command === 'auto_update_addon') {
-      await updating;
-      return {
-        wow: 'E:\\WoW',
-        addonOutdated: false,
-        addonUpdateNotice: 'reload_required',
-      } as never;
-    }
-    return fallback(command, args);
-  });
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      {
+        auto_update_addon: async () => {
+          await updating;
+          return { wow: 'E:\\WoW', addonOutdated: false, addonUpdateNotice: 'reload_required' };
+        },
+      },
+      defaultDesktop,
+    ),
+  );
   const router = renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
   expect(desktop).toHaveBeenNthCalledWith(1, 'start_server');
@@ -143,27 +149,27 @@ test('AI Providers stays available while the addon updates and the reload remind
 });
 
 test('Overview shows the automatic addon update in progress instead of the update button', async () => {
-  const fallback = vi.mocked(desktop).getMockImplementation()!;
   let finishUpdate!: () => void;
   const updating = new Promise<void>((resolve) => {
     finishUpdate = resolve;
   });
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    if (command === 'desktop_info') {
-      const info = await fallback(command, args);
-      return { ...(info as object), addonOutdated: true, addonUpdatePending: true } as never;
-    }
-    if (command === 'auto_update_addon') {
-      await updating;
-      return {
-        wow: 'E:\\WoW',
-        addonOutdated: false,
-        addonUpdateNotice: 'reload_required',
-        addonUpdatePending: false,
-      } as never;
-    }
-    return fallback(command, args);
-  });
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      {
+        desktop_info: () => desktopInfoFixture({ addonOutdated: true, addonUpdatePending: true }),
+        auto_update_addon: async () => {
+          await updating;
+          return {
+            wow: 'E:\\WoW',
+            addonOutdated: false,
+            addonUpdateNotice: 'reload_required',
+            addonUpdatePending: false,
+          };
+        },
+      },
+      defaultDesktop,
+    ),
+  );
   renderApp();
   await screen.findByRole('heading', { name: 'Updating your Wisp addon' });
   expect(screen.getByText('Updating addon')).toBeTruthy();
@@ -179,14 +185,18 @@ test('Overview shows the automatic addon update in progress instead of the updat
 });
 
 test('an app update found by the updater is reported to the server until it holds', async () => {
-  const fallback = vi.mocked(desktop).getMockImplementation()!;
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    if (command === 'update_channel') return 'stable' as never;
-    if (command === 'check_update') {
-      return { supported: true, update: { version: '0.0.9', notes: null } } as never;
-    }
-    return fallback(command, args);
-  });
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      {
+        update_channel: () => 'stable',
+        check_update: () => ({
+          supported: true,
+          update: { version: '0.0.9', notes: null, downgrade: false },
+        }),
+      },
+      defaultDesktop,
+    ),
+  );
   const reports = () => vi.mocked(request).mock.calls.filter(([route]) => route === '/app-update');
   renderApp();
   expect(await screen.findByText('Wisp 0.0.9 is available.')).toBeTruthy();
@@ -205,11 +215,17 @@ test('an app update found by the updater is reported to the server until it hold
 });
 
 test('an automatic addon update failure still starts Wisp and offers a manual retry', async () => {
-  const fallback = vi.mocked(desktop).getMockImplementation()!;
-  vi.mocked(desktop).mockImplementation(async (command, args) =>
-    command === 'auto_update_addon'
-      ? ({ wow: 'E:\\WoW', addonOutdated: false, addonUpdateNotice: 'failed' } as never)
-      : fallback(command, args),
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      {
+        auto_update_addon: () => ({
+          wow: 'E:\\WoW',
+          addonOutdated: false,
+          addonUpdateNotice: 'failed',
+        }),
+      },
+      defaultDesktop,
+    ),
   );
   renderApp();
   expect(await screen.findByText(/couldn’t update the addon automatically/)).toBeTruthy();
@@ -276,26 +292,23 @@ async function startSetup() {
 }
 
 function mockUnconfiguredDetection(result: Promise<string[]>) {
-  const fallback = vi.mocked(desktop).getMockImplementation()!;
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    if (command === 'desktop_info') {
-      return { configured: false, wow: null } as never;
-    }
-    if (command === 'detect_game_folders') {
-      return (await result) as never;
-    }
-    if (command === 'pick_folder') {
-      return 'F:\\My Games\\Forever' as never;
-    }
-    return fallback(command, args);
-  });
+  const unconfigured = fakeDesktop(
+    {
+      desktop_info: () => desktopInfoFixture({ configured: false, wow: null }),
+      detect_game_folders: () => result,
+      pick_folder: () => 'F:\\My Games\\Forever',
+    },
+    defaultDesktop,
+  );
+  vi.mocked(desktop).mockImplementation(unconfigured);
+  return unconfigured;
 }
 
 test('detects a single Forever installation without installing or saving it', async () => {
   mockUnconfiguredDetection(Promise.resolve(['E:\\Blizzard\\World of Warcraft\\_forever_']));
   renderApp();
   await startSetup();
-  const input = (await screen.findByLabelText('WoW client folder')) as HTMLInputElement;
+  const input = await screen.findByLabelText<HTMLInputElement>('WoW client folder');
   await waitFor(() => expect(input.value).toBe('E:\\Blizzard\\World of Warcraft\\_forever_'));
   expect(desktop).not.toHaveBeenCalledWith('install_addon', expect.anything());
   expect(input.readOnly).toBe(true);
@@ -330,20 +343,19 @@ test('search hides selection until all results are ready', async () => {
   await waitFor(() =>
     expect(desktop).toHaveBeenCalledWith('detect_game_folders', expect.anything()),
   );
-  const args = vi.mocked(desktop).mock.calls.find(([name]) => name === 'detect_game_folders')![1]!;
-  const progress = args.onFound as { onmessage: (folder: string) => void };
-  progress.onmessage('E:\\Forever');
+  const progress = folderSearchProgress();
+  progress('E:\\Forever');
   expect(screen.queryByLabelText('WoW client folder')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Choose folder' })).toBeNull();
-  expect((screen.getByRole('button', { name: 'Search again' }) as HTMLButtonElement).disabled).toBe(
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Search again' }).disabled).toBe(
     true,
   );
   expect(screen.queryByRole('button', { name: 'Install addon' })).toBeNull();
-  progress.onmessage('D:\\Forever');
+  progress('D:\\Forever');
   finish(['E:\\Forever', 'D:\\Forever']);
   const choices = await screen.findByRole('combobox', { name: 'Detected Forever installations' });
   expect(choices.textContent).toBe('E:\\Forever');
-  expect((screen.getByRole('button', { name: 'Search again' }) as HTMLButtonElement).disabled).toBe(
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Search again' }).disabled).toBe(
     false,
   );
   expect(
@@ -363,7 +375,7 @@ test('unsuccessful search enables manual selection and can be retried', async ()
   await screen.findByText('Finding WoW Forever…');
   finish([]);
   await fireEvent.click(await screen.findByRole('button', { name: 'Choose folder' }));
-  const input = screen.getByLabelText('WoW client folder') as HTMLInputElement;
+  const input = screen.getByLabelText<HTMLInputElement>('WoW client folder');
   await waitFor(() => expect(input.value).toBe('F:\\My Games\\Forever'));
   expect(input.value).toBe('F:\\My Games\\Forever');
   await fireEvent.click(screen.getByRole('button', { name: 'Search again' }));
@@ -373,7 +385,7 @@ test('unsuccessful search enables manual selection and can be retried', async ()
     ).toHaveLength(2),
   );
   await waitFor(() => {
-    expect((screen.getByLabelText('WoW client folder') as HTMLInputElement).value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('WoW client folder').value).toBe('');
   });
 });
 
@@ -384,32 +396,24 @@ test('configured installations skip detection', async () => {
 });
 
 test('search again waits for fresh results and ignores updates from the previous search', async () => {
-  mockUnconfiguredDetection(Promise.resolve([]));
+  const unconfigured = mockUnconfiguredDetection(Promise.resolve([]));
   renderApp();
   await startSetup();
   await screen.findByText(/No WoW Forever installation found/);
-  const previous = vi
-    .mocked(desktop)
-    .mock.calls.find(([name]) => name === 'detect_game_folders')![1]!.onFound as {
-    onmessage: (folder: string) => void;
-  };
+  const previous = folderSearchProgress();
   let finish!: (folders: string[]) => void;
   const result = new Promise<string[]>((resolve) => {
     finish = resolve;
   });
-  const fallback = vi.mocked(desktop).getMockImplementation()!;
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    if (command === 'detect_game_folders') {
-      return (await result) as never;
-    }
-    return fallback(command, args);
-  });
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop({ detect_game_folders: () => result }, unconfigured),
+  );
   await fireEvent.click(screen.getByRole('button', { name: 'Search again' }));
   await screen.findByText('Finding WoW Forever…');
   expect(screen.queryByLabelText('WoW client folder')).toBeNull();
-  previous.onmessage('D:\\Stale');
+  previous('D:\\Stale');
   finish(['E:\\Forever']);
-  const folder = (await screen.findByLabelText('WoW client folder')) as HTMLInputElement;
+  const folder = await screen.findByLabelText<HTMLInputElement>('WoW client folder');
   expect(folder.value).toBe('E:\\Forever');
   expect(folder.readOnly).toBe(true);
   expect(screen.queryByLabelText('Detected Forever installations')).toBeNull();
@@ -429,9 +433,9 @@ test('AI Providers links directly to web search settings without exposing saved 
   expect(screen.getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe(
     'page',
   );
-  const key = screen.getByLabelText(
+  const key = screen.getByLabelText<HTMLInputElement>(
     'Exa API key (optional) (leave blank to keep saved key)',
-  ) as HTMLInputElement;
+  );
   expect(key.value).toBe('');
   expect(key.type).toBe('password');
   const service = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Search service' });
@@ -447,9 +451,9 @@ test('AI Providers links directly to web search settings without exposing saved 
   );
   expect(request).not.toHaveBeenCalledWith('/connections/save', expect.anything());
   await waitFor(() =>
-    expect(
-      (screen.getByRole('button', { name: 'Get Exa key' }) as HTMLButtonElement).disabled,
-    ).toBe(false),
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Get Exa key' }).disabled).toBe(
+      false,
+    ),
   );
   await fireEvent.click(screen.getByRole('button', { name: 'Get Exa key' }));
   await waitFor(() => expect(desktop).toHaveBeenCalledWith('open_exa_dashboard'));
@@ -474,18 +478,17 @@ test('saving search settings queues a fresh status read behind an in-flight poll
     finishFresh = resolve;
   });
   const freshStarted = vi.fn();
-  const original = vi.mocked(request).getMockImplementation()!;
   let saveCompleted = false;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/search/save') {
       saveCompleted = true;
     }
     if (route === '/status') {
-      if (!saveCompleted) return stale as never;
+      if (!saveCompleted) return stale;
       freshStarted();
-      return fresh as never;
+      return fresh;
     }
-    return original(route, body);
+    return defaultRequest(route, body);
   });
 
   const unfinishedPoll = refresh();
@@ -520,9 +523,7 @@ test('Exa testing is available without a key and saving clears the password fiel
   renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
   await openSearchSettings();
-  expect((screen.getByRole('button', { name: 'Test Exa' }) as HTMLButtonElement).disabled).toBe(
-    false,
-  );
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Test Exa' }).disabled).toBe(false);
   await fireEvent.input(screen.getByLabelText('Exa API key (optional)'), {
     target: { value: 'exa-test-key' },
   });
@@ -533,11 +534,11 @@ test('Exa testing is available without a key and saving clears the password fiel
       apiKey: 'exa-test-key',
     }),
   );
-  const save = screen.getByRole('button', { name: 'Save search settings' }) as HTMLButtonElement;
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save search settings' });
   await waitFor(() => expect(save.disabled).toBe(false));
   await fireEvent.click(save);
   await waitFor(() =>
-    expect((screen.getByLabelText('Exa API key (optional)') as HTMLInputElement).value).toBe(''),
+    expect(screen.getByLabelText<HTMLInputElement>('Exa API key (optional)').value).toBe(''),
   );
 });
 test('the provider directory exposes the registry and preserves manual model setup', async () => {
@@ -577,11 +578,11 @@ test('the provider directory exposes the registry and preserves manual model set
   await fireEvent.click(addModel);
   await fireEvent.click(screen.getByRole('button', { name: 'Selected model settings' }));
   await fireEvent.click(await screen.findByRole('button', { name: 'Remove discarded-model' }));
-  const contextWindow = (await screen.findByLabelText(
+  const contextWindow = await screen.findByLabelText<HTMLInputElement>(
     'Context window for claude-test',
-  )) as HTMLInputElement;
+  );
   expect(contextWindow.value).toBe('200000');
-  const save = screen.getByRole('button', { name: 'Save connection' }) as HTMLButtonElement;
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save connection' });
   // Blank means automatic: the server fills in the known window.
   await fireEvent.input(contextWindow, { target: { value: '' } });
   await waitFor(() => expect(save.disabled).toBe(false));
@@ -590,7 +591,7 @@ test('the provider directory exposes the registry and preserves manual model set
     expect(save.disabled).toBe(true);
     expect(contextWindow.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Enter a whole number between 1 and 100,000,000.')).toBeTruthy();
-    fireEvent.submit(contextWindow.form!);
+    fireEvent.submit(formOf(contextWindow));
   }
   expect(request).not.toHaveBeenCalledWith('/connections/save', expect.anything());
   await fireEvent.input(contextWindow, { target: { value: '200000' } });
@@ -639,19 +640,24 @@ test.each([
       { id: 'example/unknown' },
     ];
     const id = '35302f8c-128a-48fb-98a1-9eb03bb71f72';
-    const original = vi.mocked(request).getMockImplementation()!;
     vi.mocked(request).mockImplementation(async (route, body) => {
       if (route === '/connections/discover') {
-        return { models: catalog } as never;
+        return { models: catalog };
       }
       if (route === '/connections/save') {
+        const { models } = Schema.decodeUnknownSync(
+          Schema.Struct({ models: Schema.Array(connectionModel) }),
+        )(body);
         status.connections = [
           {
             id,
             provider,
             name,
             hasKey: true,
-            models: (body as { models: (typeof sonnet)[] }).models,
+            models: models.map((model) => ({
+              ...model,
+              reasoningEfforts: model.reasoningEfforts && [...model.reasoningEfforts],
+            })),
           },
         ];
       }
@@ -667,9 +673,9 @@ test.each([
               })),
             ),
           ],
-        } as never;
+        };
       }
-      return original(route, body);
+      return defaultRequest(route, body);
     });
     renderApp();
     await screen.findByRole('heading', { name: overview });
@@ -707,14 +713,13 @@ test.each([
 );
 
 test('connecting keeps models the player already chose instead of saving suggestions', async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/connections/discover') {
       return {
         models: [{ id: 'claude-suggested', contextWindow: 200000, supportsTools: true }],
-      } as never;
+      };
     }
-    return original(route, body);
+    return defaultRequest(route, body);
   });
   renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
@@ -745,13 +750,12 @@ test('a catalog larger than a connection holds lets the player pick models', asy
     supportsTools: true,
   }));
   let discoveryCalls = 0;
-  const original = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/connections/discover') {
       discoveryCalls += 1;
-      return { models: discoveryCalls === 1 ? catalog : catalog.slice(1) } as never;
+      return { models: discoveryCalls === 1 ? catalog : catalog.slice(1) };
     }
-    return original(route, body);
+    return defaultRequest(route, body);
   });
   renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
@@ -834,13 +838,13 @@ test('an API default enables the workspace while ChatGPT stays disconnected', as
   expect(screen.getByText('My Claude')).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(
-    ((await screen.findByLabelText('API key (leave blank to keep saved key)')) as HTMLInputElement)
+    (await screen.findByLabelText<HTMLInputElement>('API key (leave blank to keep saved key)'))
       .value,
   ).toBe('');
   expect(screen.queryByRole('combobox', { name: 'Provider' })).toBeNull();
 });
 test('an event listener that finishes registering after unmount is immediately removed', async () => {
-  let finish: ((stop: () => void) => void) | undefined;
+  let finish!: (stop: () => void) => void;
   vi.mocked(listen).mockImplementation((event) =>
     event === 'desktop-error'
       ? new Promise((resolve) => {
@@ -852,7 +856,7 @@ test('an event listener that finishes registering after unmount is immediately r
   await waitFor(() => expect(finish).toBeDefined());
   cleanup();
   const stop = vi.fn();
-  finish!(stop);
+  finish(stop);
   await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 });
 
@@ -909,11 +913,9 @@ test('routines replace suggestion toggles and expose run history with character-
   );
   await waitFor(() =>
     expect(
-      (
-        screen.getByRole('button', {
-          name: 'Open in game',
-        }) as HTMLButtonElement
-      ).disabled,
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Open in game',
+      }).disabled,
     ).toBe(false),
   );
   await fireEvent.click(screen.getByRole('button', { name: 'Open in game' }));
@@ -935,12 +937,11 @@ test('provider-neutral navigation and per-chat default model controls use the se
 
 test('account selection is a draft until submitted and remains available for reconnect', async () => {
   status.auth.profiles.push({ id: 'second', label: 'Second account', connected: true });
-  const original = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/auth/select') {
       status = { ...status, auth: { ...status.auth, activeId: 'second' } };
     }
-    return original(route, body);
+    return defaultRequest(route, body);
   });
   renderApp();
   await screen.findByRole('heading', { name: 'Wisp is ready' });
@@ -989,11 +990,9 @@ test('an active reply disables operations that would interrupt the server', asyn
   expect(screen.queryByRole('button', { name: 'Stop Wisp' })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Manage installation' }));
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Install / update addon',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Install / update addon',
+    }).disabled,
   ).toBe(true);
 });
 
@@ -1029,7 +1028,7 @@ test('MCP add dialog preserves structured arguments and saves without browser cr
   await fireEvent.click(add);
   const dialog = await screen.findByRole('dialog', { name: 'Add an MCP' });
   const fields = within(dialog);
-  const name = fields.getByLabelText('Name');
+  const name = fields.getByLabelText<HTMLInputElement>('Name');
   await waitFor(() => expect(document.activeElement).toBe(name));
   await fireEvent.input(name, {
     target: { value: 'my_tools' },
@@ -1039,16 +1038,15 @@ test('MCP add dialog preserves structured arguments and saves without browser cr
     target: { value: 'https://example.com/mcp' },
   });
   let finishSave!: () => void;
-  const beforeSave = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/mcps/save') {
       await new Promise<void>((resolve) => {
         finishSave = resolve;
       });
     }
-    return beforeSave(route, body);
+    return defaultRequest(route, body);
   });
-  fireEvent.submit((name as HTMLInputElement).form!);
+  fireEvent.submit(formOf(name));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/mcps/save', {
       server: {
@@ -1083,7 +1081,7 @@ test('MCP add dialog preserves structured arguments and saves without browser cr
   await fireEvent.click(add);
   const localDialog = await screen.findByRole('dialog', { name: 'Add an MCP' });
   const local = within(localDialog);
-  expect((local.getByLabelText('Name') as HTMLInputElement).value).toBe('');
+  expect(local.getByLabelText<HTMLInputElement>('Name').value).toBe('');
   await chooseOption(local.getByRole('combobox', { name: 'Transport' }), 'Local process (stdio)');
   await fireEvent.input(local.getByLabelText('Name'), { target: { value: 'local_tools' } });
   const command = local.getByLabelText('Executable or command');
@@ -1105,14 +1103,13 @@ test('MCP add dialog preserves structured arguments and saves without browser cr
   expect(request).not.toHaveBeenCalledWith('/mcps/test', expect.anything());
   await fireEvent.input(environment, { target: { value: '{"FIXTURE":"test"}' } });
   let finish!: () => void;
-  const original = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/mcps/test') {
       await new Promise<void>((resolve) => {
         finish = resolve;
       });
     }
-    return original(route, body);
+    return defaultRequest(route, body);
   });
   await fireEvent.click(testConnection);
   await local.findByText('Testing connection…');
@@ -1139,14 +1136,14 @@ test('MCP add dialog preserves structured arguments and saves without browser cr
   await screen.findByRole('heading', { name: 'Existing tools', level: 1 });
   await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   const edit = within(await screen.findByRole('dialog', { name: 'Edit connection' }));
-  const savedName = edit.getByLabelText('Name') as HTMLInputElement;
+  const savedName = edit.getByLabelText<HTMLInputElement>('Name');
   expect(savedName.value).toBe('existing_tools');
   expect(savedName.disabled).toBe(true);
   expect(edit.getByRole('combobox', { name: 'Transport' }).textContent).toBe('SSE');
-  expect((edit.getByLabelText('Endpoint URL') as HTMLInputElement).value).toBe(
+  expect(edit.getByLabelText<HTMLInputElement>('Endpoint URL').value).toBe(
     'https://example.com/sse',
   );
-  expect((edit.getByLabelText(/Bearer token/) as HTMLInputElement).value).toBe('');
+  expect(edit.getByLabelText<HTMLInputElement>(/Bearer token/).value).toBe('');
   expect(edit.getByText('A token is securely stored.')).toBeTruthy();
 });
 
@@ -1262,9 +1259,9 @@ test('integration cards expose availability, master and child switches through t
     }),
   );
   await waitFor(() =>
-    expect(
-      (screen.getByRole('switch', { name: 'Enable Questie' }) as HTMLButtonElement).disabled,
-    ).toBe(false),
+    expect(screen.getByRole<HTMLButtonElement>('switch', { name: 'Enable Questie' }).disabled).toBe(
+      false,
+    ),
   );
   await fireEvent.click(screen.getByRole('switch', { name: 'Enable Questie' }));
   await waitFor(() =>
@@ -1349,7 +1346,7 @@ test('a configured installation stays compact until explicitly opened', async ()
   await fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
   expect(screen.queryByLabelText('WoW client folder')).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Manage installation' }));
-  expect((screen.getByLabelText('WoW client folder') as HTMLInputElement).value).toBe('E:\\WoW');
+  expect(screen.getByLabelText<HTMLInputElement>('WoW client folder').value).toBe('E:\\WoW');
   await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   expect(screen.queryByLabelText('WoW client folder')).toBeNull();
 });
@@ -1388,15 +1385,20 @@ test('sidebar status follows the game connection across pages and links back to 
 });
 
 test('unreachable data pages do not report empty collections', async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation((route, body) =>
-    route === '/status' ? Promise.reject(new Error('Service unreachable')) : original(route, body),
+    route === '/status'
+      ? Promise.reject(new Error('Service unreachable'))
+      : defaultRequest(route, body),
   );
-  const nativeCall = vi.mocked(desktop).getMockImplementation()!;
-  vi.mocked(desktop).mockImplementation((command, args) =>
-    command === 'start_server'
-      ? Promise.reject(new Error('Could not start Wisp'))
-      : nativeCall(command, args),
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      {
+        start_server: () => {
+          throw new Error('Could not start Wisp');
+        },
+      },
+      defaultDesktop,
+    ),
   );
   renderApp();
   await screen.findByRole('heading', { name: 'Wisp is unavailable' });
@@ -1414,10 +1416,10 @@ test('data pages show loading while the first status request is pending', async 
   let finish!: (value: Status) => void;
   vi.mocked(request).mockImplementation(async (route) =>
     route === '/status'
-      ? (new Promise<Status>((resolve) => {
+      ? new Promise<Status>((resolve) => {
           finish = resolve;
-        }) as never)
-      : ({ models: [] } as never),
+        })
+      : { models: [] },
   );
   renderApp();
   await fireEvent.click(await screen.findByRole('link', { name: 'Panels' }));
@@ -1454,50 +1456,44 @@ test('starts Wisp automatically and lets you manage providers with WoW setup def
 });
 
 test('first-time setup resumes at the provider step and opens Overview after saving a model', async () => {
-  const original = vi.mocked(desktop).getMockImplementation()!;
   let installed = false;
   status.ready = false;
   status.gameConnected = false;
   status.auth = { status: 'signed_out', profiles: [], revision: 1 };
   status.model = '';
   status.modelConnected = false;
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    if (command === 'desktop_info') {
-      return {
-        configured: installed,
-        wow: installed ? 'D:\\WoW' : '',
-        version: '0.0.1',
-        platform: 'windows',
-        dataDirectory: 'userdata',
-      } as never;
-    }
-    if (command === 'install_addon') {
-      installed = true;
-    }
-    if (command === 'pick_folder') {
-      return 'D:\\WoW' as never;
-    }
-    return original(command, args);
-  });
-  const originalRequest = vi.mocked(request).getMockImplementation()!;
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      {
+        desktop_info: () =>
+          desktopInfoFixture({ configured: installed, wow: installed ? 'D:\\WoW' : '' }),
+        install_addon: () => {
+          installed = true;
+          return '';
+        },
+        pick_folder: () => 'D:\\WoW',
+      },
+      defaultDesktop,
+    ),
+  );
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/auth/models' && status.auth.status === 'signed_out') {
-      return { models: [] } as never;
+      return { models: [] };
     }
     if (route === '/auth/model') {
-      status.model = (body as { model: string }).model;
+      status.model = requestedModel(body);
       status.modelConnected = true;
     }
-    return originalRequest(route, body);
+    return defaultRequest(route, body);
   });
   renderApp();
   await screen.findByRole('heading', { name: 'Welcome to Wisp' });
   await startSetup();
   expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
   await fireEvent.click(await screen.findByRole('button', { name: 'Choose folder' }));
-  const install = (await screen.findByRole('button', {
+  const install = await screen.findByRole<HTMLButtonElement>('button', {
     name: 'Install addon',
-  })) as HTMLButtonElement;
+  });
   await waitFor(() => expect(install.disabled).toBe(false));
   await fireEvent.click(install);
   await waitFor(() => expect(desktop).toHaveBeenCalledWith('install_addon', { wow: 'D:\\WoW' }));
@@ -1575,9 +1571,11 @@ test('first-time setup resumes at the provider step and opens Overview after sav
       .mock.calls.filter(
         ([command, body]) =>
           command === 'telemetry_onboarding' &&
-          (body as { event: { kind: string; outcome?: string } }).event.kind ===
-            'provider_connect_finished' &&
-          (body as { event: { outcome?: string } }).event.outcome === 'completed',
+          Option.exists(
+            onboardingTelemetry(body),
+            ({ event }) =>
+              event.kind === 'provider_connect_finished' && event.outcome === 'completed',
+          ),
       );
   await waitFor(() => expect(subscriptionResults()).toHaveLength(1));
   expect(subscriptionResults()[0]).toEqual([
@@ -1633,18 +1631,17 @@ test('onboarding searches the provider catalog and suggests a single saved model
   const id = '35302f8c-128a-48fb-98a1-9eb03bb71f72';
   const model = { id: 'anthropic/claude-sonnet', name: 'Claude Sonnet', contextWindow: 200000 };
   const slug = `connection:${id}:${model.id}`;
-  const original = vi.mocked(request).getMockImplementation()!;
   let discoveries = 0;
   vi.mocked(request).mockImplementation(async (route, body) => {
     if (route === '/connections/discover') {
       if (discoveries++ === 0) throw new Error('401 Unauthorized: PRIVATE provider message');
-      return { models: [{ ...model, supportsTools: true }] } as never;
+      return { models: [{ ...model, supportsTools: true }] };
     }
     if (route === '/connections/save') {
       status.connections = [
         { id, name: 'OpenRouter', provider: 'openrouter', hasKey: true, models: [model] },
       ];
-      return { id } as never;
+      return { id };
     }
     if (route === '/auth/models') {
       return {
@@ -1654,13 +1651,13 @@ test('onboarding searches the provider catalog and suggests a single saved model
               { slug: 'luna', displayName: 'Luna', efforts: [] },
             ]
           : [],
-      } as never;
+      };
     }
     if (route === '/auth/model') {
-      status.model = (body as { model: string }).model;
+      status.model = requestedModel(body);
       status.modelConnected = true;
     }
-    return original(route, body);
+    return defaultRequest(route, body);
   });
   renderApp();
   await fireEvent.click(await screen.findByRole('button', { name: 'Gemini' }));
@@ -1705,12 +1702,11 @@ test('onboarding searches the provider catalog and suggests a single saved model
   expect(
     vi
       .mocked(desktop)
-      .mock.calls.filter(
-        ([command, body]) =>
-          command === 'telemetry_onboarding' &&
-          (body as { event: { kind: string } }).event.kind.startsWith('provider_'),
+      .mock.calls.flatMap(([command, body]) =>
+        command === 'telemetry_onboarding' ? Option.toArray(onboardingTelemetry(body)) : [],
       )
-      .map(([, body]) => (body as { event: unknown }).event),
+      .map(({ event }) => event)
+      .filter(({ kind }) => typeof kind === 'string' && kind.startsWith('provider_')),
   ).toEqual([
     { kind: 'provider_selected', provider: 'google' },
     { kind: 'provider_selected', provider: 'openrouter' },
@@ -1753,18 +1749,17 @@ test('Connect later leaves provider setup accessible from Overview', async () =>
 });
 
 test('an outdated addon becomes the next action even with healthy connections', async () => {
-  const original = vi.mocked(desktop).getMockImplementation()!;
-  vi.mocked(desktop).mockImplementation(async (command, args) => {
-    const result = await original(command, args);
-    return command === 'desktop_info'
-      ? ({ ...(result as object), addonOutdated: true } as never)
-      : result;
-  });
+  vi.mocked(desktop).mockImplementation(
+    fakeDesktop(
+      { desktop_info: () => desktopInfoFixture({ addonOutdated: true }) },
+      defaultDesktop,
+    ),
+  );
   renderApp();
   await screen.findByText('Update your Wisp addon');
   expect(screen.getByRole('link', { name: 'Addon update needed' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Wisp is ready' })).toBeNull();
-  expect((screen.getByRole('button', { name: 'Update addon' }) as HTMLButtonElement).disabled).toBe(
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Update addon' }).disabled).toBe(
     false,
   );
   expect(screen.getByText('Update the addon, then type /reload in WoW.')).toBeTruthy();

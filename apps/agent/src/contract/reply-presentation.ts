@@ -1,5 +1,7 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Context, Schema } from 'effect';
+import type { Effect } from 'effect';
+import type { HostError } from './errors.ts';
 import { nodeError, UIKey, uiNode } from './ui-schema.ts';
 import { referenceSchema } from './rich-reference.ts';
 import { KeyedRecord, withDefault } from './tool-inputs.ts';
@@ -57,3 +59,19 @@ export const replyPresentation = presentationFields.check(
   Schema.makeFilter((value) => presentationError(value) ?? true),
 );
 export type ReplyPresentation = typeof replyPresentation.Type;
+
+/** The reply of the session's running turn, which shows the panels the agent presents. */
+export class Service extends Context.Service<
+  Service,
+  {
+    /**
+     * Inserts a presentation into the reply at the tool call `callId`, and
+     * answers it as the reply accepted it.
+     */
+    readonly present: (
+      session: string,
+      callId: string,
+      presentation: ReplyPresentation,
+    ) => Effect.Effect<ReplyPresentation, HostError>;
+  }
+>()('@wisp/agent/ReplyPresentation') {}

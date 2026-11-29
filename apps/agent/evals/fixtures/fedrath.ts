@@ -1,5 +1,5 @@
-import type { TurnInput } from '../../src/engine.ts';
-import type { ItemSourcesResult } from '../../src/host/game-access.ts';
+import type { TurnInput } from '@wisp/agent/engine';
+import type { ItemSourcesResult } from '../../src/contract/game.ts';
 import type { ToolStub } from '../runtime/harness.ts';
 
 // A level 21 Horde mage modelled on a real player's gear questions: empty

@@ -1,22 +1,20 @@
-// @effect-migrated allow=nodeIoImports,effectPromises: the model proxy is not on Effect yet and answers on node:http's request and response
+// @effect-migrated allow=nodeIoImports: NodeHttpServer serves on a node:http server
 // Model bridge for agent evals (apps/agent/evals). It uses Wisp's own ChatGPT
 // sign-in and model proxy with a separate data folder, so eval sessions never
 // share or refresh the installed app's tokens. Game tools are eval stubs.
 // eval-bridge.ts runs it.
-import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
-import * as NodeHttpServerRequest from '@effect/platform-node/NodeHttpServerRequest';
 import { Config, Console, Effect, Layer, Option, Path, Schema } from 'effect';
 import { SecureRandom } from 'effect/crypto';
 import { Hex } from 'effect/encoding';
-import { HttpServerRequest, HttpServerResponse } from 'effect/http';
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import * as ChatGPTAuth from '#/auth';
 import * as HttpClient from '#/platform/http-client';
 import * as SecretVault from '#/platform/secret-vault';
-import { createModelProxy } from '../models/model-proxy.ts';
-import { promiseChatGPTAuth } from '../runtime.ts';
+import { proxyChatGPT } from '#/models';
 
 /** The eval bridge cannot sign in or serve; the message says why. */
 export class EvalBridgeError extends Schema.TaggedError<EvalBridgeError>()('EvalBridgeError', {
@@ -107,6 +105,36 @@ const modelError = (message: string) =>
     headers: { 'x-wisp-model-error': 'true' },
   });
 
+/** The eval bridge's model proxy: ChatGPT's Responses route, streamed as ChatGPT sends it. */
+const modelResponses = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const body = yield* request.text;
+  const url = new URL(request.url, 'http://127.0.0.1');
+  const reply = yield* proxyChatGPT({
+    path: url.pathname + url.search,
+    headers: request.headers,
+    body,
+  });
+  return HttpServerResponse.stream(reply.body, { status: reply.status, headers: reply.headers });
+}).pipe(
+  Effect.catchTags({
+    ModelProxyFailure: (error) => Effect.succeed(modelError(error.message)),
+    HttpServerError: (error) => Effect.succeed(modelError(error.message)),
+  }),
+);
+
+/** Any other request: the case should stub the tool that reached for it. */
+const notAvailable = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const url = URL.parse(request.url, 'http://127.0.0.1');
+  return url
+    ? HttpServerResponse.text('Not available in evals: stub this tool (' + url.pathname + ').', {
+        status: 503,
+        contentType: 'text/plain',
+      })
+    : modelError('Invalid URL');
+});
+
 /**
  * Serves the model on a random loopback port while the current scope is open:
  * `GET /session-model` and `POST /model/responses`, for requests with the
@@ -116,7 +144,6 @@ const modelError = (message: string) =>
 export const serve = Effect.fn('EvalBridge.serve')(function* () {
   const auth = yield* ChatGPTAuth.ChatGPTAuth;
   const random = yield* SecureRandom.SecureRandom;
-  const proxyModel = yield* createModelProxy(promiseChatGPTAuth(auth, yield* Effect.context()));
   if ((yield* auth.state).status !== 'connected') {
     return yield* new EvalBridgeError({
       message:
@@ -135,53 +162,26 @@ export const serve = Effect.fn('EvalBridge.serve')(function* () {
   const effort = Option.getOrElse(yield* nonEmpty('WISP_EVAL_EFFORT'), () => 'medium');
   const token = Hex.encode(yield* random.randomBytes(24));
 
-  const proxy = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
-    const req = NodeHttpServerRequest.toIncomingMessage(request);
-    const res = NodeHttpServerRequest.toServerResponse(request);
-    if (!(req instanceof IncomingMessage) || !(res instanceof ServerResponse)) {
-      return yield* Effect.die('The eval bridge serves HTTP/1.1 only');
-    }
-    return yield* Effect.tryPromise({
-      try: () => proxyModel(req, res),
-      catch: (cause) =>
-        new EvalBridgeError({
-          message: cause instanceof Error ? cause.message : 'Eval bridge failed',
+  const routes = yield* HttpRouter.toHttpEffect(
+    Layer.mergeAll(
+      HttpRouter.add(
+        'GET',
+        '/session-model',
+        HttpServerResponse.text(JSON.stringify({ model, effort, webSearchAvailable: true }), {
+          contentType: 'application/json',
         }),
-    }).pipe(
-      // The proxy has answered on the Node response itself.
-      Effect.as(HttpServerResponse.empty()),
-      Effect.catchTag('EvalBridgeError', (error) =>
-        res.headersSent
-          ? Effect.sync(() => {
-              res.destroy();
-              return HttpServerResponse.empty();
-            })
-          : Effect.succeed(modelError(error.message)),
       ),
-    );
-  });
-
+      HttpRouter.add('POST', '/model/responses', modelResponses),
+      HttpRouter.add('*', '*', notAvailable),
+    ),
+  );
+  // Every request needs the token, before it is routed.
   const app = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     if (request.headers.authorization !== 'Bearer ' + token) {
       return HttpServerResponse.text('Forbidden', { status: 403 });
     }
-    const url = URL.parse(request.url, 'http://127.0.0.1');
-    if (!url) {
-      return modelError('Invalid URL');
-    }
-    if (request.method === 'GET' && url.pathname === '/session-model') {
-      return HttpServerResponse.text(JSON.stringify({ model, effort, webSearchAvailable: true }), {
-        contentType: 'application/json',
-      });
-    }
-    if (request.method === 'POST' && url.pathname === '/model/responses') {
-      return yield* proxy(request);
-    }
-    return HttpServerResponse.text(
-      'Not available in evals: stub this tool (' + url.pathname + ').',
-      { status: 503, contentType: 'text/plain' },
-    );
+    return yield* routes;
   });
 
   const server = yield* NodeHttpServer.make(() => createServer(), { host: '127.0.0.1', port: 0 });

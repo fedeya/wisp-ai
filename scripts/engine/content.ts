@@ -1,6 +1,6 @@
 // @effect-migrated allow=effectRuns: entry.mjs, plain JavaScript in the packaged engine, awaits it
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import * as AgentConfig from '@wisp/agent/agent-config';
+import { AgentConfig } from '@wisp/agent/config';
 import { readContent } from '@wisp/agent/content';
 import { Effect } from 'effect';
 

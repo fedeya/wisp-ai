@@ -1,24 +1,27 @@
-import { afterEach, assert, expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { ConfigProvider, Effect, Layer, Logger, References, Schema } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import * as Game from '../src/host/game-access.ts';
-import * as Memory from '../src/host/memory.ts';
-import * as AgentConfig from '../src/host/agent-config.ts';
-import * as Capabilities from '../src/host/capabilities.ts';
-import * as Mcp from '../src/integrations/mcp-tools.ts';
-import * as Everloot from '../src/integrations/everloot.ts';
+import * as Game from '../src/contract/game.ts';
+import * as Memory from '../src/contract/memory.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
+import * as Mcp from '../src/integrations/mcp/tools.ts';
+import * as Everloot from '../src/integrations/mcp/everloot.ts';
+import * as ToolPorts from '../src/contract/tool-ports.ts';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
-import { setAgentHost } from '../src/host/agent-host.ts';
+import { ModelHost } from '../src/contract/agent-rpc.ts';
+import { evalModelHost } from '../evals/runtime/model-host.ts';
 import {
   compactionSplit,
   make,
   layer as agentLayer,
   EngineConfig,
   HistoryError,
+  HostError,
   SessionHistory,
   searchTools,
   type EngineEvent,
@@ -28,8 +31,6 @@ import {
 import * as MemoryHistory from '../src/session/memory-history.ts';
 import { gate } from './gate.ts';
 import { anyOf, defined, objectContaining } from './support.ts';
-
-afterEach(() => setAgentHost(undefined));
 
 type Item = Record<string, unknown>;
 const outputText = Schema.decodeUnknownSync(
@@ -164,7 +165,6 @@ async function fixture(
   const address = server.address();
   assert(address !== null && typeof address === 'object', 'The server listens on a port');
   const origin = 'http://127.0.0.1:' + address.port;
-  setAgentHost({ origin, token: 'offline-token', capabilitiesFile: flags });
   // An in-memory log with the bridge store's rules: entries stay, compactions are entries.
   const memory = Effect.runSync(MemoryHistory.make);
   const store = SessionHistory.HistoryStore.of({
@@ -217,7 +217,12 @@ async function fixture(
           update: () => Effect.succeed([]),
         }),
       ),
-      Layer.provide(Layer.succeed(EngineConfig, { origin: () => origin, token: 'offline-token' })),
+      Layer.provide(Layer.succeed(EngineConfig, {})),
+      // The test server answers the model routes over HTTP, as the eval bridge does.
+      Layer.provide(Layer.succeed(ModelHost, evalModelHost({ origin, token: 'offline-token' }))),
+      Layer.provide(
+        ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
+      ),
       Layer.provide(Mcp.layer([Everloot.profile])),
       Layer.provide(Capabilities.layerFromFile(() => flags)),
       Layer.provide(

@@ -10,14 +10,14 @@ test('the report summarizes the app state and ends with the log tail', () => {
     serviceReady: true,
     gameConnected: false,
     addonOutdated: false,
-    connectionError: 'Bridge timed out',
+    connectionError: 'Server timed out',
     logs,
   });
   expect(report).toContain('Version: 0.2.1');
   expect(report).toContain('State: waiting');
   expect(report).toContain('Wisp service ready: yes');
   expect(report).toContain('WoW connected: no');
-  expect(report).toContain('Last connection error: Bridge timed out');
+  expect(report).toContain('Last connection error: Server timed out');
   expect(report).not.toContain('line 4\n');
   expect(report).toContain('line 5\n');
   expect(report.endsWith(`line ${reportLogLines + 4}`)).toBe(true);

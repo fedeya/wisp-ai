@@ -1,50 +1,43 @@
 import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Queue, Stream } from 'effect';
 import { v7 as uuidv7 } from 'uuid';
-import { EngineConfig } from './host/engine-config.ts';
+import { EngineConfig } from './contract/engine-config.ts';
 import { SessionModels } from './models/session-models.ts';
 import { compactHistory } from './execution/compaction.ts';
-import {
-  CompactionFailed,
-  ModelError,
-  errorText,
-  turnCause,
-  type HostError,
-  type TurnError,
-} from './execution/engine-errors.ts';
+import { errorText, type HostError } from './contract/errors.ts';
+import { ModelError } from './models/errors.ts';
+import { CompactionFailed, turnCause, type TurnError } from './execution/errors.ts';
 import { runTurn } from './execution/turn.ts';
 import type { Emit, EngineEvent } from './execution/turn-events.ts';
 import type { TurnInput } from './execution/turn-input.ts';
+import * as MemoryHistory from './session/memory-history.ts';
 import * as SessionHistory from './session/session-history.ts';
 import type { HistoryError } from './session/session-history.ts';
-import { TurnToolbox } from './tools/turn-toolbox.ts';
+import { TurnToolbox } from './execution/turn-toolbox.ts';
 import * as WebFetch from './integrations/web/web-fetch.ts';
 import * as Wisp from './wisp/wisp-agent.ts';
 
 export type { ModelMessage } from 'ai';
-export { EngineConfig, type EngineHost } from './host/engine-config.ts';
-export { Mcp } from './integrations/mcp-tools.ts';
+export { EngineConfig, type EngineHost, type ToolStubOutcome } from './contract/engine-config.ts';
+export { Mcp } from './integrations/mcp/tools.ts';
 export { SessionModels, type SelectedModel } from './models/session-models.ts';
 export { compactionSplit, estimateTokens } from './execution/compaction.ts';
-export {
-  CompactionFailed,
-  HostError,
-  ModelError,
-  type TurnError,
-} from './execution/engine-errors.ts';
+export { HostError } from './contract/errors.ts';
+export { ModelError } from './models/errors.ts';
+export { CompactionFailed, type TurnError } from './execution/errors.ts';
 export type { EngineEvent } from './execution/turn-events.ts';
 export type { TurnInput } from './execution/turn-input.ts';
 export { stepUsage } from './execution/usage.ts';
 export type { ReplayTarget } from './session/replay.ts';
 export {
   HistoryError,
-  type HistoryStore,
+  HistoryStore,
   type LoadedHistory,
   type LoggedMessage,
   type SessionStart,
   type StoredRow,
   type TokenUsage,
 } from './session/session-history.ts';
-export { SessionHistory };
+export { MemoryHistory, SessionHistory };
 export {
   FORMAT as SESSION_FORMAT,
   type Compaction,
@@ -54,8 +47,8 @@ export {
   type Message,
   type StoredMessage,
 } from './session/session-message.ts';
-export { TurnToolbox, type TurnTools } from './tools/turn-toolbox.ts';
-export { TOOL_CALL, TOOL_SEARCH, searchTools, type ToolStubOutcome } from './tools/turn-tools.ts';
+export { TurnToolbox, type TurnTools } from './execution/turn-toolbox.ts';
+export { TOOL_CALL, TOOL_SEARCH, searchTools } from './execution/turn-tools.ts';
 export { WispAgent } from './wisp/wisp-agent.ts';
 
 export interface EngineResult {

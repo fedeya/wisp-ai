@@ -2,15 +2,14 @@ import { test, expect, vi } from 'vitest';
 import { it } from '@effect/vitest';
 import { Deferred, Effect, Latch, Layer, Stream } from 'effect';
 import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
-import { captureLogs, runBridgeEffect } from './capture-logs.ts';
+import { captureLogs, runServerEffect } from './capture-logs.ts';
 import { createPacketReceiver } from '../src/game/packet-receiver.ts';
-import { bridgeLogging } from '../src/logger.ts';
-import { ModelConnections } from '../src/models/connections.ts';
-import { ModelFailures } from '../src/models/model-failures.ts';
-import type { Chat } from '../src/chat/events.ts';
+import { serverLogging } from '../src/logger.ts';
+import { ModelConnections, ModelFailures } from '#/models';
+import { newChat } from '#/chat';
+import type { AccountModel, Chat } from '#/session';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
-import type { AccountModel } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import * as Turns from '#/turns';
 import type { TurnRequest } from '#/turns';
@@ -18,7 +17,6 @@ import { current, sessionState } from './session-fixture.ts';
 import { unsavedCapabilities } from './capabilities/fixture.ts';
 import { RoutineRepository } from '../src/routines/repo.ts';
 import { PanelRepository } from '../src/panels/repo.ts';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { gameEvent } from './game-event-fixture.ts';
 
 const unused = () => Effect.die(new Error('The packet receiver test does not expect this call'));
@@ -57,7 +55,7 @@ function fixture(
   const interrupt = vi.fn((_chat: Chat) => Effect.void);
   const cancel = vi.fn((_chat: Chat) => Effect.void);
   const models = vi.fn(async (): Promise<AccountModel[]> => []);
-  const receiveEffect = runBridgeEffect(
+  const receiveEffect = runServerEffect(
     createPacketReceiver({
       request: () => Effect.void,
       capabilitySettings: capabilities.settings,
@@ -83,7 +81,7 @@ function fixture(
     }).pipe(Effect.provideService(SessionState, session)),
   );
   const receive = (packet: Parameters<typeof receiveEffect>[0]) =>
-    runBridgeEffect(receiveEffect(packet));
+    runServerEffect(receiveEffect(packet));
   const state = () => current(session);
   return { state, receive, receiveEffect, cancel, end, interrupt, start, run, models };
 }
@@ -174,10 +172,10 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
     expect(send).not.toHaveBeenCalled();
     expect(newSessionId).not.toHaveBeenCalled();
     expect(chat.status).toBe('cancelled');
-  }).pipe(Effect.provide(bridgeLogging)),
+  }).pipe(Effect.provide(serverLogging)),
 );
 
-test('Stop cancels the turn in the bridge and keeps its session', () => {
+test('Stop cancels the turn in the server and keeps its session', () => {
   const f = fixture();
   f.receive(gameEvent({ type: 'cancel', session: 'one', chat: 'old', seq: 1, at: 1 }));
   expect(f.cancel).toHaveBeenCalledExactlyOnceWith(f.state().chats[0]);
@@ -405,7 +403,7 @@ test('a packet waits for character adoption before handling its routine event', 
   expect(calls).toEqual(['adopt', 'observe']);
 });
 
-test('a new game window logs why it took the bridge and how long the old one was idle', () => {
+test('a new game window logs why it took the server and how long the old one was idle', () => {
   let clock = 1_000_000;
   const logs = captureLogs();
   const f = fixture({ now: () => clock });

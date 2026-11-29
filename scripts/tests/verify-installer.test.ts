@@ -10,8 +10,8 @@ import { temporaryDirectory, writeFiles } from './fixtures.ts';
 const version = '0.3.3-nightly.217.1';
 const name = `WispAI-${version}-windows-x64-setup.exe`;
 
-/** A bridge whose /status answers `ready` once it has been asked `after` times. */
-const bridge = (after: number) =>
+/** A server whose /status answers `ready` once it has been asked `after` times. */
+const server = (after: number) =>
   Effect.gen(function* () {
     const asked = yield* Ref.make<HttpClientRequest.HttpClientRequest[]>([]);
     const client = HttpClient.make((request) =>
@@ -72,11 +72,11 @@ layer(NodeServices.layer)((it) => {
     }),
   );
 
-  it.effect('the bridge is ready once its own status says so, retrying 400 ms apart', () =>
+  it.effect('the server is ready once its own status says so, retrying 400 ms apart', () =>
     Effect.gen(function* () {
       const data = yield* temporaryDirectory('wisp-installer-ready-');
       yield* writeFiles(data, { 'runtime/desktop.json': identity });
-      const status = yield* bridge(3);
+      const status = yield* server(3);
       const waiting = yield* waitUntilReady(
         data,
         42,
@@ -91,11 +91,11 @@ layer(NodeServices.layer)((it) => {
     }),
   );
 
-  it.effect('another process in desktop.json is not the bridge being verified', () =>
+  it.effect('another process in desktop.json is not the server being verified', () =>
     Effect.gen(function* () {
       const data = yield* temporaryDirectory('wisp-installer-other-');
       yield* writeFiles(data, { 'runtime/desktop.json': identity });
-      const status = yield* bridge(1);
+      const status = yield* server(1);
       const waiting = yield* waitUntilReady(
         data,
         7,
@@ -110,17 +110,17 @@ layer(NodeServices.layer)((it) => {
     }),
   );
 
-  it.effect('a bridge that exits before it is ready fails with its output', () =>
+  it.effect('a server that exits before it is ready fails with its output', () =>
     Effect.gen(function* () {
       const data = yield* temporaryDirectory('wisp-installer-exited-');
-      const status = yield* bridge(1);
+      const status = yield* server(1);
       const error = yield* waitUntilReady(
         data,
         42,
         Effect.succeed(true),
         Effect.succeed('port in use'),
       ).pipe(Effect.provide(status.layer), Effect.flip);
-      expect(error.message).toBe('Installed bridge exited: port in use');
+      expect(error.message).toBe('Installed server exited: port in use');
     }),
   );
 });

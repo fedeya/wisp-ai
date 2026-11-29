@@ -4,10 +4,12 @@ import { generateText, Output, wrapLanguageModel } from 'ai';
 import { inject } from 'vitest';
 import { createHarness, createJudge } from 'vitest-evals';
 import type { JudgeHarnessInput, ToolCall } from 'vitest-evals';
-import { Record, Schema } from 'effect';
+import { Effect, Record, Schema } from 'effect';
 import { IntBetween } from '../../src/contract/tool-inputs.ts';
 import { connectionModel } from '../../src/models/connection-model.ts';
-import { effectToolInput } from '../../src/tools/tool.ts';
+import { hostSend } from '../../src/models/session-models.ts';
+import { evalModelHost } from '../runtime/model-host.ts';
+import { effectToolInput } from '@wisp/agent/tool';
 import type { WispInput } from '../runtime/harness.ts';
 import { criteria, scenarios } from './quality-rubric.ts';
 
@@ -42,7 +44,11 @@ const decodeGrades = Schema.decodeUnknownSync(grades);
 export function judgeModel(origin: string, token: string, model: string) {
   const effort = process.env.WISP_GRADE_EFFORT || 'medium';
   return wrapLanguageModel({
-    model: connectionModel({ model, effort }, origin, token, async () => false),
+    model: connectionModel(
+      { model, effort },
+      hostSend(evalModelHost({ origin, token }), Effect.runPromise),
+      async () => false,
+    ),
     middleware: {
       specificationVersion: 'v4',
       transformParams: async ({ params }) => ({

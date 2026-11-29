@@ -3,7 +3,7 @@ import { Exit, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { armorSearchInput, weaponSearchInput } from '@wisp/agent/contract/game-inspection';
 import { gearCategory, searchGear, type GearSearch } from '../src/integrations/gear-search.ts';
-import type { Lookup as EverlootLookup } from '@wisp/agent/everloot';
+import type { Everloot } from '@wisp/agent/mcp';
 
 const armor = (args: unknown): GearSearch => ({
   kind: 'search_armor',
@@ -16,7 +16,7 @@ const weapons = (args: unknown): GearSearch => ({
 
 function catalog(pages: Record<string, { ids: number[]; total?: number }>) {
   const calls: Array<Record<string, unknown>> = [];
-  const readEverloot: EverlootLookup = async (tool, args) => {
+  const readEverloot: Everloot.Lookup = async (tool, args) => {
     expect(tool).toBe('item_categories');
     calls.push(args);
     const page = pages[String(args.quality)] ?? { ids: [] };

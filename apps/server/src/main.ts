@@ -3,14 +3,14 @@ import { Cause, Deferred, Effect, Exit, Layer, Runtime, Scope } from 'effect';
 import { makeServer, ServerLayer } from './runtime.ts';
 import { closeRuntimeScope } from './runtime-resources.ts';
 import { errorMessage } from './errors.ts';
-import { bridgeLogging } from './logger.ts';
+import { serverLogging } from './logger.ts';
 
-/** How long a crashing bridge may spend releasing SQLite and the agent before it exits. */
+/** How long a crashing server may spend releasing SQLite and the agent before it exits. */
 const CRASH_SHUTDOWN_MS = 5000;
 let crashing = false;
 
 const startupFailed = (error: unknown) =>
-  Effect.logError('Bridge startup failed').pipe(
+  Effect.logError('Server startup failed').pipe(
     Effect.annotateLogs({ event: 'bridge.startup_failed', error: errorMessage(error) }),
   );
 
@@ -33,7 +33,7 @@ const program = Effect.gen(function* () {
   // An uncaught exception may leave state half updated. Log before cleanup and exit.
   const onCrash = (error: Error) => {
     runSync(
-      Effect.logFatal('Uncaught exception; stopping the bridge').pipe(
+      Effect.logFatal('Uncaught exception; stopping the server').pipe(
         Effect.annotateLogs({ event: 'bridge.uncaught_exception', error: errorMessage(error) }),
       ),
     );
@@ -66,7 +66,7 @@ const program = Effect.gen(function* () {
     (scope, exit) =>
       closeRuntimeScope(scope, exit).pipe(
         Effect.tapError((error) =>
-          Effect.logError('Bridge shutdown failed').pipe(
+          Effect.logError('Server shutdown failed').pipe(
             Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
           ),
         ),
@@ -79,9 +79,9 @@ const program = Effect.gen(function* () {
       // Startup can also fail while the services load, before `makeServer`
       // runs (an unreadable config.local.json): log that the same way.
       ServerLayer.pipe(
-        Layer.tapError((error) => startupFailed(error).pipe(Effect.provide(bridgeLogging))),
+        Layer.tapError((error) => startupFailed(error).pipe(Effect.provide(serverLogging))),
       ),
-      bridgeLogging,
+      serverLogging,
     ),
   ),
 );

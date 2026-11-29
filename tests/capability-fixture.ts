@@ -2,16 +2,16 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import { Context, Effect, FileSystem, Layer, Path } from 'effect';
-import * as AgentCapabilities from '@wisp/agent/capabilities';
+import { AgentCapabilities } from '@wisp/agent/config';
 import { defaultCapabilities, toolFeatures } from '@wisp/protocol/capabilities';
 import type { Capability } from '@wisp/protocol/capabilities';
 import * as Capabilities from '@wisp/server/capability-settings';
 import { Features } from '@wisp/server/features';
 
-/** The file system the bridge and the agent share in these tests. */
+/** The file system the server and the agent share in these tests. */
 export const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer);
 
-/** The bridge's capability files for one test, in a folder removed when the test ends. */
+/** The server's capability files for one test, in a folder removed when the test ends. */
 export const capabilityFiles = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -23,7 +23,7 @@ export const capabilityFiles = Effect.gen(function* () {
 });
 
 /**
- * The bridge's capability settings in `files`, read now, and the integration
+ * The server's capability settings in `files`, read now, and the integration
  * state over them, with no feature flag on. They last for the test.
  */
 export const capabilitiesIn = Effect.fn('capabilitiesIn')(function* (

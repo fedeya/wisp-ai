@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect';
-import type { Lookup as EverlootLookup } from '@wisp/agent/everloot';
-import type { ItemSourcesResult } from '@wisp/agent/game-access';
+import type { Everloot } from '@wisp/agent/mcp';
+import type { ItemSourcesResult } from '@wisp/agent/contract/game';
 import type { sourceNamesInput } from '@wisp/agent/contract/game-inspection';
 
 // How an item is obtained, by Everloot relation. Other relations (reagent for,
@@ -70,7 +70,7 @@ type Relations = {
   status: ItemSourcesResult['items'][number]['sourcesStatus'];
 };
 
-async function relations(itemId: number, readEverloot: EverlootLookup): Promise<Relations> {
+async function relations(itemId: number, readEverloot: Everloot.Lookup): Promise<Relations> {
   const unavailable: Relations = { itemId, edges: [], notShown: 0, status: 'unavailable' };
   try {
     const content = await readEverloot('entity_relations', {
@@ -102,7 +102,7 @@ export async function itemSources(
     everloot: boolean;
     questie: boolean;
     auctionator: boolean;
-    readEverloot: EverlootLookup;
+    readEverloot: Everloot.Lookup;
   },
 ): Promise<ItemSourcesResult> {
   const ids = [...new Set(itemIds)];

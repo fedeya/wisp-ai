@@ -2,20 +2,14 @@
 import { and, asc, desc, eq, gte, isNotNull, max, ne, notInArray, sql } from 'drizzle-orm';
 import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import { v7 as uuidv7 } from 'uuid';
-import { FORMAT as SESSION_FORMAT, type Entry } from '@wisp/agent/session-message';
-import {
-  HistoryError,
-  HistoryStore,
-  type SessionStart,
-  type StoredRow,
-  type TokenUsage,
-} from '@wisp/agent/session-history';
+import { HistoryError, HistoryStore, SESSION_FORMAT } from '@wisp/agent/engine';
+import type { Entry, SessionStart, StoredRow, TokenUsage } from '@wisp/agent/engine';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { agentEntries, agentSessions, chatInstanceState } from '@wisp/db/schema';
 import { AppVersion } from '#/platform/app-version';
 
-/** How entries' `data` is encoded: Wisp's session format (`@wisp/agent/session-message`). */
+/** How entries' `data` is encoded: Wisp's session format (`apps/agent/src/session/session-message.ts`). */
 export const AGENT_MESSAGE_FORMAT = SESSION_FORMAT;
 
 /** Reading or writing an agent session's history failed. */

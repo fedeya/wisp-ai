@@ -2,6 +2,16 @@
 import { Context, Effect, Layer, Stream, SubscriptionRef } from 'effect';
 import type { Chat } from './chat.ts';
 
+export {
+  agentCall,
+  agentChat,
+  finishing,
+  hostFailure,
+  presentation as makeAgentPresentation,
+  requireEnabled,
+  ToolCallRefused,
+  withinLimit,
+} from './agent-calls.ts';
 export { chatSchema } from './chat.ts';
 export type { Activity, Chat, ChatStatus, Message, ReplyPart } from './chat.ts';
 
@@ -41,7 +51,7 @@ export interface RoutinePresence {
   readonly session: string;
 }
 
-/** What the bridge knows about the game session and its conversations. */
+/** What the server knows about the game session and its conversations. */
 export interface Session {
   /**
    * The conversations. The list is replaced by updates, but each chat is
@@ -79,7 +89,7 @@ export const initialSession = (chats: readonly Chat[] = []): Session => ({
 });
 
 /**
- * The bridge's session. Whatever reacts to it (the addon snapshot, chat
+ * The server's session. Whatever reacts to it (the addon snapshot, chat
  * persistence) subscribes to `changes`.
  */
 export class SessionState extends Context.Service<

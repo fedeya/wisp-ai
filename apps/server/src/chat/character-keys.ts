@@ -83,7 +83,7 @@ export const adoptCharacterKey = Effect.fn('CharacterKeys.adopt')(function* (
   return merged;
 });
 
-// GUID keys carry no name, so the bridge keeps the latest one for labels.
+// GUID keys carry no name, so the server keeps the latest one for labels.
 const namePrefix = 'character-name:';
 const decodeStoredName = Schema.decodeOption(Schema.fromJsonString(characterName));
 export function saveCharacterName(db: SqlOrm, key: string, name: CharacterName) {

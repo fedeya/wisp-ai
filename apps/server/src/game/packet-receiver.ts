@@ -7,11 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { SessionState, type MemoryView, type Session } from '#/session';
-import type { AccountModel } from '#/session';
+import { SessionState, type AccountModel, type MemoryView, type Session } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
-import type { ModelCatalog } from '../models/catalog.ts';
-import type { ModelConnections } from '../models/connections.ts';
+import type { ModelCatalog, ModelConnections } from '#/models';
 import type { RoutineRepository } from '../routines/repo.ts';
 import type { PanelRepository } from '../panels/repo.ts';
 import type { MemoryRepository } from '../memory/repo.ts';
@@ -20,11 +18,16 @@ import {
   characterIdentity,
   characterProfile,
   TurnContextCache,
-  type CharacterProfile,
-} from '../chat/context.ts';
-import { chooseChatModel } from '../chat/chat-model.ts';
-import { resumeChat, isEmptyDraft } from '../chat/sessions.ts';
-import { newChat, openChat, promoteChat, isWorking, settleTurn } from '../chat/chat-lifecycle.ts';
+  chooseChatModel,
+  resumeChat,
+  isEmptyDraft,
+  newChat,
+  openChat,
+  promoteChat,
+  isWorking,
+  settleTurn,
+} from '#/chat';
+import type { CharacterProfile } from '#/chat';
 import { errorMessage } from '../errors.ts';
 import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
@@ -105,7 +108,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (!establishesSession && packet.session !== before.activeTransport) {
       return;
     }
-    // The bridge has already selected the window that owns the connection.
+    // The server has already selected the window that owns the connection.
     const beforeIntegrations = JSON.stringify(yield* capabilitySettings.snapshot);
     const newTransport = establishesSession && before.activeTransport !== packet.session;
     if (newTransport) {

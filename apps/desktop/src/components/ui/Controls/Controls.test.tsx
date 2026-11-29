@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Schema } from 'effect';
 import { useState } from 'react';
 import { chooseOption } from '../../../select-test-helpers';
 import { Button, Checkbox, Input, NumberInput, Select, Textarea } from './index';
@@ -66,7 +67,18 @@ function ControlsFixture() {
 }
 
 afterEach(cleanup);
-const values = () => JSON.parse(screen.getByTestId('values').textContent!);
+const fixtureValues = Schema.fromJsonString(
+  Schema.Struct({
+    name: Schema.String,
+    count: Schema.NullOr(Schema.Number),
+    choice: Schema.String,
+    note: Schema.String,
+    checked: Schema.Boolean,
+    submits: Schema.Number,
+  }),
+);
+const values = () =>
+  Schema.decodeUnknownSync(fixtureValues)(screen.getByTestId('values').textContent);
 
 test('field interactions update controlled state, including number coercion and empty values', async () => {
   render(<ControlsFixture />);
@@ -100,15 +112,13 @@ test('parent updates reach controls and ordinary buttons do not submit their for
   await chooseOption(screen.getByRole('combobox', { name: 'Choice' }), 'Two');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Enabled' }));
   fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-  expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Reset');
-  expect((screen.getByRole('spinbutton', { name: 'Count' }) as HTMLInputElement).value).toBe('7');
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Reset');
+  expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Count' }).value).toBe('7');
   expect(screen.getByRole('combobox', { name: 'Choice' }).textContent).toBe('One');
-  expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe(
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' }).value).toBe(
     'Reset note',
   );
-  expect((screen.getByRole('checkbox', { name: 'Enabled' }) as HTMLInputElement).checked).toBe(
-    false,
-  );
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Enabled' }).checked).toBe(false);
   expect(values().submits).toBe(0);
   fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
   expect(values().submits).toBe(1);

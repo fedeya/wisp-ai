@@ -5,7 +5,7 @@ import { errorMessage } from '../errors.ts';
 import { SessionState } from '#/session';
 
 export interface TransportConnectionDependencies {
-  bridge: WowBridge['Service'];
+  wowBridge: WowBridge['Service'];
   integrationState: Pick<IntegrationState['Service'], 'reset'>;
   capabilitySettings: Pick<CapabilitySettings['Service'], 'publish'>;
   /** Packets from the current transport only; a replaced one is ignored. */
@@ -43,7 +43,7 @@ export const createTransportConnection = Effect.fnUntraced(function* (
   const session = yield* SessionState;
   const context = yield* Effect.context<never>();
   const runFork = Effect.runForkWith(context);
-  const { bridge, integrationState, capabilitySettings } = deps;
+  const { wowBridge, integrationState, capabilitySettings } = deps;
   let transport: Connection | undefined;
   let wowDirectory: string | undefined;
   let connectionScope: Scope.Closeable | undefined;
@@ -94,7 +94,7 @@ export const createTransportConnection = Effect.fnUntraced(function* (
     const scope = yield* Scope.make();
     connectionScope = scope;
     yield* Effect.gen(function* () {
-      const connection = yield* bridge.open(wow).pipe(Scope.provide(scope));
+      const connection = yield* wowBridge.open(wow).pipe(Scope.provide(scope));
       transport = connection;
       wowDirectory = wow;
       yield* connection.events.pipe(

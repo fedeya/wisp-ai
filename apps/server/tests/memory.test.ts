@@ -4,7 +4,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Effect } from 'effect';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
-import { characterIdentity } from '../src/chat/context.ts';
+import { characterIdentity } from '#/chat';
 import { MemoryRepository } from '../src/memory/repo.ts';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
 

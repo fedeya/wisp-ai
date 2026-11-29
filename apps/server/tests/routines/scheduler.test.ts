@@ -5,10 +5,15 @@ import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } 
 import { TestClock } from 'effect/testing';
 import { routineDefinition } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
-import { initialSession, SessionState, type RoutinePresence, type Session } from '#/session';
+import {
+  initialSession,
+  SessionState,
+  type Chat,
+  type RoutinePresence,
+  type Session,
+} from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
-import type { Chat } from '../../src/chat/events.ts';
-import { bridgeLogging } from '../../src/logger.ts';
+import { serverLogging } from '../../src/logger.ts';
 import { RoutineRepository } from '../../src/routines/repo.ts';
 import { start } from '../../src/routines/scheduler.ts';
 import { logged } from '../logged.ts';
@@ -165,7 +170,7 @@ describe('RoutineScheduler', () => {
       expect((yield* routines.history())[0]?.status).toBe('done');
       expect((yield* routines.list('mage'))[0]?.enabled).toBe(true);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a 65-second automatic turn yields to the next routine without overlapping turns', () =>
@@ -254,7 +259,7 @@ describe('RoutineScheduler', () => {
       yield* stop;
       expect((yield* routines.history()).map((entry) => entry.status)).toEqual(['done', 'done']);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('closing the scope waits for the routine that is running', () =>
@@ -297,7 +302,7 @@ describe('RoutineScheduler', () => {
       yield* Fiber.await(stopped);
       // The run is recorded as it ended, not left running.
       expect((yield* routines.history()).map((entry) => entry.status)).toEqual(['interrupted']);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('the scheduler skips unchanged quiet intervals and stops after a usage limit', () =>
@@ -419,6 +424,6 @@ describe('RoutineScheduler', () => {
       expect(claims).toBe(claimsBefore);
       expect(runs).toBe(4);
       yield* stop;
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 });

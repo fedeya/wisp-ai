@@ -1,9 +1,7 @@
 // @effect-migrated
 import { Predicate } from 'effect';
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, enabledTool, runGame } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGame } from '../../tools/game-tool.ts';
 import { questInput } from '../../contract/game-inspection.ts';
 
 // A field of a value of any shape, or undefined.

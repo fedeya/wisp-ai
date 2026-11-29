@@ -246,7 +246,7 @@ ns.Locales.koKR = {
     ["memory.character"] = "캐릭터",
     ["memory.editTitle"] = "저장된 기억 편집",
     ["integrations.title"] = "연동",
-    ["integrations.waiting"] = "브리지 대기 중...",
+    ["integrations.waiting"] = "서버 대기 중...",
     ["integrations.savingChanges"] = "변경 사항 저장 중...",
     ["integrations.hint"] = "새 호출부터 이 설정을 사용합니다. 진행 중인 호출은 그대로 끝날 수 있습니다.",
 
@@ -277,7 +277,7 @@ ns.Locales.koKR = {
     ["link.viewQuest"] = "클릭하여 퀘스트를 봅니다. Shift-클릭으로 링크합니다.",
 
     -- Message rows
-    ["message.waitingBridge"] = "브리지 대기 중",
+    ["message.waitingBridge"] = "서버 대기 중",
     ["message.retry"] = "다시 시도",
     ["message.toolInput"] = "입력",
     ["message.toolResult"] = "결과",

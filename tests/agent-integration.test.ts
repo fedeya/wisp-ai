@@ -1,20 +1,26 @@
 import { test, expect } from 'vitest';
 import { ConfigProvider, Effect, Layer, Logger } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import * as Game from '@wisp/agent/game-access';
-import * as Memory from '@wisp/agent/memory';
-import * as AgentConfig from '@wisp/agent/agent-config';
-import * as Capabilities from '@wisp/agent/capabilities';
-import * as Mcp from '@wisp/agent/mcp-tools';
-import * as Everloot from '@wisp/agent/everloot';
+import * as Game from '@wisp/agent/contract/game';
+import * as Memory from '@wisp/agent/contract/memory';
+import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
+import { Everloot, McpTools } from '@wisp/agent/mcp';
 import { createServer } from 'node:http';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setAgentHost } from '@wisp/agent/agent-host';
-import { make, layer as agentLayer, EngineConfig, SessionHistory } from '@wisp/agent/engine';
+import { ModelHost } from '@wisp/agent/contract/agent-rpc';
+import {
+  make,
+  layer as agentLayer,
+  EngineConfig,
+  HostError,
+  MemoryHistory,
+  SessionHistory,
+} from '@wisp/agent/engine';
+import * as ReplyPresentation from '@wisp/agent/contract/reply-presentation';
+import * as ToolPorts from '@wisp/agent/contract/tool-ports';
 import type { TurnInput } from '@wisp/agent/engine';
-import * as MemoryHistory from '@wisp/agent/memory-history';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';
@@ -24,6 +30,13 @@ import { rebuildHistory } from '../apps/server/src/chat/history.ts';
 import { replyContent } from '../apps/server/src/chat/replies/content.ts';
 
 type Item = Record<string, unknown>;
+
+/** Posts a model request to the offline model server, with its token. */
+function post(url: string, headers: Headers, body: string, signal: AbortSignal) {
+  const authorized = new Headers(headers);
+  authorized.set('authorization', 'Bearer offline-token');
+  return fetch(url, { method: 'POST', headers: authorized, body, signal });
+}
 
 test(
   'the in-process agent and AI SDK middleware complete offline streamed turns',
@@ -49,34 +62,12 @@ test(
     let activeProjection: ReplyProjection | undefined;
     const text = 'Offline integration passed.';
     const model = createServer(async (req, res) => {
-      if (req.url?.startsWith('/session-model?')) {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(
-          JSON.stringify({
-            model: 'offline-test',
-            effort: 'provider-default',
-            contextWindow: 128000,
-          }),
-        );
-        return;
-      }
       let body = '';
       for await (const chunk of req) {
         body += chunk;
       }
       if (req.headers.authorization !== 'Bearer offline-token') {
         res.writeHead(401).end();
-        return;
-      }
-      if (req.url === '/present') {
-        try {
-          const data = JSON.parse(body) as { callId: string; presentation: unknown };
-          const accepted = await Effect.runPromise(
-            activeProjection!.acceptPresentation(data.callId, data.presentation),
-          );
-          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(accepted));
-        } catch (error) {
-          res.writeHead(503).end((error as Error).message);
-        }
         return;
       }
       requests.push(JSON.parse(body));
@@ -195,7 +186,6 @@ test(
     });
     await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
     const origin = 'http://127.0.0.1:' + (model.address() as { port: number }).port;
-    setAgentHost({ origin, token: 'offline-token' });
     const history = Effect.runSync(MemoryHistory.make);
     const gameAccess = Game.Service.of({
       ...Game.unavailableGameAccess,
@@ -236,11 +226,45 @@ test(
             update: () => Effect.succeed([]),
           }),
         ),
+        Layer.provide(Layer.succeed(EngineConfig, {})),
+        // The chat's model, whose requests reach the offline model server.
         Layer.provide(
-          Layer.succeed(EngineConfig, { origin: () => origin, token: 'offline-token' }),
+          Layer.succeed(
+            ModelHost,
+            ModelHost.of({
+              selected: () =>
+                Effect.succeed({
+                  model: 'offline-test',
+                  effort: 'provider-default',
+                  contextWindow: 128000,
+                }),
+              send: ({ path, headers, body }) =>
+                Effect.tryPromise({
+                  try: (signal) => post(origin + path, headers, body, signal),
+                  catch: (cause) => new HostError({ cause }),
+                }),
+            }),
+          ),
         ),
-        Layer.provide(Mcp.layer([Everloot.profile])),
-        Layer.provide(Capabilities.layerFromFile(() => flags)),
+        // Presentations reach the reply of the running turn, as the server's do.
+        Layer.provide(
+          Layer.succeed(
+            ReplyPresentation.Service,
+            ReplyPresentation.Service.of({
+              present: (_session, callId, presentation) =>
+                Effect.suspend(() =>
+                  activeProjection
+                    ? activeProjection.acceptPresentation(callId, presentation)
+                    : Effect.die('No turn is running'),
+                ).pipe(Effect.mapError((cause) => new HostError({ cause }))),
+            }),
+          ),
+        ),
+        Layer.provide(
+          ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
+        ),
+        Layer.provide(McpTools.layer([Everloot.profile])),
+        Layer.provide(AgentCapabilities.layerFromFile(() => flags)),
         Layer.provide(
           AgentConfig.layer.pipe(
             Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
@@ -475,7 +499,6 @@ test(
         { cause: error },
       );
     } finally {
-      setAgentHost(undefined);
       await engine.close();
       await new Promise<void>((resolve) => model.close(() => resolve()));
       await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
