@@ -9,6 +9,7 @@ import {
   HttpMethod,
   HttpRouter,
   HttpServer,
+  HttpServerError,
   HttpServerRequest,
   HttpServerResponse,
 } from 'effect/http';
@@ -24,7 +25,7 @@ import type { Status } from '@wisp/protocol/desktop';
 import { SessionState } from '#/session';
 import { write as writeJson } from '#/platform/json-file';
 import { isWorking } from '#/chat';
-import { refused } from '#/platform/errors';
+import { errorMessage, refused } from '#/platform/errors';
 import type { HostOperationError } from '#/platform/errors';
 import { listener } from './loopback.ts';
 
@@ -59,7 +60,9 @@ const MAX_BODY_BYTES = 100_000;
 const forbidden = (body: string) =>
   HttpServerResponse.text(body, { status: 403, contentType: 'text/plain; charset=UTF-8' });
 
-const tooLarge = HttpServerResponse.jsonUnsafe({ error: 'Request is too large' }, { status: 400 });
+const TOO_LARGE = 'Request is too large';
+
+const tooLarge = HttpServerResponse.jsonUnsafe({ error: TOO_LARGE }, { status: 400 });
 
 const encoder = new TextEncoder();
 
@@ -119,6 +122,49 @@ const requestRefused = Effect.fnUntraced(function* (error: HttpApiError.HttpApiS
     : refused(error.cause);
 });
 
+/** The body reader gave up on a body over the limit, which a missing `content-length` let through. */
+const isBodyTooLarge = (defect: unknown) =>
+  HttpServerError.isHttpServerError(defect) &&
+  defect.reason._tag === 'RequestParseError' &&
+  defect.reason.reason === 'BodyTooLarge';
+
+/**
+ * The refusal for a body the contract has no payload for, which the router
+ * answers with a text 415. Only JSON is read; Hono read any other type as `{}`.
+ */
+const refuseUnsupportedBody = Effect.fnUntraced(function* (
+  response: HttpServerResponse.HttpServerResponse,
+) {
+  if (response.status !== 415) {
+    return response;
+  }
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const mediaType = (request.headers['content-type'] ?? '').split(';', 1).join('').trim();
+  return yield* new DesktopRequestError({
+    message: `Unsupported content-type: ${mediaType.toLowerCase()}`,
+  });
+});
+
+/**
+ * A reply the server built that fails its own schema is the server's fault, so
+ * it answers 500 with a message the Rust host shows, and logs what failed.
+ * Hono sent such a reply and the webview rejected it.
+ */
+const refuseInvalidReply = (error: HttpApiError.HttpApiSchemaError) =>
+  Effect.logError('Wisp built a reply that does not match its schema').pipe(
+    Effect.annotateLogs({
+      event: 'desktop.reply_invalid',
+      kind: error.kind,
+      error: errorMessage(error.cause),
+    }),
+    Effect.as(
+      HttpServerResponse.jsonUnsafe(
+        { error: 'Wisp could not build a valid reply' },
+        { status: 500 },
+      ),
+    ),
+  );
+
 /** The Desktop API's security and error middleware, on the session's token. */
 export const desktopMiddlewareLayer = Layer.mergeAll(
   Layer.effect(
@@ -144,6 +190,7 @@ export const desktopMiddlewareLayer = Layer.mergeAll(
   ),
   Layer.succeed(DesktopRequestErrors, (httpEffect) =>
     httpEffect.pipe(
+      Effect.flatMap(refuseUnsupportedBody),
       Effect.catch(
         (
           error,
@@ -151,13 +198,23 @@ export const desktopMiddlewareLayer = Layer.mergeAll(
           HttpServerResponse.HttpServerResponse,
           Types.unhandled | DesktopRequestError,
           HttpServerRequest.HttpServerRequest
-        > =>
-          isRequestError(error)
-            ? Effect.flatMap(requestRefused(error), Effect.fail)
-            : Effect.fail(error),
+        > => {
+          if (isRequestError(error)) {
+            return Effect.flatMap(requestRefused(error), Effect.fail);
+          }
+          return HttpApiError.HttpApiSchemaError.is(error)
+            ? refuseInvalidReply(error)
+            : Effect.fail(error);
+        },
       ),
       // A handler that fails unexpectedly answers with its message, as every refusal does.
-      Effect.catchDefect((defect) => Effect.fail(refused(defect))),
+      Effect.catchDefect((defect) =>
+        Effect.fail(
+          isBodyTooLarge(defect)
+            ? new DesktopRequestError({ message: TOO_LARGE })
+            : refused(defect),
+        ),
+      ),
     ),
   ),
 );
