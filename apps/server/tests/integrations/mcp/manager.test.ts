@@ -2,7 +2,7 @@ import { assert, describe, layer } from '@effect/vitest';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { AgentConfig } from '@wisp/agent/config';
-import * as McpManager from '@wisp/agent/mcp-manager';
+import { McpManager } from '@wisp/agent/mcp';
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Ref } from 'effect';
 import * as ServerMcp from '../../../src/integrations/mcp/manager.ts';
 import * as AppConfig from '../../../src/platform/config.ts';

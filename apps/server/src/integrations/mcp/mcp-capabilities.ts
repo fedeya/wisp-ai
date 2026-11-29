@@ -2,7 +2,7 @@
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
 import { Context, Effect, Result } from 'effect';
 import type { CapabilitySettings } from '#/capabilities';
-import type * as McpManager from '@wisp/agent/mcp-manager';
+import type { McpManager } from '@wisp/agent/mcp';
 import type { SavedServer } from '@wisp/agent/mcp-storage';
 
 /**
