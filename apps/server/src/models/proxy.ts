@@ -38,7 +38,8 @@ export class ModelStreamBroken extends Schema.TaggedError<ModelStreamBroken>()(
 const MAX_REQUEST_LENGTH = 8 * 1024 * 1024;
 /** How long a model request may take, its streamed body included. */
 const REQUEST_TIMEOUT = 180_000;
-const TIMED_OUT = 'The operation was aborted due to timeout';
+/** Why a request that ran past `REQUEST_TIMEOUT` failed, as the player and the model read it. */
+const TIMED_OUT = 'The AI did not finish its answer within ' + REQUEST_TIMEOUT / 1000 + ' seconds.';
 const CHATGPT_RESPONSES = 'https://api.openai.com/v1/responses';
 
 /** What a request failed with, as the Promise adapters around the services rejected. */
@@ -163,8 +164,10 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (request: 
           });
         }
         const json = yield* decodeJson(request.body).pipe(
+          // The AI SDK always sends JSON; anything else is as invalid as JSON of another shape.
           Effect.mapError(
-            (error) => new ModelProxyFailure({ message: error.message, kind: 'wisp_rejected' }),
+            () =>
+              new ModelProxyFailure({ message: 'Invalid model request', kind: 'wisp_rejected' }),
           ),
         );
         const body = Option.getOrUndefined(asRecord(json));
