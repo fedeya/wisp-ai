@@ -26,7 +26,7 @@ const fixedTool = (name: string) =>
     return tool ? Effect.succeed(asSchema(tool.inputSchema)) : Effect.die(new Error(name));
   });
 
-it.effect('the fixed tools show the model the JSON Schema zod wrote for them', () =>
+it.effect('the fixed tools show the model the JSON Schema Effect writes for them', () =>
   Effect.gen(function* () {
     const json = Effect.fnUntraced(function* (name: string) {
       const schema = yield* fixedTool(name);
@@ -43,7 +43,7 @@ it.effect('the fixed tools show the model the JSON Schema zod wrote for them', (
     );
     expect(yield* json(TOOL_CALL)).toBe(
       draft07 +
-        '"properties":{"name":{"type":"string","minLength":1},"input":{"default":{},"type":"object","propertyNames":{"type":"string"},"additionalProperties":{}}},"required":["name"],"additionalProperties":false}',
+        '"properties":{"name":{"type":"string","minLength":1},"input":{"type":"object","patternProperties":{"^(?!__proto__$)":{}},"additionalProperties":false,"propertyNames":{"type":"string"},"default":{}}},"required":["name"],"additionalProperties":false}',
     );
   }),
 );
