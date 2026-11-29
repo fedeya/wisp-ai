@@ -74,17 +74,31 @@ const aborted = (signal: AbortSignal) =>
 /** Sends a model request to the host and answers its response. */
 export type ModelSend = (request: ModelRequest) => Effect.Effect<Response, HostError>;
 
+/** What a connection's model is made from. */
+export interface ConnectionModelOptions {
+  /** The model the session selected. */
+  readonly selected: SelectedModel;
+  /** Sends each model request to the host. */
+  readonly send: ModelSend;
+  /** Whether web search is on; read only for a model that can search. */
+  readonly webSearchEnabled: Effect.Effect<boolean, HostError>;
+  /** The key the provider's prompt cache groups requests by, when the model caches. */
+  readonly cacheKey?: string | undefined;
+  /** The agent session, which each request names to the host. */
+  readonly sessionId?: string | undefined;
+}
+
 /**
  * The AI SDK model for `selected`, whose requests reach only the host. Its
  * fetch and middleware run on the context of the fiber that made it.
  */
-export const connectionModel = Effect.fnUntraced(function* (
-  selected: SelectedModel,
-  send: ModelSend,
-  webSearchEnabled: Effect.Effect<boolean, HostError>,
-  cacheKey?: string,
-  sessionId?: string,
-): Effect.fn.Return<LanguageModelV4, InvalidConnectionModel> {
+export const connectionModel = Effect.fnUntraced(function* ({
+  selected,
+  send,
+  webSearchEnabled,
+  cacheKey,
+  sessionId,
+}: ConnectionModelOptions): Effect.fn.Return<LanguageModelV4, InvalidConnectionModel> {
   const { provider, modelId } = selected;
   if (selected.connectionId && (!provider || !modelId)) {
     return yield* new InvalidConnectionModel({ message: 'Invalid connection model settings.' });
@@ -96,8 +110,12 @@ export const connectionModel = Effect.fnUntraced(function* (
     ? `${MODEL_ORIGIN}/model/connections/${selected.connectionId}`
     : MODEL_ORIGIN + '/model';
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-  const run = <A>(effect: Effect.Effect<A, TransportError>, signal?: AbortSignal) =>
-    runPromise(asRejection(effect), signal ? { signal } : undefined);
+  const run = <A>(effect: Effect.Effect<A, TransportError>) => runPromise(asRejection(effect));
+  // `effect`, interrupted once `signal` aborts, which fails with the signal's reason.
+  const untilAborted = <A>(
+    effect: Effect.Effect<A, TransportError>,
+    signal: AbortSignal | undefined,
+  ) => (signal ? Effect.raceFirst(effect, aborted(signal)) : effect);
 
   // Native adapters only reach the host, never a provider. Real API keys stay
   // in the bridge's OS vault, including during compaction calls.
@@ -126,8 +144,10 @@ export const connectionModel = Effect.fnUntraced(function* (
       Effect.mapError((error) => new UnreadableModelRequest({ cause: error.cause })),
     );
     const signal = init?.signal ?? undefined;
-    const sending = send({ path: url.pathname + url.search, headers, body });
-    const sent = yield* signal ? Effect.raceFirst(sending, aborted(signal)) : sending;
+    const sent = yield* untilAborted(
+      send({ path: url.pathname + url.search, headers, body }),
+      signal,
+    );
     // Like a fetch body, the response fails with the signal's reason once it aborts.
     const response =
       signal && sent.body
@@ -152,9 +172,10 @@ export const connectionModel = Effect.fnUntraced(function* (
     model,
     middleware: {
       specificationVersion: 'v4',
+      // An abort rejects with the signal's reason here too, as the model's fetch does.
       transformParams: ({ params }) =>
         run(
-          Effect.map(searching, (enabled) => {
+          Effect.map(untilAborted(searching, params.abortSignal), (enabled) => {
             if (!nativeModel) {
               return filterWebSearch(
                 subscriptionCallOptions(withCacheKey(params, cacheKey)),
@@ -180,7 +201,6 @@ export const connectionModel = Effect.fnUntraced(function* (
             }
             return filterWebSearch(next, enabled);
           }),
-          params.abortSignal,
         ),
     },
   });
