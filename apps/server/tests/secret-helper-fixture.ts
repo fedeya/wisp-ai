@@ -5,6 +5,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const [store, , operation, key] = process.argv.slice(2);
+if (store === undefined || key === undefined) {
+  throw new Error('Usage: node secret-helper-fixture.ts <store> --secret read|write <key>');
+}
 const file = path.join(store, key);
 
 if (key === 'fails') process.exit(1);

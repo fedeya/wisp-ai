@@ -303,7 +303,11 @@ const make = Effect.gen(function* () {
       ...parsedOptions,
       targetDistanceYards: parsedOptions.targetDistanceYards ?? (adapter.melee ? 5 : 20),
     };
-    const plan = options.plans[0];
+    // `run` gives each scenario exactly one plan; only another caller reaches the check.
+    const [plan] = options.plans;
+    if (!plan) {
+      return yield* failure('Provide at least one plan for simulation.');
+    }
     const hypotheticalTalents = plan.talents !== undefined || options.character !== undefined;
     const race = raceMap[c.raceToken];
     if (!race) {
@@ -355,9 +359,15 @@ const make = Effect.gen(function* () {
     const points = [...selected.values()].reduce((a, b) => a + b, 0);
     const actions = [...plan.opener, ...plan.priority];
     const spellIds = [...new Set(actions.map((a) => a.spellId))];
-    const channels = spellIds.filter((id) =>
-      (adapter.channels ?? []).some((family) => metadata.ranks[family].some((r) => r.id === id)),
-    );
+    const channelRanks: ClassMetadata['ranks'][string][number][] = [];
+    for (const family of adapter.channels ?? []) {
+      const ranks = metadata.ranks[family];
+      if (!ranks) {
+        return yield* failure('Missing pinned metadata for spell family ' + family + '.');
+      }
+      channelRanks.push(...ranks);
+    }
+    const channels = spellIds.filter((id) => channelRanks.some((r) => r.id === id));
     const compileAction = (a: RotationAction, isPriority = false) => {
       const vals: Record<string, unknown>[] = [];
       for (const id of channels) {
@@ -450,7 +460,9 @@ const make = Effect.gen(function* () {
           'Equipped item ' + item.id + ' is absent from the pinned simulator database.',
         );
       }
-      const fields = item.link.match(/item:([^|]+)/)?.[1].split(':');
+      // The capture group is mandatory, so a match always has it.
+      const [, itemString] = item.link.match(/item:([^|]+)/) ?? [];
+      const fields = itemString?.split(':');
       if (!fields || Number(fields[0]) !== item.id) {
         return yield* failure('Equipped item link does not match its ID.');
       }
@@ -692,7 +704,10 @@ const make = Effect.gen(function* () {
           Option.map(decodeReading(snapshot), (r) => r.sections.character.data.class),
         );
       const catalog = yield* readJson(path.join(directory, 'classes.json'), Classes);
-      if (!token || !catalog[token]) {
+      const metadata = token ? catalog[token] : undefined;
+      // Every class in the pinned catalog has an adapter.
+      const adapter = token ? adapters[token] : undefined;
+      if (!token || !metadata || !adapter) {
         return {
           status: 'unavailable' as const,
           error: 'Choose a supported class to inspect its simulation catalog.',
@@ -701,12 +716,11 @@ const make = Effect.gen(function* () {
       return {
         status: 'catalog' as const,
         class: token,
-        metadata: catalog[token],
-        supportedFamilies: adapters[token].families,
-        requiredTalents: adapters[token].requiredTalents ?? {},
+        metadata,
+        supportedFamilies: adapter.families,
+        requiredTalents: adapter.requiredTalents ?? {},
       };
     }
-    const results: ScenarioResult[] = [];
     const deadline = (yield* Clock.currentTimeMillis) + scenarioDeadlineMillis;
     const noReplacements: Replacement[] = [];
     const sets = [
@@ -721,34 +735,37 @@ const make = Effect.gen(function* () {
         : []),
       ...options.equipmentSets,
     ];
-    const totalScenarios = sets.length * options.plans.length;
+    // Scenario `setIndex * plans.length + planIndex` runs that plan on that set.
+    const scenarios = sets.flatMap((set, setIndex) =>
+      options.plans.map((plan, planIndex) => ({ set, plan, setIndex, planIndex })),
+    );
+    const totalScenarios = scenarios.length;
     let next = options.startIndex;
-    const indices: number[] = [];
+    type Scenario = (typeof scenarios)[number];
+    const completed: { index: number; result: ScenarioResult; scenario: Scenario }[] = [];
     const failures: { index: number; error: string }[] = [];
     // The budget interrupts the scenario in progress; the completed ones are kept.
     yield* Effect.gen(function* () {
-      while (next < totalScenarios) {
+      for (const scenario of scenarios.slice(next)) {
         if ((yield* Clock.currentTimeMillis) >= deadline) {
           break;
         }
-        const set = sets[Math.floor(next / options.plans.length)];
-        const plan = options.plans[next % options.plans.length];
         const result = yield* runSingle(
           snapshot,
-          { ...options, plans: [plan] },
-          set.replacements,
-          set.base,
+          { ...options, plans: [scenario.plan] },
+          scenario.set.replacements,
+          scenario.set.base,
         );
         if (result.status === 'available') {
-          results.push(result);
-          indices.push(next);
+          completed.push({ index: next, result, scenario });
         } else {
           failures.push({ index: next, error: result.error });
         }
         next++;
       }
     }).pipe(Effect.timeoutOption(timeLimit));
-    if (!results.length) {
+    const [firstCompleted] = completed;
+    if (!firstCompleted) {
       return {
         status: 'unavailable' as const,
         error: failures[0]?.error ?? 'Simulation time budget reached.',
@@ -757,30 +774,40 @@ const make = Effect.gen(function* () {
         totalScenarios,
       };
     }
+    const { character, engine } = firstCompleted.result;
+    // A scenario only completes for a class that has an adapter.
+    const adapter = adapters[character.class];
+    if (!adapter) {
+      return {
+        status: 'unavailable' as const,
+        error: 'No validated damage adapter for class ' + character.class + '.',
+        failures,
+        nextIndex: next < totalScenarios ? next : null,
+        totalScenarios,
+      };
+    }
+    const resultAt = (index: number) => completed.find((c) => c.index === index)?.result;
     return {
       status: 'available' as const,
       version: 'forever',
-      character: results[0].character,
-      engine: results[0].engine,
+      character,
+      engine,
       coverage: {
-        class: results[0].character.class,
-        families: adapters[results[0].character.class].families,
+        class: character.class,
+        families: adapter.families,
         roles: ['damage'],
         pets: false,
       },
       nextIndex: next < totalScenarios ? next : null,
       totalScenarios,
       failures,
-      results: results.map((r, i) => {
-        const index = indices[i];
-        const planIndex = index % options.plans.length;
-        const setIndex = Math.floor(index / options.plans.length);
-        const baseline = results[indices.indexOf(planIndex)];
-        const first = results[indices.indexOf(0)];
+      results: completed.map(({ result: r, scenario: { plan, set, planIndex, setIndex } }) => {
+        const baseline = resultAt(planIndex);
+        const first = resultAt(0);
         return {
           ...r,
-          label: options.plans[planIndex].label,
-          equipmentLabel: sets[setIndex].label,
+          label: plan.label,
+          equipmentLabel: set.label,
           planIndex,
           equipmentSetIndex: setIndex,
           relativeToFirstPercent:

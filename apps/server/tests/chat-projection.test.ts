@@ -3,6 +3,7 @@ import { Schema } from 'effect';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { newChat, openChat } from '../src/chat/chat-lifecycle.ts';
 import { Chat, initialSession } from '#/session';
+import { defined } from './support.ts';
 
 test('routine conversations hide generated input while preserving answers and follow-up messages', () => {
   const chat: Chat = {
@@ -18,7 +19,7 @@ test('routine conversations hide generated input while preserving answers and fo
   // Persisted runs without any new visibility metadata behave the same way.
   const restored = Schema.decodeUnknownSync(Chat)(JSON.parse(JSON.stringify(chat)));
   const state = initialSession([restored]);
-  expect(projectChats(state).chats[0].messages?.map((m) => m.text)).toEqual([
+  expect(defined(projectChats(state).chats[0]).messages?.map((m) => m.text)).toEqual([
     'Review your new spells.',
   ]);
   const opened = openChat(restored);
@@ -30,16 +31,18 @@ test('routine conversations hide generated input while preserving answers and fo
       { role: 'assistant', text: 'Use Frostbolt.' },
     ],
   };
-  const messages = projectChats({ ...initialSession([answered]), activeChat: answered.id }).chats[0]
-    .messages!;
+  const messages = defined(
+    defined(projectChats({ ...initialSession([answered]), activeChat: answered.id }).chats[0])
+      .messages,
+  );
   expect(messages.map((m) => m.text)).toEqual([
     'Review your new spells.',
     'Which spell should I use?',
     'Use Frostbolt.',
   ]);
-  expect(messages[0].id).toBe('run-message-1');
+  expect(defined(messages[0]).id).toBe('run-message-1');
   expect(answered.messages).toHaveLength(4);
-  expect(answered.messages[0].text).toContain('Trigger data:');
+  expect(defined(answered.messages[0]).text).toContain('Trigger data:');
 });
 
 test('ordinary chats retain their initial user message', () => {
@@ -48,7 +51,9 @@ test('ordinary chats retain their initial user message', () => {
     messages: [{ role: 'user', text: 'Help me with my rotation.' }],
   };
   const state = { ...initialSession([chat]), activeChat: chat.id };
-  expect(projectChats(state).chats[0].messages?.[0].text).toBe('Help me with my rotation.');
+  expect(defined(projectChats(state).chats[0]).messages?.[0]?.text).toBe(
+    'Help me with my rotation.',
+  );
 });
 
 test('rendering derives a reply from its original source and ignores an obsolete cached view', () => {
@@ -67,14 +72,14 @@ test('rendering derives a reply from its original source and ignores an obsolete
   };
   const state = { ...initialSession([chat]), activeChat: chat.id };
   const before = JSON.stringify(chat);
-  const first = projectChats(state).chats[0].messages![0];
+  const first = defined(defined(defined(projectChats(state).chats[0]).messages)[0]);
   expect(first.text).toContain('Original:');
   expect(first.text).not.toContain('Old cached');
   expect(first.text).toContain('| Toga | Equipada |');
   expect(first.ui).toEqual([]);
   expect(first.parts).toEqual([{ type: 'text', text: first.text }]);
   expect(first).not.toHaveProperty('rawReply');
-  expect(projectChats(state).chats[0].messages![0]).toEqual(first);
+  expect(defined(projectChats(state).chats[0]).messages?.[0]).toEqual(first);
   expect(JSON.stringify(chat)).toBe(before);
 });
 
