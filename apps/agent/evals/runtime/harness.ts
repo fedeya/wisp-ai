@@ -4,8 +4,7 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import { inspectionResults, unavailableGameAccess } from '../../src/contract/game.ts';
 import * as Game from '../../src/contract/game.ts';
 import * as Memory from '../../src/contract/memory.ts';
-import * as AgentConfig from '../../src/config/agent-config.ts';
-import * as Capabilities from '../../src/config/capabilities.ts';
+import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
 import * as Mcp from '../../src/integrations/mcp/tools.ts';
 import * as Everloot from '../../src/integrations/mcp/everloot.ts';
 import * as ToolPorts from '../../src/contract/tool-ports.ts';
@@ -150,8 +149,8 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
         Layer.provide(Mcp.layer([Everloot.profile])),
         Layer.provide(
           bridge.capabilitiesFile === undefined
-            ? Capabilities.layer
-            : Capabilities.layerFromFile(() => bridge.capabilitiesFile),
+            ? AgentCapabilities.layer
+            : AgentCapabilities.layerFromFile(() => bridge.capabilitiesFile),
         ),
         Layer.provide(AgentConfig.layer.pipe(Layer.orDie)),
         Layer.provide(NodeFileSystem.layer),

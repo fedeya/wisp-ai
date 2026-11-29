@@ -2,7 +2,7 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import { Context, Effect, FileSystem, Layer, Path } from 'effect';
-import * as AgentCapabilities from '@wisp/agent/capabilities';
+import { AgentCapabilities } from '@wisp/agent/config';
 import { defaultCapabilities, toolFeatures } from '@wisp/protocol/capabilities';
 import type { Capability } from '@wisp/protocol/capabilities';
 import * as Capabilities from '@wisp/server/capability-settings';
