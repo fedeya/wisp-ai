@@ -403,6 +403,7 @@ export const makeServer = Effect.fn('Server.make')(
           features: runSync(features.values),
         };
       }),
+      changes: [capabilitySettings.changes, panelRepository.changes, routineRepository.changes],
     });
     // Each catalog a refresh loads is copied into the session. Subscribed
     // before the first refresh starts, so its catalog is not missed.
@@ -514,7 +515,13 @@ export const makeServer = Effect.fn('Server.make')(
       // Tools of the MCP connections the player added stay generic.
       isCustomMcpConnection: (name) =>
         runSync(mcpManager.list()).some((server) => server.name === name.replace(/-/g, '_')),
-    }).pipe(Effect.provideService(SnapshotPublisher.SnapshotPublisher, publisher));
+    }).pipe(
+      // A reply's first text and presentation progress skip the coalescing window.
+      Effect.provideService(
+        Turns.ReplyPublisher,
+        Turns.ReplyPublisher.of({ publishNow: publisher.flush }),
+      ),
+    );
     // Closing stops the ticks once a routine that is running has finished.
     yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
     const adoptCharacter = yield* createCharacterAdoption({ panels: panelRepository });

@@ -1,10 +1,9 @@
 import { test, expect, vi } from 'vitest';
 import { it } from '@effect/vitest';
-import { Deferred, Effect, Latch, Layer } from 'effect';
+import { Deferred, Effect, Latch, Layer, Stream } from 'effect';
 import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
 import { captureLogs, runBridgeEffect } from './capture-logs.ts';
 import { createPacketReceiver } from '../src/game/packet-receiver.ts';
-import { SnapshotPublisher } from '../src/game/snapshot-publisher.ts';
 import { bridgeLogging } from '../src/logger.ts';
 import { ModelConnections } from '../src/models/connections.ts';
 import { ModelFailures } from '../src/models/model-failures.ts';
@@ -36,6 +35,7 @@ const routinesWith = (operations: Partial<RoutineRepository['Service']>) =>
     finish: unused,
     skip: unused,
     defer: unused,
+    changes: Stream.empty,
     ...operations,
   });
 
@@ -70,6 +70,7 @@ function fixture(
         list: unused,
         mutate: unused,
         refresh: unused(),
+        changes: Stream.empty,
       }),
       memoryRepository: { read: () => Effect.succeed([]), update: () => Effect.succeed([]) },
       catalog: { refresh: Effect.void },
@@ -144,7 +145,7 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
               }),
             }),
           }),
-          Layer.mock(SnapshotPublisher, { flush: Effect.void, invalidate: Effect.void }),
+          Layer.succeed(Turns.ReplyPublisher, Turns.ReplyPublisher.of({ publishNow: Effect.void })),
         ),
       ),
     );

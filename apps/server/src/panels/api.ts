@@ -4,7 +4,6 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { SessionState } from '#/session';
 import { refused } from '../errors.ts';
-import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
 import { PanelRepository } from './repo.ts';
 
 /** The Desktop API's panel actions: remove a saved panel, or show or hide it in game. */
@@ -14,7 +13,6 @@ export const panelHandlers = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const panels = yield* PanelRepository;
     const session = yield* SessionState;
-    const snapshot = yield* SnapshotPublisher;
     return handlers.handleAll({
       action: ({ payload: { characterKey, id, action } }) =>
         Effect.gen(function* () {
@@ -23,7 +21,6 @@ export const panelHandlers = HttpApiBuilder.group(
           }
           if (action === 'remove') {
             yield* panels.mutate(characterKey, { operation: 'remove', id });
-            yield* snapshot.invalidate;
           } else {
             if (characterKey !== (yield* session.get).currentCharacterKey) {
               return yield* new DesktopRequestError({ message: 'Log into this character first' });

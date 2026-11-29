@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Context, Effect, Predicate, Ref, Schema, Semaphore } from 'effect';
+import { Context, Effect, Predicate, PubSub, Ref, Schema, Semaphore, Stream } from 'effect';
 import type { FileSystem, Path } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import type { SecureRandom } from 'effect/crypto';
@@ -78,6 +78,13 @@ export class CapabilitySettings extends Context.Service<
     ) => Effect.Effect<void, UnknownCapability | CapabilityFileError>;
     /** Writes the agent's file, unless it would hold what the last write wrote. */
     readonly publish: Effect.Effect<void, CapabilityFileError>;
+    /**
+     * Each change the player or the MCP servers make, from when the stream
+     * starts: a switch `set` saved and published, or a catalog `setCatalog`
+     * replaced. What can be used right now is not included: `IntegrationState`
+     * records it, and its health checks say when that changed.
+     */
+    readonly changes: Stream.Stream<void>;
   }
 >()('@wisp/server/capabilities/CapabilitySettings') {}
 
@@ -189,6 +196,7 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
   // What the agent's file holds, as JSON, after this instance last wrote it.
   const published = yield* Ref.make('');
   const writes = yield* Semaphore.make(1);
+  const changed = yield* PubSub.unbounded<void>();
 
   const current = Effect.gen(function* () {
     return view(yield* Ref.get(state), toolFlags, yield* features.values);
@@ -231,6 +239,7 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
       }),
     );
     yield* publish;
+    yield* PubSub.publish(changed, undefined);
   });
 
   return CapabilitySettings.of({
@@ -246,6 +255,7 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
       catalog: readonly Capability[],
     ) {
       yield* Ref.update(state, (previous) => ({ ...previous, catalog }));
+      yield* PubSub.publish(changed, undefined);
     }),
     setAvailability: Effect.fn('CapabilitySettings.setAvailability')(function* (
       entries: Readonly<Record<string, Availability>>,
@@ -257,5 +267,6 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
     }),
     set,
     publish,
+    changes: Stream.fromPubSub(changed),
   });
 });

@@ -39,7 +39,7 @@ import {
 import { applyEvent } from '../chat/events.ts';
 import type { Chat } from '../chat/events.ts';
 import { errorMessage } from '../errors.ts';
-import { SnapshotPublisher } from '../game/snapshot-publisher.ts';
+import { ReplyPublisher } from './reply-publisher.ts';
 import { ModelConnections } from '../models/connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
 import { PresentationRejected, ReplyProjection } from '../chat/replies/projection.ts';
@@ -260,7 +260,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const models = yield* ModelConnections;
   const capabilities = yield* CapabilitySettings;
   const telemetry = yield* UsageTelemetry;
-  const publisher = yield* SnapshotPublisher;
+  const publisher = yield* ReplyPublisher;
   const { engine, ready, stopping, defaultModel, accountBusy, modelFailures } = options;
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? TURN_IDLE_TIMEOUT);
   const idleMinutes = Math.round(Duration.toMillis(idleTimeout) / 60_000) || 1;
@@ -455,7 +455,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             }
             // After the commit, so the flushed snapshot shows this event.
             if (flush) {
-              yield* publisher.flush;
+              yield* publisher.publishNow;
             }
           });
 
