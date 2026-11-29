@@ -138,7 +138,7 @@ layer(NodeServices.layer)('reply persistence', (it) => {
         let chat: Chat = { ...newChat('interleaved', 'game'), status: 'working' };
         const projection = new ReplyProjection();
         const emit = (type: string, data: Record<string, unknown>) => {
-          chat = applyEvent(chat, { type, data }, projection).chat;
+          chat = applyEvent(chat, { type, data }, projection, 0).chat;
         };
         emit('content.completed', { partId: 'before', kind: 'text', value: 'Antes.\n\n' });
         emit('call.requested', {
@@ -198,6 +198,7 @@ layer(NodeServices.layer)('reply persistence', (it) => {
             data: { partId: 'answer', kind: 'text', delta: raw.slice(0, 15000) },
           },
           projection,
+          0,
         ).chat;
         expect(chat.messages[0]?.text).toBe(raw.slice(0, 15000));
         yield* store.save([chat]);
@@ -208,6 +209,7 @@ layer(NodeServices.layer)('reply persistence', (it) => {
           chat,
           { type: 'content.completed', data: { partId: 'answer', kind: 'text', value: raw } },
           projection,
+          0,
         ).chat;
         yield* store.save([chat]);
         const restored = yield* f.reload,

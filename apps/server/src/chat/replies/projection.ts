@@ -2,14 +2,12 @@
 import { PRESENT_UI_TOOL, replyPresentation } from '@wisp/agent/contract/reply-presentation';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import type { ReferenceCatalog } from '@wisp/agent/contract/rich-reference';
-import { Deferred, Duration, Effect, Exit, Option, Result, Schema } from 'effect';
+import { Option, Result, Schema } from 'effect';
 import type { Chat, Message, ReplyPart } from '#/session';
 import { carryReplyPreview, hideReplyPreview, showReplyPreview } from './content.ts';
 import type { PresentationProgress } from './content.ts';
 
 const MAX_PRESENTATION_PREFIX = 32_768;
-/** How long a presentation call waits for the event that requests it. */
-const REQUEST_TIMEOUT = Duration.seconds(5);
 /** How long a streaming message's preview is kept before it is published again. */
 const PREVIEW_INTERVAL_MS = 600;
 const MAX_REFERENCES = 64;
@@ -33,10 +31,8 @@ export class PresentationRejected extends Schema.TaggedError<PresentationRejecte
 const reject = (message: string) => Result.fail(new PresentationRejected({ message }));
 
 /** A presentation call of a turn that has finished; the next turn starts a new projection turn. */
-const turnFinished = new PresentationRejected({ message: 'The presentation turn has finished.' });
-/** A presentation call whose requesting event did not arrive in time, as a timed-out signal words it. */
-const requestTimedOut = new PresentationRejected({
-  message: 'The operation was aborted due to timeout',
+export const turnFinished = new PresentationRejected({
+  message: 'The presentation turn has finished.',
 });
 
 class ReplyStream {
@@ -106,11 +102,14 @@ export class ReplyProjection {
   private roots = new Map<string, string[]>();
   private references: ReferenceCatalog = {};
   private skipCalls = new Set<string>();
-  /** Fails with `turnFinished` once the current turn has finished. */
-  private turnEnded = Deferred.makeUnsafe<never, PresentationRejected>();
   private started = false;
-  /** Presentation calls waiting for the event that requests them, by call ID. */
-  private requests = new Map<string, Deferred.Deferred<void>>();
+  /**
+   * Counts the projection turns that have finished and been replaced by a new
+   * one, so a presentation call waiting on an older turn knows it ended.
+   */
+  turn = 0;
+  /** Whether the current projection turn has finished; a new one starts with `beginTurn`. */
+  ended = false;
 
   beginTurn(chat: Chat): Chat {
     // Execution can reach the RPC before the first turn.started event is read.
@@ -118,8 +117,8 @@ export class ReplyProjection {
     let next = chat;
     if (this.started) {
       next = this.finish(next);
-      this.turnEnded = Deferred.makeUnsafe();
-      this.requests.clear();
+      this.turn++;
+      this.ended = false;
     }
     this.started = true;
     for (const group of this.groups) {
@@ -267,11 +266,6 @@ export class ReplyProjection {
           : undefined;
     const [presentation, next] = this.setPresentation(chat, callId, label);
     presentation.requested = true;
-    const request = this.requests.get(callId);
-    if (request) {
-      this.requests.delete(callId);
-      Deferred.doneUnsafe(request, Exit.void);
-    }
     return this.sync(next);
   }
 
@@ -303,65 +297,46 @@ export class ReplyProjection {
     return [presentation, next];
   }
 
+  /** Whether the event that requests the presentation call `callId` has arrived. */
+  isRequested(callId: string) {
+    return this.presentations.get(callId)?.requested === true;
+  }
+
   /**
-   * Accepts the presentation a call of this turn sends, once the event that
-   * requests it has arrived: within five seconds, and before the turn
-   * finishes. The value is reserved, not shown; it is shown when the call
-   * settles, so replay and live output agree.
+   * Reserves the presentation a requested call of this turn sends. The value
+   * is reserved, not shown; it is shown when the call settles, so replay and
+   * live output agree. `TurnReply.accept` waits for the request first.
    */
-  readonly acceptPresentation = Effect.fn('ReplyProjection.acceptPresentation')(
-    { self: this },
-    function* (callId: string, input: unknown) {
-      const ended = this.turnEnded;
-      if (Deferred.isDoneUnsafe(ended)) {
-        return yield* Deferred.await(ended);
+  reserve(callId: string, input: unknown): Result.Result<ReplyPresentation, PresentationRejected> {
+    if (this.ended) {
+      return Result.fail(turnFinished);
+    }
+    // Only a new turn clears the presentations, and it finished this one.
+    const presentation = this.presentations.get(callId);
+    if (!presentation) {
+      return Result.fail(turnFinished);
+    }
+    const existing = presentation.accepted ?? presentation.value;
+    if (existing) {
+      const decoded = decodePresentation(input);
+      if (Result.isFailure(decoded)) {
+        return reject(decoded.failure.message);
       }
-      if (!this.presentations.get(callId)?.requested) {
-        const request = this.requests.get(callId) ?? Deferred.makeUnsafe<void>();
-        this.requests.set(callId, request);
-        yield* Deferred.await(request).pipe(
-          Effect.raceFirst(Deferred.await(ended)),
-          Effect.timeoutOrElse({
-            duration: REQUEST_TIMEOUT,
-            orElse: () => Effect.fail(requestTimedOut),
-          }),
-        );
-        if (Deferred.isDoneUnsafe(ended)) {
-          return yield* Deferred.await(ended);
-        }
-      }
-      // Only a new turn clears the presentations, and it finished this one.
-      const presentation = this.presentations.get(callId);
-      if (!presentation) {
-        return yield* turnFinished;
-      }
-      const existing = presentation.accepted ?? presentation.value;
-      if (existing) {
-        const value = yield* Effect.fromResult(
-          Result.mapError(
-            decodePresentation(input),
-            ({ message }) => new PresentationRejected({ message }),
-          ),
-        );
-        if (JSON.stringify(existing) !== JSON.stringify(value)) {
-          return yield* new PresentationRejected({
-            message: 'This presentation call already has a different payload. Use a new call.',
-          });
-        }
-        return existing;
-      }
-      if (!presentation.pending) {
-        return yield* new PresentationRejected({
-          message: 'This presentation call has already finished. Use a new call.',
-        });
-      }
-      const value = yield* Effect.fromResult(this.validatePresentation(presentation, input));
+      return JSON.stringify(existing) === JSON.stringify(decoded.success)
+        ? Result.succeed(existing)
+        : reject('This presentation call already has a different payload. Use a new call.');
+    }
+    if (!presentation.pending) {
+      return reject('This presentation call has already finished. Use a new call.');
+    }
+    const value = this.validatePresentation(presentation, input);
+    if (Result.isSuccess(value)) {
       // Reserve before acknowledging, but publish only on call.settled so replay
       // and live output agree, including failed or cancelled tool executions.
-      presentation.accepted = value;
-      return value;
-    },
-  );
+      presentation.accepted = value.success;
+    }
+    return value;
+  }
 
   /** The presentation `input` decodes to, if this turn's other presentations leave room for it. */
   private validatePresentation(
@@ -532,7 +507,7 @@ export class ReplyProjection {
 
   finish(chat: Chat): Chat {
     this.started = true;
-    Deferred.doneUnsafe(this.turnEnded, Exit.fail(turnFinished));
+    this.ended = true;
     for (const state of this.streams.values()) {
       state.reply.finish();
     }
@@ -551,7 +526,7 @@ export class ReplyProjection {
    * Publishes the previews of messages that changed: a streaming message at
    * most every 600 ms of `now`, unless `force`. Says whether any did.
    */
-  flush(now = Date.now(), force = false) {
+  flush(now: number, force = false) {
     let changed = false;
     for (const group of this.groups) {
       if (

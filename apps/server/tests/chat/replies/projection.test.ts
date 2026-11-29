@@ -6,13 +6,13 @@ import {
   PRESENT_UI_TOOL,
   SKIP_TIP_TOOL,
 } from '@wisp/agent/contract/reply-presentation';
-import { applyEvent } from '../../../src/chat/events.ts';
+import { make as makeTurnReply } from '../../../src/chat/replies/turn.ts';
 import { newChat } from '../../../src/chat/chat-lifecycle.ts';
-import { ReplyProjection } from '../../../src/chat/replies/projection.ts';
+
 import { rebuildHistory } from '../../../src/chat/history.ts';
 import { replyContent } from '../../../src/chat/replies/content.ts';
 import { projectChats } from '../../../src/chat/chat-projection.ts';
-import { initialSession } from '#/session';
+import { initialSession, make as makeSession, SessionState } from '#/session';
 import type { Chat, Message } from '#/session';
 
 // Whether the presentation tool accepts `input`.
@@ -37,20 +37,23 @@ const panel = {
 const rejection = <A>(accept: Effect.Effect<A, { readonly message: string }>) =>
   Effect.map(Effect.flip(accept), ({ message }) => message);
 
+/** A turn's reply on a chat of its own, with the events it was sent. */
 function fixture() {
-  let chat: Chat = newChat('inline', 'game');
-  const projection = new ReplyProjection();
+  const started = newChat('inline', 'game');
+  const session = Effect.runSync(makeSession(initialSession([started])));
+  const reply = Effect.runSync(
+    makeTurnReply(started).pipe(Effect.provideService(SessionState, session)),
+  );
+  const { projection } = reply;
   const events: { type: string; data: Record<string, unknown> }[] = [];
-  /** Stores what `f` makes of the chat, as the session does. */
-  const edit = (f: (chat: Chat) => Chat) => {
-    chat = f(chat);
-  };
+  /** Stores what `f` makes of the chat, as the turn does. */
+  const edit = (f: (chat: Chat) => Chat) => void Effect.runSync(reply.edit(f));
   /** Adds a message to the chat. */
   const push = (message: Message) =>
     edit((chat) => ({ ...chat, messages: [...chat.messages, message] }));
   const emit = (type: string, data: Record<string, unknown>) => {
     events.push({ type, data });
-    edit((chat) => applyEvent(chat, { type, data }, projection).chat);
+    Effect.runSync(reply.apply({ type, data }));
   };
   const text = (partId: string, value: string) =>
     emit('content.completed', { partId, kind: 'text', value });
@@ -61,8 +64,7 @@ function fixture() {
     });
   const settle = (callId: string, output: unknown = panel, outcome = 'completed') =>
     emit('call.settled', { callId, output, outcome });
-  const accept = (callId: string, input: unknown = panel) =>
-    projection.acceptPresentation(callId, input);
+  const accept = (callId: string, input: unknown = panel) => reply.accept(callId, input);
   const read = (callId: string) => {
     request(callId, 'wow__query_character');
     settle(callId, {});
@@ -70,11 +72,13 @@ function fixture() {
   return {
     /** The chat as the events left it. */
     get chat() {
-      return chat;
+      return Effect.runSync(reply.chat);
     },
     edit,
     push,
     projection,
+    /** Ends the reply, as the turn does once it settles. */
+    finish: () => Effect.runSync(reply.finish),
     events,
     emit,
     text,
@@ -442,7 +446,7 @@ it.effect('late cross-message updates preserve ownership, newest values and repl
     expect(presentations).toHaveLength(1);
     expect(presentations[0].id).toBe('presentation-one');
     expect(presentations[0].ui).toEqual(fast.nodes);
-    expect(rebuildHistory(f.chat, f.events)?.map(replyContent)).toEqual(
+    expect(rebuildHistory(f.chat, f.events, 0)?.map(replyContent)).toEqual(
       f.chat.messages.map(replyContent),
     );
   }),
@@ -500,7 +504,7 @@ it.effect('acceptance waits for ordered events and publishes only a successful s
     f.settle('ui', output);
     f.text('after', 'Después.');
     expect(f.chat.messages.at(-1)?.parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
-    const restored = rebuildHistory(f.chat, f.events)!;
+    const restored = rebuildHistory(f.chat, f.events, 0)!;
     expect(restored.map(replyContent)).toEqual(f.chat.messages.map(replyContent));
   }),
 );
@@ -673,7 +677,7 @@ it.effect('waiting acceptance stops when its caller is interrupted or the turn f
     const late = yield* rejection(f.accept('late')).pipe(
       Effect.forkChild({ startImmediately: true }),
     );
-    f.edit((chat) => f.projection.finish(chat));
+    f.finish();
     expect(yield* Fiber.join(late)).toBe('The presentation turn has finished.');
     expect(yield* rejection(f.accept('after'))).toBe('The presentation turn has finished.');
     f.emit('turn.started', { turnId: 'next' });
@@ -740,7 +744,7 @@ it('the shared projection replays interleaved content, resetting reference keys 
   f.request('ui');
   f.settle('ui');
   f.text('after', 'Después.');
-  const replayed = rebuildHistory(f.chat, f.events)!;
+  const replayed = rebuildHistory(f.chat, f.events, 0)!;
   expect(replayed).not.toBeNull();
   expect(replayed.map(replyContent)).toEqual(f.chat.messages.map(replyContent));
   f.emit('turn.started', { turnId: 'next' });

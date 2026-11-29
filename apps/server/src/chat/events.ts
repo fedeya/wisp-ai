@@ -62,10 +62,16 @@ function reviseCall(
 }
 
 /**
- * Applies one of the engine's events to the chat and its reply projection:
+ * Applies one of the engine's events to the chat and its reply projection at
+ * `now`, which paces the previews a streaming reply publishes:
  * the next chat, and whether it changed visibly.
  */
-export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjection): Projected {
+export function applyEvent(
+  chat: Chat,
+  event: EngineEvent,
+  parts: ReplyProjection,
+  now: number,
+): Projected {
   const data = event.data;
   if (event.type === 'turn.started') {
     return { chat: parts.beginTurn(chat), changed: false };
@@ -79,7 +85,7 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
     const cap = Option.getOrUndefined(decodeCapability(data.capability));
     if (cap?.name === PRESENT_UI_TOOL) {
       const next = parts.requestPresentation(chat, String(data.callId), data.input);
-      return { chat: next, changed: parts.flush() };
+      return { chat: next, changed: parts.flush(now) };
     }
     if (cap?.name === SKIP_TIP_TOOL) {
       parts.requestSkipTip(String(data.callId), chat.proactive === true);
@@ -114,7 +120,7 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
       return { chat, changed: false };
     }
     const input = parts.presentationInput(chat, String(data.callId), data.delta, data.name);
-    return input.changed ? { chat: input.chat, changed: parts.flush() } : input;
+    return input.changed ? { chat: input.chat, changed: parts.flush(now) } : input;
   } else if (event.type === 'call.settled') {
     const settled = parts.settlePresentation(
       chat,
@@ -151,7 +157,7 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
           ? { ...message, text: label, tool: { ...message.tool, status, label, resultPreview } }
           : message,
     );
-    return { chat: next, changed: parts.flush() || changed };
+    return { chat: next, changed: parts.flush(now) || changed };
   } else if (event.type === 'call.progress') {
     const call = chat.activity.find((c) => c.id === data.callId);
     if (call && data.label && call.label !== String(data.label)) {
@@ -174,7 +180,7 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
     }
     if (parts.kinds.get(id) === 'text' && typeof data.delta === 'string') {
       const next = parts.text(chat, id, data.delta, true);
-      return { chat: next, changed: parts.flush() };
+      return { chat: next, changed: parts.flush(now) };
     }
   } else if (event.type === 'content.completed' && data.kind === 'text') {
     const next = parts.text(
@@ -183,7 +189,7 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
       typeof data.value === 'string' ? data.value : undefined,
       false,
     );
-    return { chat: next, changed: parts.flush() };
+    return { chat: next, changed: parts.flush(now) };
   } else if (event.type === 'interaction.opened') {
     return chat.status === 'needs_input'
       ? { chat, changed: false }

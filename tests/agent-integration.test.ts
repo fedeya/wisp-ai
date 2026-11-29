@@ -25,6 +25,9 @@ import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { newChat } from '@wisp/server/chat-lifecycle';
 import { applyEvent } from '@wisp/server/events';
 import { ReplyProjection } from '@wisp/server/reply-projection';
+import { make as makeTurnReply } from '@wisp/server/reply-turn';
+import type { TurnReply } from '@wisp/server/reply-turn';
+import { initialSession, make as makeSession, SessionState } from '@wisp/server/session';
 import { turnInput } from '@wisp/server/context';
 import { rebuildHistory } from '../apps/server/src/chat/history.ts';
 import { replyContent } from '../apps/server/src/chat/replies/content.ts';
@@ -59,7 +62,7 @@ test(
     const requests: Item[] = [];
     const toolCalls: unknown[] = [];
     const trace: unknown[] = [];
-    let activeProjection: ReplyProjection | undefined;
+    let activeReply: TurnReply['Service'] | undefined;
     const text = 'Offline integration passed.';
     const model = createServer(async (req, res) => {
       let body = '';
@@ -255,8 +258,8 @@ test(
               ReplyPresentation.Service.of({
                 present: (_session, callId, presentation) =>
                   Effect.suspend(() =>
-                    activeProjection
-                      ? activeProjection.acceptPresentation(callId, presentation)
+                    activeReply
+                      ? activeReply.accept(callId, presentation)
                       : Effect.die('No turn is running'),
                   ).pipe(Effect.mapError((cause) => new HostError({ cause }))),
               }),
@@ -312,7 +315,7 @@ test(
         if (event.type.startsWith('content.')) {
           trace.push(event);
         }
-        chat = applyEvent(chat, event, projection).chat;
+        chat = applyEvent(chat, event, projection, Date.now()).chat;
       }
       projection.flush(Date.now(), true);
       expect((await first.result).status).toBe('completed');
@@ -346,7 +349,7 @@ test(
       const settingsProjection = new ReplyProjection();
       let settingsRunningLabel: string | undefined;
       for await (const event of next.events) {
-        settingsChat = applyEvent(settingsChat, event, settingsProjection).chat;
+        settingsChat = applyEvent(settingsChat, event, settingsProjection, Date.now()).chat;
         const tool = settingsChat.activity.find((entry) => entry.name === 'wow__get_settings');
         if (tool?.status === 'running') {
           settingsRunningLabel = tool.label;
@@ -428,17 +431,22 @@ test(
           { id: 'rich-user', role: 'user', text: 'Mostrá una comparación entre dos párrafos' },
         ],
       };
-      const richProjection = new ReplyProjection();
-      activeProjection = richProjection;
+      // The turn's reply on a session of its own, as the turn runner builds it.
+      const richSession = Effect.runSync(makeSession(initialSession([chat])));
+      const richReply = Effect.runSync(
+        makeTurnReply(chat).pipe(Effect.provideService(SessionState, richSession)),
+      );
+      activeReply = richReply;
       const rich = send(richInput);
       const richEvents: { type: string; data: Record<string, unknown> }[] = [];
       for await (const event of rich.events) {
         richEvents.push({ type: event.type, data: { ...event.data } });
         trace.push(event);
-        chat = applyEvent(chat, event, richProjection).chat;
+        await Effect.runPromise(richReply.apply(event));
       }
-      chat = richProjection.finish(chat);
-      richProjection.flush(Date.now(), true);
+      await Effect.runPromise(richReply.finish);
+      await Effect.runPromise(richReply.flush(true));
+      chat = await Effect.runPromise(richReply.chat);
       expect((await rich.result).status).toBe('completed');
       expect(requests).toHaveLength(14);
       const reply = chat.messages.at(-1)!;
@@ -455,7 +463,7 @@ test(
       const richMessages = chat.messages.slice(
         chat.messages.findIndex((message) => message.id === 'rich-user'),
       );
-      const restored = rebuildHistory({ ...chat, messages: richMessages }, richEvents);
+      const restored = rebuildHistory({ ...chat, messages: richMessages }, richEvents, Date.now());
       expect(restored?.at(-1) && replyContent(restored.at(-1)!)).toEqual(replyContent(reply));
       // The model sees an acknowledgement, not another copy of the panel.
       expect(JSON.parse(String(output(11, 'tool-call-11')))).toEqual({ accepted: true });
@@ -472,7 +480,7 @@ test(
       );
       let runningLabel: string | undefined;
       for await (const event of questLookup.events) {
-        questChat = applyEvent(questChat, event, questProjection).chat;
+        questChat = applyEvent(questChat, event, questProjection, Date.now()).chat;
         const tool = questChat.activity.find((entry) => entry.name === 'questie__get_quest');
         if (tool?.status === 'running') {
           runningLabel = tool.label;

@@ -28,6 +28,7 @@ export { TITLE_INSTRUCTIONS, titleFromCompletion, titleRequest } from './convers
 export { applyEvent } from './events.ts';
 export { linkedReferences } from './references.ts';
 export { PresentationRejected, ReplyProjection } from './replies/projection.ts';
+export { make as makeTurnReply, TurnReply } from './replies/turn.ts';
 export type { Projected } from './replies/projection.ts';
 export { reviseReplyMessage } from './replies/content.ts';
 export { layer as persistenceLayer } from './persistence.ts';

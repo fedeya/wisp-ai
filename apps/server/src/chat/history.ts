@@ -1,3 +1,4 @@
+// @effect-migrated
 import { Option, Schema } from 'effect';
 import { applyEvent } from './events.ts';
 import type { EngineEvent } from '@wisp/agent/engine';
@@ -17,9 +18,14 @@ const deliveredText = (parts: unknown) =>
     .map((part) => (typeof part.text === 'string' ? part.text : ''))
     .join('\n');
 
+/**
+ * The chat's visible messages rebuilt from its session's events, replayed at
+ * `now`, or null when the events do not match the messages it has.
+ */
 export function rebuildHistory(
   chat: Chat,
   events: readonly EngineEvent[],
+  now: number,
 ): readonly Message[] | null {
   let rebuilt: Chat = { ...chat, usage: undefined, messages: [], activity: [] };
   const users = chat.messages.filter((m) => m.role === 'user');
@@ -43,11 +49,11 @@ export function rebuildHistory(
         };
       }
     } else {
-      rebuilt = applyEvent(rebuilt, event, parts).chat;
+      rebuilt = applyEvent(rebuilt, event, parts, now).chat;
     }
   }
   rebuilt = parts.finish(rebuilt);
-  parts.flush(Date.now(), true);
+  parts.flush(now, true);
   // Never replace local history if a snapshot is incomplete or differs from it.
   if (userIndex !== users.length || !userIndex) {
     return null;

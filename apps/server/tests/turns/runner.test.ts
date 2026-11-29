@@ -482,9 +482,7 @@ describe('TurnRunner', () => {
       `source persistence retains preview coalescing throughout a reply (${interval} ms)`,
       () =>
         Effect.gen(function* () {
-          // The reply projection coalesces the previews `applyEvent` flushes on `Date.now()`.
-          let now = 0;
-          const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+          // The reply coalesces the previews it flushes on the clock's time.
           // Titles would publish mid-stream; this test measures reply previews only.
           const f = yield* fixture({ titlesEnabled: false });
           const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
@@ -503,7 +501,7 @@ describe('TurnRunner', () => {
             stream: async function* () {
               const baseline = publications;
               for (let index = 0; index < 100; index++) {
-                now = (index + 1) * interval;
+                await f.runPromise(TestClock.setTime((index + 1) * interval));
                 const changes = f.changed.mock.calls.length;
                 yield text('a');
                 expect(f.changed.mock.calls.length).toBeGreaterThan(changes);
@@ -522,7 +520,6 @@ describe('TurnRunner', () => {
             result: async () => completed,
           });
           yield* f.run('Question');
-          clock.mockRestore();
           expect(previews).toBe(expectedPreviews);
           expect(completions).toBe(expectedPreviews + 1);
           expect(f.chat.status).toBe('done');

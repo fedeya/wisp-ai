@@ -43,9 +43,9 @@ import {
   TITLE_INSTRUCTIONS,
   titleFromCompletion,
   titleRequest,
-  applyEvent,
+  makeTurnReply,
   PresentationRejected,
-  ReplyProjection,
+  TurnReply,
 } from '#/chat';
 import type { Chat, Session } from '#/session';
 import type { TurnAlreadyRunning } from '#/chat';
@@ -253,7 +253,7 @@ export interface TurnRunnerOptions {
 
 /** The running turn of a chat, as presentations and interruptions reach it. */
 interface ActiveTurn {
-  readonly parts: ReplyProjection;
+  readonly reply: TurnReply['Service'];
   /** Opens when the turn's signal aborts: it was interrupted or stalled, or it ended. */
   readonly signalClosed: Latch.Latch;
   /** Why the turn was interrupted or stalled, if it was. */
@@ -354,30 +354,12 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const id = requested.id;
-        // The turn's chat as it last saw it, which a chat the session dropped keeps.
-        let latest = requested;
-        /**
-         * Stores what `f` makes of the turn's chat without telling the
-         * subscribers, who hear of it with the next commit; a chat the
-         * session dropped is changed as the turn last saw it.
-         */
-        const edit = (f: (chat: Chat) => Chat) =>
-          Effect.map(
-            session.stageChat(id, f),
-            Option.match({
-              onNone: () => {
-                latest = f(latest);
-              },
-              onSome: (chat) => {
-                latest = chat;
-              },
-            }),
-          );
-        /** The turn's chat as the session holds it now, or as the turn last saw it. */
-        const chatNow = Effect.map(session.get, (state) => {
-          latest = chatIn(state, id) ?? latest;
-          return latest;
-        });
+        // The turn's chat in the session and the projection of its events.
+        const reply = yield* makeTurnReply(requested).pipe(
+          Effect.provideService(SessionState, session),
+        );
+        const { edit, projection: parts } = reply;
+        const chatNow = reply.chat;
         const started = yield* Clock.monotonicTimeNanos;
         // `ModelFailures` stamps failures with `performance.now()`.
         const failuresSince = performance.now();
@@ -418,7 +400,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           now: yield* Clock.currentTimeMillis,
         };
         let running: TurnAlreadyRunning | undefined;
-        yield* edit((chat) =>
+        const begun = yield* edit((chat) =>
           Result.match(beginTurn(chat, start), {
             onSuccess: (begun) => begun,
             onFailure: (error) => {
@@ -431,7 +413,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           // A turn that began meanwhile keeps the chat; this one never ran.
           return yield* Effect.die(running);
         }
-        rememberTurnQuests(latest, context);
+        rememberTurnQuests(begun, context);
         // Still the turn's chat on the game session it started on.
         const current = Effect.map(
           session.get,
@@ -465,9 +447,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         ).pipe(Effect.asVoid);
         // The chat is `working` with the player's message.
         yield* session.commit;
-        const parts = new ReplyProjection();
         active.set(id, {
-          parts,
+          reply,
           signalClosed,
           abortedBecause: () => Option.fromNullishOr(abortedBecause),
           abort,
@@ -482,7 +463,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             ownsTurn() &&
             chat &&
             state.activeTransport === owner &&
-            parts.flush() &&
+            (yield* reply.flush()) &&
             !chat.proactive
           ) {
             // The previews live beside the chat, so publishing them is a commit.
@@ -500,16 +481,11 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             yield* assertCurrent;
             const sourceRevision = parts.sourceRevision;
             const progressRevision = parts.presentationProgressRevision;
-            let visibleChanged = false;
-            yield* edit((chat) => {
-              const applied = applyEvent(chat, event, parts);
-              visibleChanged = applied.changed;
-              return applied.chat;
-            });
+            const visibleChanged = yield* reply.apply(event);
             yield* observeTool.observe(event);
             yield* turnUsage.observe(event);
             let flush = false;
-            if (visibleChanged && !latest.proactive) {
+            if (visibleChanged && !(yield* chatNow).proactive) {
               const firstText =
                 firstTextMs === undefined &&
                 [...parts.streams.values()].some((state) => state.reply.view().text);
@@ -584,12 +560,12 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           failureCode = 'turn_start_failed';
           const input = turnInput(text, context, yield* chatNow, yield* capabilities.snapshot);
           let sessionId = '';
-          yield* edit((chat) => {
+          const sent = yield* edit((chat) => {
             const next = withAgentSession(engine, chat);
             sessionId = next.agentSession;
             return next;
           });
-          const response = sendChatTurn(engine, latest, sessionId, input, signal);
+          const response = sendChatTurn(engine, sent, sessionId, input, signal);
           agentSession = sessionId;
           yield* assertCurrent;
           admittedMs = Math.round(yield* millisSince(started));
@@ -649,7 +625,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
               const now = yield* Clock.currentTimeMillis;
               yield* edit((chat) => settleTurn(chat, 'cancelled', now));
               outcome = 'cancelled';
-              parts.flush(now, true);
+              yield* reply.flush(true);
               return;
             }
             // A stalled turn reports the stall, not the abort it caused, and counts
@@ -691,7 +667,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
               }
               rejected = failure instanceof TurnResultFailed && failure.rejected;
             }
-            parts.flush(yield* Clock.currentTimeMillis, true);
+            yield* reply.flush(true);
             // The session survives a failed turn: its log keeps the steps that ran and
             // replays unfinished tools as interrupted. Only a request the provider
             // rejected (such as a history it will not take) starts a new session,
@@ -762,19 +738,20 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           yield* Fiber.interrupt(streaming);
           ended = true;
           yield* FiberHandle.clear(watchdog);
-          if (active.get(id)?.parts === parts) {
+          if (active.get(id)?.reply === reply) {
             active.delete(id);
           }
           if (ownsTurn()) {
             const now = yield* Clock.currentTimeMillis;
             yield* edit((chat) => {
               const ended = { ...chat, lastActivityAt: now };
-              return parts.finish(
-                ended.usage ? { ...ended, usage: { ...ended.usage, compacting: false } } : ended,
-              );
+              return ended.usage
+                ? { ...ended, usage: { ...ended.usage, compacting: false } }
+                : ended;
             });
+            yield* reply.finish;
             if (yield* current) {
-              parts.flush(now, true);
+              yield* reply.flush(true);
             }
             yield* edit((chat) =>
               chat.proactive && chat.status === 'done'
@@ -840,7 +817,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
     // Once the turn's signal aborted, a presentation fails as it did, before anything else.
     const aborted = turn.signalClosed.await.pipe(Effect.andThen(Effect.fail(signalAborted)));
     const value = yield* (turn.signalClosed.isOpen() ? aborted : Effect.void).pipe(
-      Effect.andThen(Effect.raceFirst(turn.parts.acceptPresentation(callId, input), aborted)),
+      Effect.andThen(Effect.raceFirst(turn.reply.accept(callId, input), aborted)),
       // A turn that was interrupted or stalled reports why, as its signal's reason did.
       Effect.mapError(
         ({ message }) =>

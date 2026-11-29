@@ -23,6 +23,7 @@ test('context size follows the last model call, totals include cache only once',
         data: { kind: 'model', usage: { inputTokens, outputTokens, cacheReadTokens } },
       },
       parts,
+      0,
     );
     chat = applied.chat;
     return applied.changed;
@@ -52,7 +53,7 @@ test('compaction preserves visible history and waits for a fresh context measure
   };
   const parts = new ReplyProjection();
   const event = (type: string, data: Record<string, unknown>) => {
-    chat = applyEvent(chat, { type, data }, parts).chat;
+    chat = applyEvent(chat, { type, data }, parts, 0).chat;
   };
   const measure = (inputTokens: number) =>
     event('usage.recorded', { kind: 'model', usage: { inputTokens, outputTokens: 100 } });

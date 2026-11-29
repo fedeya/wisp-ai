@@ -29,6 +29,7 @@
     "./migrate-replies": "./src/migrations/replies.ts",
     "./rename-migration": "./src/migrations/addon-rename.ts",
     "./reply-projection": "./src/chat/replies/projection.ts",
+    "./reply-turn": "./src/chat/replies/turn.ts",
     "./response-stream": "./src/models/response-stream.ts",
     "./secret-vault": "./src/platform/secret-vault.ts",
     "./session": "./src/session/index.ts",

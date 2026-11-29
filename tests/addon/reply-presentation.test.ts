@@ -10,7 +10,7 @@ test('Eve presentation parts reach the shared Lua view with source, order and re
   let chat = newChat('presentation', 'offline');
   const projection = new ReplyProjection();
   const emit = (type: string, data: Record<string, unknown>) => {
-    chat = applyEvent(chat, { type, data }, projection).chat;
+    chat = applyEvent(chat, { type, data }, projection, Date.now()).chat;
   };
   const before =
     '# Antes\n\n~~~text\n[[ref:example]]\n~~~\n\nA|B\n---|---\n' + '[[ref:nova]]|20\n'.repeat(25);
@@ -21,20 +21,22 @@ test('Eve presentation parts reach the shared Lua view with source, order and re
     capability: { kind: 'tool', name: 'wisp__present_ui' },
   });
   const accepted = await Effect.runPromise(
-    projection.acceptPresentation('panel', {
-      nodes: [
-        {
-          id: 'markdown_table_1',
-          kind: 'comparison',
-          unit: 'DPS',
-          items: [
-            { id: 'a', label: 'A', value: 10 },
-            { id: 'b', label: 'B', value: 20 },
-          ],
-        },
-      ],
-      references: { nova: { kind: 'spell', id: 122, label: 'Nova' } },
-    }),
+    Effect.fromResult(
+      projection.reserve('panel', {
+        nodes: [
+          {
+            id: 'markdown_table_1',
+            kind: 'comparison',
+            unit: 'DPS',
+            items: [
+              { id: 'a', label: 'A', value: 10 },
+              { id: 'b', label: 'B', value: 20 },
+            ],
+          },
+        ],
+        references: { nova: { kind: 'spell', id: 122, label: 'Nova' } },
+      }),
+    ),
   );
   emit('call.settled', { callId: 'panel', outcome: 'completed', output: accepted });
   emit('content.completed', { partId: 'after', kind: 'text', value: after });

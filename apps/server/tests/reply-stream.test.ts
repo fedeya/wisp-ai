@@ -135,6 +135,7 @@ test('plain-text recovery never exposes malformed protocol or reasoning and stay
       data: { partId: 'secret', kind: 'reasoning', value: 'private prose' },
     },
     projection,
+    0,
   ).chat;
   assert.equal(c.messages.length, 0);
   const reply = new ReplyStream();
