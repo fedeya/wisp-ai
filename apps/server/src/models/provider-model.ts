@@ -3,7 +3,7 @@ import { Effect, Redacted, Schema } from 'effect';
 import { HttpClientRequest, HttpMethod } from 'effect/http';
 import type { HttpClient } from 'effect/http';
 import type { ProviderId } from '@wisp/protocol/providers';
-import { createProviderModel } from '@wisp/agent/providers';
+import { createProviderModel } from '@wisp/agent/models';
 import { ModelConnectionError, ModelRequestError } from './errors.ts';
 import {
   credentialHeaders,

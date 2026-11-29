@@ -178,7 +178,7 @@ layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))((it) => {
     Effect.sync(() => {
       const exports = {
         './tool': './src/tools/index.ts',
-        './reasoning': './dist/models/reasoning.js',
+        './models': './dist/models/index.js',
         './contract/*': './src/contract/*.ts',
       };
       expect(
@@ -190,7 +190,7 @@ layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))((it) => {
               file: 'config/x.ts',
               specifiers: ['@wisp/agent/tool', '@wisp/agent/contract/memory'],
             },
-            { file: 'contract/x.ts', specifiers: ['@wisp/agent/reasoning', '@wisp/agent/missing'] },
+            { file: 'contract/x.ts', specifiers: ['@wisp/agent/models', '@wisp/agent/missing'] },
             { file: 'wisp/tools/x.ts', specifiers: ['@wisp/agent/tool', 'effect', './y.ts'] },
             { file: 'other/x.ts', specifiers: [] },
           ],
@@ -200,7 +200,7 @@ layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))((it) => {
         "src/contract/game.ts imports '../execution/errors.ts'",
         "src/models/x.ts imports '../integrations/web/web-fetch.ts'",
         "src/config/x.ts imports '@wisp/agent/tool'",
-        "src/contract/x.ts imports '@wisp/agent/reasoning'",
+        "src/contract/x.ts imports '@wisp/agent/models'",
         "src/contract/x.ts imports '@wisp/agent/missing'",
         'src/other/x.ts is in other',
       ]);

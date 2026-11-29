@@ -7,10 +7,5 @@
     "rootDir": "src",
     "rewriteRelativeImportExtensions": true
   },
-  "include": [
-    "src/models/context-windows.ts",
-    "src/models/providers.ts",
-    "src/models/reasoning.ts",
-    "src/models/tool-support.ts"
-  ]
+  "include": ["src/models/index.ts"]
 }

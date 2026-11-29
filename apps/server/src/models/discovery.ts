@@ -6,9 +6,7 @@ import {
   reasoningEffort,
 } from '@wisp/protocol/providers';
 import type { DiscoveredConnectionModel, ProviderId } from '@wisp/protocol/providers';
-import { modelReasoningEfforts } from '@wisp/agent/reasoning';
-import { modelToolSupport } from '@wisp/agent/tool-support';
-import { modelContextWindow } from '@wisp/agent/context-windows';
+import { modelReasoningEfforts, modelToolSupport, modelContextWindow } from '@wisp/agent/models';
 
 /**
  * An optional field that is dropped, rather than rejected, when it is not a

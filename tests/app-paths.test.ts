@@ -37,8 +37,7 @@ test('the installed bridge can import native adapters from node_modules without 
         '--input-type=module',
         '-e',
         `
-      import {modelReasoningEfforts} from '@wisp/agent/reasoning';
-      import {createProviderModel} from '@wisp/agent/providers';
+      import {modelReasoningEfforts, createProviderModel} from '@wisp/agent/models';
       const model = createProviderModel('anthropic', 'claude-sonnet-4-6', {apiKey:'unused', baseURL:'http://127.0.0.1:1'});
       console.log(JSON.stringify({version:model.specificationVersion, efforts:modelReasoningEfforts('anthropic','claude-sonnet-4-6')}));
     `,

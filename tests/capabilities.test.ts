@@ -5,7 +5,7 @@ import { enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
 import { localMemory } from '@wisp/agent/content';
 import * as Memory from '@wisp/agent/memory';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
-import { filterWebSearch } from '@wisp/agent/model-tools';
+import { filterWebSearch } from '@wisp/agent/models';
 import { Everloot } from '@wisp/agent/mcp';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
