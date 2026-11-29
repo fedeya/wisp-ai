@@ -191,8 +191,6 @@ describe('UsageTelemetry', () => {
           yield* telemetry.chat({ mode: 'chat', outcome: 'completed', duration: 10 });
           for (const text of [
             '{broken',
-            // Like Node's readFile, a byte order mark is kept, so JSON.parse rejects the file.
-            '﻿' + JSON.stringify({ enabled: true, installationId }),
             JSON.stringify({ enabled: true, installationId: 'not-a-uuid' }),
             JSON.stringify({ enabled: 'yes', installationId }),
           ]) {
@@ -254,6 +252,21 @@ describe('UsageTelemetry', () => {
       assert.strictEqual(properties?.['mode'], 'routine');
       assert.notProperty(properties, 'first_text_ms');
     }).pipe(Effect.provide(environment({ version: '0.1.1-nightly.53.1' }))),
+  );
+
+  it.effect('preferences saved with a byte order mark are read', () =>
+    Effect.gen(function* () {
+      yield* Effect.flatMap(Harness, (h) =>
+        Ref.set(
+          h.preferences,
+          Option.some('\uFEFF' + JSON.stringify({ enabled: true, installationId })),
+        ),
+      );
+      yield* withTelemetry((telemetry) =>
+        telemetry.chat({ mode: 'chat', outcome: 'completed', duration: 10 }),
+      );
+      assert.strictEqual((yield* sentNamed('chat_completed')).length, 1);
+    }).pipe(Effect.provide(environment())),
   );
 
   it.effect('app_active is sent once a day', () =>

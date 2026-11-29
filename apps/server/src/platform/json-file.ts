@@ -10,8 +10,8 @@ export class JsonFileError extends Schema.TaggedError<JsonFileError>()('JsonFile
   cause: Schema.Defect(),
 }) {}
 
-/** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
-const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
+/** UTF-8, without the byte order mark Notepad and Windows PowerShell put first. */
+const utf8 = new TextDecoder('utf-8');
 
 /**
  * Reads `file` as JSON decoded with `schema`, or `fallback()` when the file

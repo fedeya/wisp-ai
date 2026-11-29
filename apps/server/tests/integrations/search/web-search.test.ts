@@ -106,17 +106,14 @@ layer(NodeServices.layer)('WebSearch', (it) => {
     }),
   );
 
-  it.effect('a search.json that starts with a byte order mark fails to load, as before', () =>
+  it.effect('a search.json that starts with a byte order mark loads', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
       const fs = yield* FileSystem.FileSystem;
-      yield* fs.writeFileString(f.file, '﻿{"provider":"exa"}');
-      const error = yield* Effect.flip(f.open);
-      assert.strictEqual(error._tag, 'SearchSettingsError');
-      assert.strictEqual(
-        error.message,
-        'Cannot load search.json; the original file was preserved.',
-      );
+      // Notepad and Windows PowerShell save UTF-8 with one.
+      yield* fs.writeFileString(f.file, '\uFEFF{"provider":"exa"}');
+      const search = yield* f.open;
+      assert.deepStrictEqual(yield* search.state, { provider: 'exa', hasExaKey: false });
     }),
   );
 
