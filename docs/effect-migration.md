@@ -933,9 +933,9 @@ its description; it is added here, with a link to that PR, after the PR merges.
       matching `fetch failed` on the transport error, where a typed check on
       the reason would be sturdier, and a `/stop` that times out still reads
       "The operation was aborted due to timeout" ([#379](https://github.com/fedeya/wisp-ai/pull/379)).
-- [ ] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
+- [x] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
       `Effect.runPromise`; move it onto `effect/cli` like the other scripts
-      ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
+      ([#384](https://github.com/fedeya/wisp-ai/pull/384), done in [#542](https://github.com/fedeya/wisp-ai/pull/542)).
 - [ ] Model errors: `normalizeModelError` rebuilds a failed model response with
       its `retry-after`, but the server's own reading of ChatGPT's error bodies
       (title completions in `models/connections.ts`, web search in
