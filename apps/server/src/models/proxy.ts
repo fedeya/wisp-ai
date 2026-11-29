@@ -1,13 +1,12 @@
 // @effect-migrated
 import { Cause, Clock, Effect, Exit, Option, Predicate, Schema, Scope, Stream } from 'effect';
-import { Headers, HttpClientRequest } from 'effect/http';
-import type { HttpClientError, HttpClientResponse } from 'effect/http';
-import { MODEL_SESSION_HEADER } from '@wisp/agent/contract/agent-rpc';
+import { HttpClientRequest } from 'effect/http';
+import type { Headers, HttpClientError, HttpClientResponse } from 'effect/http';
 import { ChatGPTAuth } from '#/auth';
 import { ModelConnections } from './connections.ts';
-import { httpFailureKind, thrownFailureKind } from './model-failures.ts';
+import { httpFailureKind, requestSession, thrownFailureKind } from './model-failures.ts';
 import type { ModelFailures } from './model-failures.ts';
-import { modelTiming } from './model-timing.ts';
+import { ModelTiming } from './model-timing.ts';
 import { completedResponse } from './response-stream.ts';
 
 /** A request the agent's AI SDK sent to a model route, as the proxy reads it. */
@@ -131,13 +130,7 @@ const owned = <E, R>(open: Effect.Effect<ModelReply, E, R>) =>
 const recorder =
   (failures: ModelFailures | undefined, headers: Headers.Headers) =>
   (kind: ReturnType<typeof thrownFailureKind>) =>
-    Effect.sync(() => {
-      const session = Option.getOrUndefined(Headers.get(headers, MODEL_SESSION_HEADER));
-      failures?.record(
-        session !== undefined && /^[\w-]{1,128}$/.test(session) ? session : undefined,
-        kind,
-      );
-    });
+    Effect.sync(() => failures?.record(requestSession(headers), kind));
 
 /**
  * Sends a Responses request to ChatGPT with the player's subscription: the
@@ -171,7 +164,7 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
           });
         }
         const upstream = { ...body, store: false, stream: true };
-        const timing = yield* Effect.sync(() => performance.now());
+        const timing = yield* Clock.monotonicTimeNanos;
         const response = yield* auth.authorized(
           HttpClientRequest.post(CHATGPT_RESPONSES).pipe(
             HttpClientRequest.bodyText(JSON.stringify(upstream), 'application/json'),
@@ -206,18 +199,15 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
         } satisfies ModelReply;
       }
       // Observes the stream's timing and cache use without logging its content.
-      const observer = yield* modelTiming(upstream, sent.timing);
-      observer.resume();
+      const modelTiming = yield* ModelTiming;
+      const observed = yield* modelTiming.observe(upstream, sent.timing);
       return {
         status: response.status,
         headers: {
           'content-type': response.headers['content-type'] || 'application/json',
           'cache-control': 'no-store',
         },
-        body: body(response, started, record).pipe(
-          Stream.tap((chunk) => Effect.sync(() => observer.write(chunk))),
-          Stream.ensuring(Effect.sync(() => observer.end())),
-        ),
+        body: observed(body(response, started, record)),
       } satisfies ModelReply;
     }),
   );
@@ -272,7 +262,7 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
 export const proxyModel = (
   request: ModelRequest,
   failures?: ModelFailures,
-): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections> =>
+): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections | ModelTiming> =>
   request.path === '/model/responses' || request.path.startsWith('/model/responses?')
     ? proxyChatGPT(request, failures)
     : proxyConnection(request, failures);

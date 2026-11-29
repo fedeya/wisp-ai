@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { connectionModel } from '../src/models/connection-model.ts';
-import { fetchSend } from './model-send.ts';
+
+import { fetchSend, searchEnabled, testModel } from './model-send.ts';
 import { modelReasoningEfforts } from '../src/models/reasoning.ts';
 
 import type { ProviderId } from '@wisp/protocol/providers';
@@ -15,7 +15,7 @@ async function request(provider: ProviderId, modelId: string, effort: string, st
     body = decodeJson(String(init.body));
     throw Error('Captured native request');
   });
-  const model = connectionModel(
+  const model = testModel(
     {
       model: 'test',
       modelId,
@@ -24,7 +24,7 @@ async function request(provider: ProviderId, modelId: string, effort: string, st
       effort,
     },
     fetchSend('http://127.0.0.1:43187'),
-    async () => false,
+    searchEnabled(false),
   );
   const options = {
     prompt: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Hello' }] }],
@@ -176,7 +176,7 @@ test.each([
     body = decodeJson(String(init.body));
     throw Error('Captured request');
   });
-  const model = connectionModel(
+  const model = testModel(
     provider
       ? {
           model: 'test',
@@ -187,7 +187,7 @@ test.each([
         }
       : { model: 'gpt-5.4', effort: 'provider-default' },
     fetchSend('http://127.0.0.1:43187'),
-    async () => false,
+    searchEnabled(false),
     'wisp-conversation',
   );
   await expect(
@@ -207,7 +207,7 @@ test('model requests name their agent session for the bridge, not the provider',
     prompt: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Hello' }] }],
   };
   for (const sessionId of ['eve-session-test', undefined]) {
-    const model = connectionModel(
+    const model = testModel(
       {
         model: 'test',
         modelId: 'claude-sonnet-4-6',
@@ -216,7 +216,7 @@ test('model requests name their agent session for the bridge, not the provider',
         effort: 'provider-default',
       },
       fetchSend('http://127.0.0.1:43187'),
-      async () => false,
+      searchEnabled(false),
       undefined,
       sessionId,
     );

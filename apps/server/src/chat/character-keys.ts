@@ -4,7 +4,7 @@ import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { adoptableKeys, characterName, type CharacterName } from '@wisp/protocol/character-key';
 import { SqlDatabase, type SqlOrm } from '@wisp/db/sql-database';
 import { chats, memoryScopes, metadata, panels, routineRuns, routines } from '@wisp/db/schema';
-import { adoptMemoryOwner } from '../memory/repo.ts';
+import { adoptMemoryOwner } from '#/memory';
 import type { CharacterProfile } from './context.ts';
 
 const storedKeys = Effect.fnUntraced(function* (db: SqlOrm) {

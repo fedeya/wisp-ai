@@ -371,9 +371,9 @@ merges.
       clean) ([#415](https://github.com/fedeya/wisp-ai/pull/415)). It also marked `game/addon-snapshot.ts` and
       `integrations/mcp/mcp-capabilities.ts`, which the audit reported clean
       too, and `packages/releases/src/index.ts` was marked in [#405](https://github.com/fedeya/wisp-ai/pull/405).
-- [ ] Extend the restricted-imports rule (no `zod`, Hono or Node I/O) to the
+- [x] Extend the restricted-imports rule (no `zod`, Hono or Node I/O) to the
       agent folders that are clean now: `config/`, `models/`, `tools/`, `wisp/`
-      and `integrations/mcp/` ([#412](https://github.com/fedeya/wisp-ai/pull/412)). `integrations/web/` keeps its Node
+      and `integrations/mcp/` ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#470](https://github.com/fedeya/wisp-ai/pull/470)). `integrations/web/` keeps its Node
       socket in `public-web-tunnel.ts`, an allowed edge.
 - [ ] Count the Effect language service's warnings. `pnpm typecheck` reports
       `effect(globalErrorInEffectFailure)` for a failure channel typed `Error`

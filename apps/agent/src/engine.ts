@@ -1,4 +1,17 @@
-import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Queue, Stream } from 'effect';
+// @effect-migrated allow=effectRuns: a turn's result is a Promise its host awaits, run outside the engine's fibers so closing the engine does not reject it
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Layer,
+  Queue,
+  Scope,
+  Stream,
+} from 'effect';
 import { v7 as uuidv7 } from 'uuid';
 import { EngineConfig } from './contract/engine-config.ts';
 import { SessionModels } from './models/session-models.ts';
@@ -95,7 +108,7 @@ export class AgentEngine extends Context.Service<
         emit: Emit,
       ) {
         const selected = yield* models.selected(session);
-        const model = models.model(session, selected, false);
+        const model = yield* models.model(session, selected, false);
         const loaded = yield* history.load(session);
         if (!(yield* compactHistory(history, session, loaded, model, selected.model, emit))) {
           return yield* new CompactionFailed();
@@ -136,79 +149,113 @@ export const layer = AgentEngine.layer.pipe(
   ),
 );
 
-/** Adapts a composed engine layer to the Promise and async-iterator API. */
-export function make(engine: Layer.Layer<AgentEngine>) {
-  const runtime = ManagedRuntime.make(engine);
-
-  function settled(exit: Exit.Exit<unknown, unknown>, signal: AbortSignal): EngineResult {
-    if (signal.aborted || (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))) {
-      return { status: 'cancelled' };
-    }
-    if (Exit.isSuccess(exit)) {
-      return { status: 'completed' };
-    }
-    const failure = Cause.squash(exit.cause);
-    const error = turnCause(failure);
-    return {
-      status: 'failed',
-      error: error instanceof Error ? error : { message: errorText(error) },
-      ...(failure instanceof ModelError ? { reason: failure.reason } : {}),
-    };
+/** How a turn's stream ended, as the host reads it. */
+function settled(exit: Exit.Exit<unknown, unknown>, signal: AbortSignal): EngineResult {
+  if (signal.aborted || (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))) {
+    return { status: 'cancelled' };
   }
-
-  /** A stream's events until it ends; the result settles with its exit. */
-  function run(
-    signal: AbortSignal,
-    stream: Stream.Stream<EngineEvent, TurnError | CompactionFailed, AgentEngine>,
-  ) {
-    let settle!: (result: EngineResult) => void;
-    const result = new Promise<EngineResult>((resolve) => {
-      settle = resolve;
-    });
-    const settling = stream.pipe(
-      Stream.interruptWhen(aborted(signal)),
-      Stream.onExit((exit) => {
-        const result = settled(exit, signal);
-        settle(result);
-        return result.status === 'failed'
-          ? Effect.logWarning('Agent turn failed').pipe(
-              Effect.annotateLogs({
-                event: 'agent.turn_failed',
-                ...(result.reason ? { reason: result.reason } : {}),
-                error: errorText(result.error),
-              }),
-            )
-          : Effect.void;
-      }),
-      Stream.catchCause(() => Stream.empty),
-    );
-    async function* events() {
-      let context: Context.Context<AgentEngine>;
-      try {
-        context = await runtime.context();
-      } catch (error) {
-        settle(settled(Exit.die(error), signal));
-        return;
-      }
-      yield* Stream.toAsyncIterableWith(context)(settling);
-    }
-    return { events: events(), result };
+  if (Exit.isSuccess(exit)) {
+    return { status: 'completed' };
   }
-
+  const failure = Cause.squash(exit.cause);
+  const error = turnCause(failure);
   return {
-    newSessionId: (): string => uuidv7(),
-    preload: () => runtime.runPromise(Effect.flatMap(AgentEngine, (engine) => engine.preload)),
-    /** Starts a turn; events stream once and the result settles when they end. */
-    send: (session: string, input: TurnInput, signal: AbortSignal, chatId: string) =>
-      run(
-        signal,
-        Stream.unwrap(Effect.map(AgentEngine, (engine) => engine.send(session, chatId, input))),
-      ),
-    compact: (session: string, signal: AbortSignal) =>
-      run(signal, Stream.unwrap(Effect.map(AgentEngine, (engine) => engine.compact(session)))),
-    end: (session: string) =>
-      runtime.runPromise(Effect.flatMap(AgentEngine, (engine) => engine.end(session))),
-    /** Closes MCP connections and everything else the engine holds. */
-    close: () => runtime.dispose(),
+    status: 'failed',
+    error: error instanceof Error ? error : { message: errorText(error) },
+    ...(failure instanceof ModelError ? { reason: failure.reason } : {}),
   };
 }
+
+/** A turn for a host that reads it without Effect. */
+export interface EngineRun {
+  /** The turn's events, once; iterating them runs it. */
+  readonly events: AsyncIterable<EngineEvent>;
+  /** Settles when the events end; it never rejects. */
+  readonly result: Promise<EngineResult>;
+}
+
+/** The engine for hosts that read each turn as an async iterable and a Promise. */
+export interface EngineRuntime {
+  readonly newSessionId: () => string;
+  /** Loads instructions and skills ahead of the first turn. */
+  readonly preload: Effect.Effect<void, HostError>;
+  /** Starts a turn; events stream once and the result settles when they end. */
+  readonly send: (
+    session: string,
+    input: TurnInput,
+    signal: AbortSignal,
+    chatId: string,
+  ) => EngineRun;
+  readonly end: (session: string) => Promise<void>;
+}
+
+/**
+ * A composed engine layer for hosts that read its turns as async iterables and
+ * Promises: the server's turn runner and the evals. The layer starts building
+ * in the background, on its own, as a runtime of its own would; closing the
+ * scope interrupts the build and the `end` calls still running, then closes
+ * the layer and its MCP connections.
+ */
+export const make = Effect.fnUntraced(function* (
+  engine: Layer.Layer<AgentEngine>,
+): Effect.fn.Return<EngineRuntime, never, Scope.Scope> {
+  const layerScope = yield* Scope.fork(yield* Scope.Scope, 'sequential');
+  const fibers = yield* FiberSet.make();
+  const runPromise = yield* FiberSet.runtimePromise(fibers)();
+  const building = yield* FiberSet.run(
+    fibers,
+    Layer.buildWithMemoMap(engine, yield* Layer.makeMemoMap, layerScope),
+  );
+  const services = Fiber.join(building);
+  const settledWith = Effect.runPromiseWith(yield* Effect.context<never>());
+  const withEngine = <A, E>(use: (engine: AgentEngine['Service']) => Effect.Effect<A, E>) =>
+    Effect.flatMap(services, (context) =>
+      use(Context.get(context, AgentEngine)).pipe(Effect.provideContext(context)),
+    );
+
+  return {
+    newSessionId: () => uuidv7(),
+    preload: withEngine((agent) => agent.preload),
+    send: (session, input, signal, chatId) => {
+      const result = Deferred.makeUnsafe<EngineResult>();
+      const settle = (exit: Exit.Exit<unknown, unknown>) =>
+        Deferred.succeed(result, settled(exit, signal));
+      // The turn runs with the engine's services and logging, as its own runtime would.
+      const turn = (context: Context.Context<AgentEngine>) =>
+        Context.get(context, AgentEngine)
+          .send(session, chatId, input)
+          .pipe(
+            Stream.interruptWhen(aborted(signal)),
+            Stream.onExit((exit) => {
+              const outcome = settled(exit, signal);
+              return Effect.andThen(
+                settle(exit),
+                outcome.status === 'failed'
+                  ? Effect.logWarning('Agent turn failed').pipe(
+                      Effect.annotateLogs({
+                        event: 'agent.turn_failed',
+                        ...(outcome.reason ? { reason: outcome.reason } : {}),
+                        error: errorText(outcome.error),
+                      }),
+                    )
+                  : Effect.void,
+              );
+            }),
+            Stream.catchCause(() => Stream.empty),
+            Stream.provideContext(context),
+          );
+      const events = Stream.unwrap(Effect.map(services, turn)).pipe(
+        // An engine that failed to build fails the turn.
+        Stream.catchCause((cause) =>
+          Stream.drain(Stream.fromEffect(settle(Exit.failCause(cause)))),
+        ),
+      );
+      return {
+        events: Stream.toAsyncIterable(events),
+        // Outside `fibers`, so closing the scope does not reject it.
+        result: settledWith(Deferred.await(result)),
+      };
+    },
+    end: (session) => runPromise(withEngine((agent) => agent.end(session))),
+  };
+});

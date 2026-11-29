@@ -14,7 +14,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import * as ChatGPTAuth from '#/auth';
 import * as HttpClient from '#/platform/http-client';
 import * as SecretVault from '#/platform/secret-vault';
-import { proxyChatGPT } from '#/models';
+import { proxyChatGPT, timingLayer } from '#/models';
 
 /** The eval bridge cannot sign in or serve; the message says why. */
 export class EvalBridgeError extends Schema.TaggedError<EvalBridgeError>()('EvalBridgeError', {
@@ -161,6 +161,8 @@ export const serve = Effect.fn('EvalBridge.serve')(function* () {
   }
   const effort = Option.getOrElse(yield* nonEmpty('WISP_EVAL_EFFORT'), () => 'medium');
   const token = Hex.encode(yield* random.randomBytes(24));
+  // The model timing lives as long as the bridge serves.
+  const timing = yield* Layer.build(timingLayer);
 
   const routes = yield* HttpRouter.toHttpEffect(
     Layer.mergeAll(
@@ -171,7 +173,7 @@ export const serve = Effect.fn('EvalBridge.serve')(function* () {
           contentType: 'application/json',
         }),
       ),
-      HttpRouter.add('POST', '/model/responses', modelResponses),
+      HttpRouter.add('POST', '/model/responses', Effect.provideContext(modelResponses, timing)),
       HttpRouter.add('*', '*', notAvailable),
     ),
   );
