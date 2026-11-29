@@ -1,5 +1,6 @@
 // @effect-migrated
-import { Effect, FileSystem, Path, Predicate, Schema } from 'effect';
+import { Effect, FileSystem, Path, Schema } from 'effect';
+import type { PlatformError } from 'effect';
 import { HostError } from '../contract/errors.ts';
 
 /**
@@ -27,10 +28,18 @@ const readInstructions = Effect.fnUntraced(function* (root: string) {
   return yield* fs.readFileString(path.join(root, 'instructions.md'));
 });
 
+/** `effect`, or `undefined` when what it reads is not there. */
+const unlessNotFound = <A>(effect: Effect.Effect<A, PlatformError.PlatformError>) =>
+  effect.pipe(
+    Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeed(undefined)),
+    Effect.mapError((cause) => new HostError({ cause })),
+  );
+
 /**
  * Reads every `skills/<name>/SKILL.md`; the frontmatter name must match its folder.
- * Entries are listed by name only: the packaged engine reads these files from
- * pkg's snapshot, whose readdir ignores `withFileTypes`.
+ * Entries are listed by name and told apart by a stat of each: the packaged
+ * engine reads these files from pkg's snapshot, whose readdir ignores
+ * `withFileTypes`.
  */
 export const readSkills = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -42,21 +51,12 @@ export const readSkills = Effect.fnUntraced(function* (root: string) {
   const skills = yield* Effect.forEach(
     names,
     Effect.fnUntraced(function* (name) {
-      const file = yield* fs.readFileString(path.join(directory, name, 'SKILL.md')).pipe(
-        Effect.catch((error) => {
-          // A file, or a folder without SKILL.md, is not a skill.
-          const { reason } = error;
-          if (
-            reason._tag === 'NotFound' ||
-            (reason._tag === 'BadResource' &&
-              Predicate.hasProperty(reason.cause, 'code') &&
-              reason.cause.code === 'ENOTDIR')
-          ) {
-            return Effect.succeed(undefined);
-          }
-          return Effect.fail(new HostError({ cause: error }));
-        }),
-      );
+      const folder = path.join(directory, name);
+      // A file, or an entry gone since the listing, is not a skill.
+      const entry = yield* unlessNotFound(fs.stat(folder));
+      if (entry?.type !== 'Directory') return undefined;
+      // Nor is a folder without SKILL.md.
+      const file = yield* unlessNotFound(fs.readFileString(path.join(folder, 'SKILL.md')));
       if (file === undefined) return undefined;
       return yield* parseSkill(name, file).pipe(
         Effect.mapError((cause) => new HostError({ cause })),
