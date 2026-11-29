@@ -65,7 +65,7 @@ describe('ModelCatalog', () => {
     ),
   );
 
-  // `startServer` keeps the server running after the effect that built its services returns.
+  // A server built in a scope keeps running after the effect that built its services returns.
   it.effect('a refresh still loads after the layer that built the catalog is released', () =>
     Effect.gen(function* () {
       const catalog = yield* Effect.scoped(

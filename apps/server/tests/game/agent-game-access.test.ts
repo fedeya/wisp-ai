@@ -1,7 +1,7 @@
 import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import type { GameCall } from '@wisp/wow-bridge';
-import { make as makeGameAccess } from '../../src/game/agent-game-access.ts';
+import { gameAccess } from './game-access-fixture.ts';
 import { newChat } from '#/chat';
 import { failureText } from '../failure-text.ts';
 
@@ -21,11 +21,10 @@ test('actions run without a character identity and add the expected character wh
     characterKey: JSON.stringify(['WoW Forever', '', 'Fedrath']),
   };
   const request = vi.fn((_input: GameCall) => Effect.succeed({ status: 'completed' }));
-  const game = makeGameAccess({
-    getChats: () => [unknown, known, { ...workingChat(true), agentSession: 'automatic' }],
+  const game = gameAccess({
+    chats: [unknown, known, { ...workingChat(true), agentSession: 'automatic' }],
     requestGame: request,
-    currentTransport: () => 'addon',
-    capabilitySettings: { enabled: () => true },
+    enabled: () => true,
     mcpManager: { call: vi.fn() },
   });
   const waypoint = {
@@ -51,11 +50,10 @@ test('raw loot reads require the dungeon loot capability', async () => {
   const chat = workingChat();
   const requestGame = vi.fn(() => Effect.succeed({ status: 'available', data: { items: [] } }));
   let allowed = false;
-  const game = makeGameAccess({
-    getChats: () => [chat],
-    currentTransport: () => 'addon',
+  const game = gameAccess({
+    chats: [chat],
     requestGame,
-    capabilitySettings: { enabled: (key) => key === 'tool:dungeon_loot' && allowed },
+    enabled: (key) => key === 'tool:dungeon_loot' && allowed,
     mcpManager: { call: vi.fn() },
   });
   const inspection = { kind: 'gear_candidates' as const, args: { itemIds: [14149] } };
@@ -82,14 +80,11 @@ test('armor search can read catalog candidates with its own tool permission', as
   const requestGame = vi.fn(() =>
     Effect.succeed({ status: 'available', data: { items: [{ id: 14_149 }] } }),
   );
-  const game = makeGameAccess({
-    getChats: () => [chat],
-    currentTransport: () => 'addon',
+  const game = gameAccess({
+    chats: [chat],
     requestGame,
-    capabilitySettings: {
-      enabled: (key) =>
-        ['tool:search_armor', 'mcp:everloot', 'mcp_tool:everloot:item_categories'].includes(key),
-    },
+    enabled: (key) =>
+      ['tool:search_armor', 'mcp:everloot', 'mcp_tool:everloot:item_categories'].includes(key),
     mcpManager: {
       call: () =>
         Effect.succeed({ content: [], structuredContent: { items: [{ itemId: 14_149 }] } }),
@@ -134,11 +129,10 @@ test('game inspection methods validate their readings and keep addon failure rep
     .mockReturnValueOnce(
       Effect.succeed({ status: 'available', data: { items: [{ id: 14149, stats: [] }] } }),
     );
-  const game = makeGameAccess({
-    getChats: () => [chat],
-    currentTransport: () => 'addon',
+  const game = gameAccess({
+    chats: [chat],
     requestGame,
-    capabilitySettings: { enabled: () => true },
+    enabled: () => true,
     mcpManager: { call: vi.fn() },
   });
   const readGear = () => Effect.runPromise(game.readGearCandidates('eve', { itemIds: [14149] }));
@@ -162,11 +156,10 @@ test('interrupting an in-process inspection aborts the pending game request', as
       return new Promise(() => {});
     }),
   );
-  const game = makeGameAccess({
-    getChats: () => [chat],
+  const game = gameAccess({
+    chats: [chat],
     requestGame: request,
-    currentTransport: () => 'addon',
-    capabilitySettings: { enabled: () => true },
+    enabled: () => true,
     mcpManager: { call: vi.fn() },
   });
   const client = new AbortController();

@@ -350,7 +350,7 @@ describe('UsageTelemetry', () => {
       yield* savePreferences(true);
       yield* withTelemetry((telemetry) =>
         Effect.gen(function* () {
-          const tools = yield* telemetry.toolObserver(() => false);
+          const tools = yield* telemetry.toolObserver(() => Effect.succeed(false));
           const calls = [
             { kind: 'tool', name: 'wow__query_character' },
             { kind: 'tool', name: 'my-private-server__Alice-email' },
@@ -410,7 +410,9 @@ describe('UsageTelemetry', () => {
       yield* savePreferences(true);
       yield* withTelemetry((telemetry) =>
         Effect.gen(function* () {
-          const tools = yield* telemetry.toolObserver((connection) => connection === 'character');
+          const tools = yield* telemetry.toolObserver((connection) =>
+            Effect.succeed(connection === 'character'),
+          );
           yield* tools.observe({
             type: 'call.requested',
             data: { callId: 'call', capability: { kind: 'tool', name: 'character__save_memory' } },

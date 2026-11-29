@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
-import { refused } from '../errors.ts';
+import { refused } from '#/platform/errors';
 import { Features } from './flags.ts';
 
 /** The Desktop API's feature flag overrides. */

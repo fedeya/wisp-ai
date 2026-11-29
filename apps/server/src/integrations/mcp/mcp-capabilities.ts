@@ -1,8 +1,8 @@
 // @effect-migrated
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
-import { Context, Effect, Result } from 'effect';
-import type { CapabilitySettings } from '#/capabilities';
-import type { McpManager } from '@wisp/agent/mcp';
+import { Context, Effect, Layer, Result } from 'effect';
+import { CapabilitySettings } from '#/capabilities';
+import { McpManager } from '@wisp/agent/mcp';
 import type { SavedServer } from '@wisp/agent/contract/mcp-storage';
 
 /**
@@ -94,8 +94,27 @@ export function createMcpCapabilities(
   };
 }
 
-/** The MCP servers' capabilities as `createMcpCapabilities` keeps them, for the Desktop API. */
+/** The MCP servers' capabilities as `createMcpCapabilities` keeps them. */
 export class McpCapabilities extends Context.Service<
   McpCapabilities,
   ReturnType<typeof createMcpCapabilities>
 >()('@wisp/server/integrations/mcp/McpCapabilities') {}
+
+/**
+ * Loads the saved MCP servers, lists them and their tools as capabilities,
+ * switches each on or off as its saved setting says, and publishes the
+ * capabilities to the agent.
+ */
+export const layer = Layer.effect(
+  McpCapabilities,
+  Effect.gen(function* () {
+    const manager = yield* McpManager.Service;
+    const settings = yield* CapabilitySettings;
+    yield* manager.load();
+    const capabilities = createMcpCapabilities(manager, settings);
+    yield* capabilities.refreshCatalog;
+    yield* capabilities.applySavedSettings();
+    yield* settings.publish;
+    return McpCapabilities.of(capabilities);
+  }),
+);

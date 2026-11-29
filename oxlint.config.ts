@@ -113,9 +113,14 @@ export default defineConfig({
       // apps/agent and apps/desktop repeat the server boundary.
       files: [
         'apps/agent/src/*',
+        'apps/agent/src/config/**',
         'apps/agent/src/contract/**',
         'apps/agent/src/execution/**',
+        'apps/agent/src/integrations/mcp/**',
+        'apps/agent/src/models/**',
         'apps/agent/src/session/**',
+        'apps/agent/src/tools/**',
+        'apps/agent/src/wisp/**',
         'apps/desktop/src/*',
         'apps/desktop/src/components/**',
         'apps/desktop/src/routes/**',

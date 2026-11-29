@@ -1,7 +1,7 @@
 import { Effect, Fiber } from 'effect';
 import { expect, test } from 'vitest';
-import { serverLogging } from '../src/logger.ts';
-import { captureLogs } from './capture-logs.ts';
+import { serverLogging } from '#/platform/logger';
+import { captureLogs } from '../capture-logs.ts';
 
 test('server callbacks write JSON with structured fields and no credentials', async () => {
   const logs = captureLogs();

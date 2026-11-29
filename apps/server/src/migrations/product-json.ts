@@ -20,7 +20,7 @@ import {
 import { importMemory, StoredMemoryEntry } from '../memory/repo.ts';
 import { encodePanel } from '../panels/panel-record.ts';
 import { encodeRoutine, encodeRun } from '../routines/routine-record.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 
 // zod's `safeExtend` kept the panel's checks, which hold with these fields added.
 const savedPanel = panelContent.mapFields(
