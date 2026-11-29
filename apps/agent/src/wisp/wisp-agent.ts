@@ -1,5 +1,6 @@
 // @effect-migrated
-import { Context, Duration, Effect, Exit, FileSystem, Layer } from 'effect';
+import * as NodePath from '@effect/platform-node/NodePath';
+import { Context, Duration, Effect, Exit, FileSystem, Layer, Path } from 'effect';
 import type { HostError } from '../contract/errors.ts';
 import { AgentConfig } from '../config/agent-config.ts';
 import { readContent, type AuthoredSkill } from './content.ts';
@@ -39,13 +40,16 @@ export class WispAgent extends Context.Service<
   { readonly content: Effect.Effect<WispContent, HostError> }
 >()('@wisp/agent/WispAgent') {}
 
+/** Reads the content through the host's `FileSystem`, with Node's paths. */
 export const layer = Layer.effect(
   WispAgent,
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const { contentRoot } = yield* AgentConfig;
     const load = readContent(contentRoot).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
       Effect.map(({ instructions, skills }) => ({
         system: systemPrompt(instructions, skills),
         skills,
@@ -56,4 +60,4 @@ export const layer = Layer.effect(
     );
     return WispAgent.of({ content });
   }),
-);
+).pipe(Layer.provide(NodePath.layer));
