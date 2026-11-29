@@ -7,7 +7,7 @@ import { WebSearch, makeAgentAccess } from '#/integrations/search';
 import { initialSession, SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import type { WebSearchTelemetry } from '#/telemetry';
-import { newChat } from '../../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { sessionState } from '../../session-fixture.ts';
 
 const query = Schema.decodeUnknownSync(wowheadQuery);

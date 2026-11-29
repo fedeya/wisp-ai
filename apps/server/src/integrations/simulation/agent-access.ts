@@ -10,7 +10,7 @@ import {
   ToolCallRefused,
   withinLimit,
 } from '#/session';
-import { characterIdentity } from '../../chat/context.ts';
+import { characterIdentity } from '#/chat';
 import { Simulator } from './simulator.ts';
 
 interface Dependencies {

@@ -3,7 +3,7 @@ import { expect, layer } from '@effect/vitest';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Effect, FileSystem } from 'effect';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import type { Chat } from '#/session';
 import { openChats, temporaryDatabase, withChats } from './storage-fixture.ts';
 

@@ -7,7 +7,7 @@ import { ChatGPTAuth } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { WebSearch } from '#/integrations/search';
 import { SessionState } from '#/session';
-import { chooseChatModel } from '../chat/chat-model.ts';
+import { chooseChatModel } from '#/chat';
 import { ModelConnections } from './connections.ts';
 import type { ModelFailures } from './model-failures.ts';
 import { proxyModel } from './proxy.ts';

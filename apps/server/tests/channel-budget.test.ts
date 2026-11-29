@@ -1,7 +1,8 @@
 import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
-import { applyEvent, type Chat } from '../src/chat/events.ts';
+import { applyEvent } from '../src/chat/events.ts';
+import type { Chat } from '#/session';
 import { SnapshotGate } from '@wisp/wow-bridge/snapshots';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';

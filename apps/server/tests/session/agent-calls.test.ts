@@ -13,9 +13,8 @@ import {
   withinLimit,
 } from '#/session';
 import { PresentationFailed } from '#/turns';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
-import { ReplyProjection } from '../../src/chat/replies/projection.ts';
-import type { Chat } from '../../src/chat/events.ts';
+import { newChat, ReplyProjection } from '#/chat';
+import type { Chat } from '#/session';
 import { sessionState } from '../session-fixture.ts';
 
 const workingChat = (proactive = false): Chat => ({

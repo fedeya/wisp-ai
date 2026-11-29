@@ -34,8 +34,6 @@ import {
   SnapshotPublisher,
 } from '#/game';
 import type { TransportConnection } from '#/game';
-import { createCharacterAdoption } from './chat/character-adoption.ts';
-import * as CharacterKeys from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
 import type { Status } from '@wisp/protocol/desktop';
 import {
@@ -55,7 +53,7 @@ import { featureHandlers } from './features/api.ts';
 import * as WowBridge from '@wisp/wow-bridge';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import * as Chats from './chat/repo.ts';
+import * as Chats from '#/chat';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import * as Turns from './turns/index.ts';
 import { errorMessage, HostOperationError } from './errors.ts';
@@ -69,7 +67,6 @@ import * as Panels from './panels/repo.ts';
 import * as McpManager from '@wisp/agent/mcp-manager';
 import * as SecretVault from './platform/secret-vault.ts';
 import * as Routines from './routines/repo.ts';
-import { resolveDefaultModel } from './chat/chat-model.ts';
 import { createAccountOperations } from './account-operations.ts';
 import * as WebSearch from './integrations/search/index.ts';
 import * as ChatGPTAuth from './auth/index.ts';
@@ -94,7 +91,6 @@ import * as AgentPresentation from '@wisp/agent/contract/reply-presentation';
 import * as AgentRoutines from '@wisp/agent/contract/routines';
 import * as AgentSimulation from '@wisp/agent/contract/simulation';
 import * as AgentWebSearch from '@wisp/agent/contract/web-search';
-import * as TitleAccess from './chat/agent-access.ts';
 import * as PanelsAccess from './panels/agent-access.ts';
 import * as RoutinesAccess from './routines/agent-access.ts';
 import * as SimulationAccess from './integrations/simulation/agent-access.ts';
@@ -192,11 +188,11 @@ export const ServerServices = Layer.mergeAll(
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
   MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
-  CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
+  Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
   Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
-  Chats.layer().pipe(
+  Chats.chatRepositoryLayer().pipe(
     Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
   ),
 );
@@ -361,7 +357,7 @@ export const makeServer = Effect.fn('Server.make')(
     };
     // The default follows the providers the player connected, not one vendor's model.
     const defaultModel = () =>
-      resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
+      Chats.resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
     const accounts = createAccountOperations({
       isStopping,
       hasActiveTurn: () => session().chats.some((c) => c.status === 'working'),
@@ -433,7 +429,7 @@ export const makeServer = Effect.fn('Server.make')(
     const agentPorts = Context.make(AgentPanels.Service, yield* PanelsAccess.make()).pipe(
       Context.add(AgentModels.ModelHost, yield* Models.makeModelsAccess(modelFailures)),
       Context.add(AgentRoutines.Service, yield* RoutinesAccess.make()),
-      Context.add(AgentTitle.Service, yield* TitleAccess.make()),
+      Context.add(AgentTitle.Service, yield* Chats.makeTitleAccess()),
       Context.add(AgentDatabase.Service, yield* TheWoWDB.makeAgentAccess()),
       Context.add(
         AgentWebSearch.Service,
@@ -536,7 +532,7 @@ export const makeServer = Effect.fn('Server.make')(
     );
     // Closing stops the ticks once a routine that is running has finished.
     yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
-    const adoptCharacter = yield* createCharacterAdoption({ panels: panelRepository });
+    const adoptCharacter = yield* Chats.createCharacterAdoption({ panels: panelRepository });
     const receivePacket = yield* createPacketReceiver({
       telemetry,
       engine,
@@ -623,7 +619,7 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         ),
     );
-    const characterKeys = yield* CharacterKeys.CharacterKeys;
+    const characterKeys = yield* Chats.CharacterKeys;
     const desktopStatus = Effect.gen(function* () {
       const characters = yield* characterKeys.names;
       const search = yield* webSearch.state;

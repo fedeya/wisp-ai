@@ -10,8 +10,7 @@ import type { Entry } from '@wisp/agent/session-message';
 import { agentEntries, agentSessions } from '@wisp/db/schema';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import { AGENT_MESSAGE_FORMAT, AgentHistory, AgentHistoryError, historyStoreLayer } from '#/turns';
-import { ChatRepository } from '../../src/chat/repo.ts';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { ChatRepository, newChat } from '#/chat';
 import { temporaryDatabase, withStorage } from '../storage-fixture.ts';
 
 const user = (text: string): Entry => ({ type: 'user', content: [{ type: 'text', text }] });

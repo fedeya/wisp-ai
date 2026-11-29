@@ -1,7 +1,8 @@
 import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { applyEvent, type Chat } from '../src/chat/events.ts';
+import { applyEvent } from '../src/chat/events.ts';
+import type { Chat } from '#/session';
 import { rebuildHistory } from '../src/chat/history.ts';
 import { settleTurn } from '../src/chat/chat-lifecycle.ts';
 test('UI gets tool states and final text, never hidden reasoning', () => {

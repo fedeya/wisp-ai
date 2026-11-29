@@ -2,8 +2,8 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { sendChatTurn, type AgentEngine } from '../src/agent/agent-session.ts';
 import type { TurnInput } from '@wisp/agent/engine';
-import { turnInput, withConversationHistory } from '../src/chat/context.ts';
-import type { Chat } from '../src/chat/events.ts';
+import { turnInput, withConversationHistory } from '#/chat';
+import type { Chat } from '#/session';
 
 function fixture() {
   const chat: Chat = {

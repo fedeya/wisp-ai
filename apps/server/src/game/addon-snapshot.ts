@@ -8,7 +8,7 @@ import {
   type Routine,
   type RoutineRun,
 } from '@wisp/protocol/routines';
-import { projectChats } from '../chat/chat-projection.ts';
+import { projectChats } from '#/chat';
 import type { Session } from '#/session';
 
 /** Longest routine trigger text shown on the addon's Routines page. */

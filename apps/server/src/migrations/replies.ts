@@ -1,8 +1,8 @@
 // Offline migration only. The live renderer accepts structured references exclusively.
-import { linkedReferences } from '../chat/references.ts';
+import { linkedReferences } from '#/chat';
+import type { Chat } from '#/session';
 import { Option, Schema } from 'effect';
 import { referenceSchema, type RichReference } from '@wisp/agent/contract/rich-reference';
-import type { Chat } from '../chat/events.ts';
 
 const decodeReference = Schema.decodeUnknownOption(referenceSchema);
 

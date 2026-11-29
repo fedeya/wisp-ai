@@ -4,7 +4,7 @@ import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import type { RoutinePresence } from '#/session';
 import { TurnRunner } from '#/turns';
-import { newChat } from '../chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { errorMessage } from '../errors.ts';
 import { createRoutineGate, routineFingerprint } from './routine-gate.ts';
 import { RoutineRepository } from './repo.ts';

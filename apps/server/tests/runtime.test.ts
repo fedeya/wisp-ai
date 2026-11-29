@@ -13,7 +13,7 @@ import { bridgeLogging } from '../src/logger.ts';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';
 import * as AgentWebSearch from '@wisp/agent/contract/web-search';
 import { wowheadQuery } from '@wisp/protocol/search';

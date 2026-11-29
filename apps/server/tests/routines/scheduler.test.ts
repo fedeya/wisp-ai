@@ -5,9 +5,14 @@ import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } 
 import { TestClock } from 'effect/testing';
 import { routineDefinition } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
-import { initialSession, SessionState, type RoutinePresence, type Session } from '#/session';
+import {
+  initialSession,
+  SessionState,
+  type Chat,
+  type RoutinePresence,
+  type Session,
+} from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
-import type { Chat } from '../../src/chat/events.ts';
 import { bridgeLogging } from '../../src/logger.ts';
 import { RoutineRepository } from '../../src/routines/repo.ts';
 import { start } from '../../src/routines/scheduler.ts';

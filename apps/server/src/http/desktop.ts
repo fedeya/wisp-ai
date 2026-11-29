@@ -23,7 +23,7 @@ import {
 import type { Status } from '@wisp/protocol/desktop';
 import { SessionState } from '#/session';
 import { write as writeJson } from '#/platform/json-file';
-import { isWorking } from '../chat/chat-lifecycle.ts';
+import { isWorking } from '#/chat';
 import { refused } from '../errors.ts';
 import type { HostOperationError } from '../errors.ts';
 import { listener } from './loopback.ts';

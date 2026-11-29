@@ -3,7 +3,7 @@ import { expect, layer } from '@effect/vitest';
 import path from 'node:path';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import { Effect, FileSystem, Layer, Option } from 'effect';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import {
   applicationDatabaseFile,
   copyDatabaseSnapshot,
