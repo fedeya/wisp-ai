@@ -5,7 +5,7 @@ import { SessionState } from '#/session';
 import { ChatRepository } from './repo.ts';
 
 /**
- * The chats in \`SessionState\` and their saved copy: loaded when the layer is
+ * The chats in `SessionState` and their saved copy: loaded when the layer is
  * built, saved (debounced) after each burst of session changes while Wisp is
  * not stopping, and saved once more when it closes, after everything that
  * changes them has stopped; a failure there is a cleanup failure.
