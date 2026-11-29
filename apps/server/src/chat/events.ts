@@ -6,7 +6,7 @@ import type { ReplyProjection } from './replies/projection.ts';
 import type { Projected } from './replies/projection.ts';
 import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { recordContextUsage } from '@wisp/agent/contract/context-usage';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
+import { safeErrorMessage } from '#/platform/errors';
 
 /** The tool a `call.requested` event asks for, as the engine describes it. */
 const Capability = Schema.Struct({
