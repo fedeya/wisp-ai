@@ -1033,10 +1033,12 @@ its description; it is added here, with a link to that PR, after the PR merges.
       stat of each entry would say it directly, but pkg's snapshot `readdir` is
       why entries are listed by name only, so check it in the packaged engine
       first ([#472](https://github.com/fedeya/wisp-ai/pull/472)).
-- [ ] Connection models: `connectionModel` keeps five positional arguments; an
+- [x] Connection models: `connectionModel` keeps five positional arguments; an
       options object would read better at its call sites. A `transformParams`
       whose signal aborts rejects with Effect's interruption, as `runPromise`
-      with a `signal` did before ([#481](https://github.com/fedeya/wisp-ai/pull/481)).
+      with a `signal` did before ([#481](https://github.com/fedeya/wisp-ai/pull/481), done in [#520](https://github.com/fedeya/wisp-ai/pull/520)). It takes
+      `ConnectionModelOptions`, and an aborted `transformParams` rejects with
+      the signal's reason, as the model's fetch does.
 
 ## Done
 
