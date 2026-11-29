@@ -14,6 +14,7 @@ import { replyContent } from '../../../src/chat/replies/content.ts';
 import { projectChats } from '../../../src/chat/chat-projection.ts';
 import { initialSession, make as makeSession, SessionState } from '#/session';
 import type { Chat, Message } from '#/session';
+import { defined, first } from '../../support.ts';
 
 // Whether the presentation tool accepts `input`.
 const presents = (input: unknown) =>
@@ -74,6 +75,10 @@ function fixture() {
     get chat() {
       return Effect.runSync(reply.chat);
     },
+    /** The chat's message at `index`, failing the test when there is none. */
+    message(index: number) {
+      return defined(this.chat.messages[index], `Expected a message at index ${index}`);
+    },
     edit,
     push,
     projection,
@@ -96,11 +101,11 @@ it('plain text streams directly, including Markdown and JSON examples, without a
     kind: 'text',
     delta: 'Hola 🧙.\n```json\n{"type":"example"}\n```',
   });
-  expect(replyContent(f.chat.messages[0])?.text).toContain('Hola 🧙.');
-  expect(replyContent(f.chat.messages[0])?.text).toContain('{"type":"example"}');
+  expect(replyContent(f.message(0))?.text).toContain('Hola 🧙.');
+  expect(replyContent(f.message(0))?.text).toContain('{"type":"example"}');
   f.text('answer', 'Texto final autoritativo.');
   expect(f.chat.messages).toHaveLength(1);
-  expect(replyContent(f.chat.messages[0])?.text).toBe('Texto final autoritativo.');
+  expect(replyContent(f.message(0))?.text).toBe('Texto final autoritativo.');
 });
 
 it('Markdown and reference tokens reach Lua unchanged before and after late metadata', () => {
@@ -109,20 +114,20 @@ it('Markdown and reference tokens reach Lua unchanged before and after late meta
     '**[[ref:missing]]** `[[ref:code]]` ``tick ` [[ref:double]]``\n' +
     '~~~text\n[[ref:fenced]]\n~~~\n\\[[ref:escaped]] [[ref:late]] unfinished [[ref:';
   f.emit('content.delta', { partId: 'answer', kind: 'text', delta: source });
-  const before = replyContent(f.chat.messages[0])!;
+  const before = defined(replyContent(f.message(0)));
   expect(before.text).toBe(source);
   expect(before.parts).toEqual([{ type: 'text', text: source }]);
   expect(before.references).toEqual({});
   f.request('refs');
   f.settle('refs', { references: { late: { kind: 'spell', id: 122, label: 'Nova' } } });
-  const linked = replyContent(f.chat.messages[0])!;
+  const linked = defined(replyContent(f.message(0)));
   expect(linked.text).toBe(source);
   expect(linked.parts).toEqual(before.parts);
   expect(linked.references?.late).toMatchObject({ id: 122 });
   expect(before.references).toEqual({});
   f.text('answer', source);
-  expect(replyContent(f.chat.messages[0])).toMatchObject({ text: source, streaming: false });
-  expect(f.chat.messages[0].text).toBe(source);
+  expect(replyContent(f.message(0))).toMatchObject({ text: source, streaming: false });
+  expect(f.message(0).text).toBe(source);
   expect(f.chat.activity).toEqual([]);
 });
 
@@ -132,18 +137,18 @@ it('text, a validated presentation and subsequent text form one ordered assistan
   f.emit('call.input', { callId: 'ui', name: PRESENT_UI_TOOL, delta: '{"nodes":[' });
   f.request('ui');
   f.emit('call.progress', { callId: 'ui', label: 'Hidden progress' });
-  expect(f.chat.messages[0].ui).toEqual([]);
+  expect(f.message(0).ui).toEqual([]);
   f.settle('ui');
   f.text('after', '\n\nDespués.');
   expect(f.chat.activity).toEqual([]);
   expect(f.chat.messages).toHaveLength(1);
-  expect(f.chat.messages[0].parts).toEqual([
+  expect(f.message(0).parts).toEqual([
     { type: 'text', text: 'Antes.\n\n' },
     { type: 'ui', id: 'comparison' },
     { type: 'text', text: '\n\nDespués.' },
   ]);
-  expect(f.chat.messages[0].ui).toEqual(panel.nodes);
-  expect(replyContent(f.chat.messages[0])).not.toHaveProperty('replyFormat');
+  expect(f.message(0).ui).toEqual(panel.nodes);
+  expect(replyContent(f.message(0))).not.toHaveProperty('replyFormat');
 });
 
 it.effect('a comparison has live progress after prose without persisting a tool row', () =>
@@ -151,7 +156,7 @@ it.effect('a comparison has live progress after prose without persisting a tool 
     const f = fixture();
     f.edit((chat) => ({ ...chat, status: 'working' }));
     const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
-    const rows = () => projectChats(state()).chats[0].messages!;
+    const rows = () => defined(first(projectChats(state()).chats).messages);
     f.text('before', 'I will compare the two setups.');
     f.emit('call.input', { callId: 'comparison', name: PRESENT_UI_TOOL, delta: '{"no' });
     expect(rows().map((m) => m.role)).toEqual(['assistant']);
@@ -178,7 +183,7 @@ it.effect('a comparison has live progress after prose without persisting a tool 
     expect(f.chat.messages.map((m) => m.role)).toEqual(['assistant']);
     f.settle('comparison');
     expect(rows().map((m) => m.role)).toEqual(['assistant']);
-    expect(rows()[0].ui).toEqual(panel.nodes);
+    expect(first(rows()).ui).toEqual(panel.nodes);
     expect(f.chat.activity).toEqual([]);
   }),
 );
@@ -194,7 +199,7 @@ it('reference registration stays out of presentation progress', () => {
     capability: { name: PRESENT_UI_TOOL, kind: 'tool' },
     input: { nodes: [], references: { spell: { kind: 'spell', id: 122, label: 'Nova' } } },
   });
-  expect(projectChats(state()).chats[0].messages?.map((m) => m.role)).toEqual(['assistant']);
+  expect(first(projectChats(state()).chats).messages?.map((m) => m.role)).toEqual(['assistant']);
 });
 
 it('a comparison starts showing progress after a streamed references field', () => {
@@ -213,9 +218,9 @@ it('a comparison starts showing progress after a streamed references field', () 
     name: PRESENT_UI_TOOL,
     delta: '{"references":' + JSON.stringify(references) + ',"no',
   });
-  expect(projectChats(state()).chats[0].messages?.map((m) => m.role)).toEqual(['assistant']);
+  expect(first(projectChats(state()).chats).messages?.map((m) => m.role)).toEqual(['assistant']);
   f.emit('call.input', { callId: 'comparison', delta: 'des":[{"kind":"comparison"' });
-  expect(projectChats(state()).chats[0].messages?.at(-1)?.text).toBe('Creating comparison');
+  expect(first(projectChats(state()).chats).messages?.at(-1)?.text).toBe('Creating comparison');
 });
 
 it('panels keep call order under out-of-order settlement and duplicate replay', () => {
@@ -227,11 +232,11 @@ it('panels keep call order under out-of-order settlement and duplicate replay', 
   f.settle('one');
   f.request('one');
   f.settle('one');
-  expect(f.chat.messages[0].parts).toEqual([
+  expect(f.message(0).parts).toEqual([
     { type: 'ui', id: 'comparison' },
     { type: 'ui', id: 'second' },
   ]);
-  expect(f.chat.messages[0].ui).toHaveLength(2);
+  expect(f.message(0).ui).toHaveLength(2);
   expect(f.projection.hasContent).toBe(true);
 });
 
@@ -253,8 +258,8 @@ it('invalid or failed presentations leave prose available without tool rows', ()
   f.text('after', 'Después.');
   expect(f.chat.activity).toEqual([]);
   expect(f.chat.messages).toHaveLength(1);
-  expect(f.chat.messages[0].ui).toEqual([]);
-  expect(replyContent(f.chat.messages[0])?.text).toBe('Antes.\n\nDespués.');
+  expect(f.message(0).ui).toEqual([]);
+  expect(replyContent(f.message(0))?.text).toBe('Antes.\n\nDespués.');
 });
 
 it('updating a component preserves its first inline position and rejects identity changes', () => {
@@ -266,11 +271,11 @@ it('updating a component preserves its first inline position and rejects identit
   f.request('update');
   const updated = { ...panel, nodes: [{ ...panel.nodes[0], title: 'Actualizado' }] };
   f.settle('update', updated);
-  expect(f.chat.messages[0].parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
-  expect(f.chat.messages[0].ui).toEqual(updated.nodes);
+  expect(f.message(0).parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
+  expect(f.message(0).ui).toEqual(updated.nodes);
   f.request('change-kind');
   f.settle('change-kind', { nodes: [{ id: 'comparison', kind: 'text', text: 'Wrong type' }] });
-  expect(f.chat.messages[0].ui).toEqual(updated.nodes);
+  expect(f.message(0).ui).toEqual(updated.nodes);
 });
 
 it.effect(
@@ -292,13 +297,13 @@ it.effect(
         'tool',
         'assistant',
       ]);
-      expect(f.chat.messages[0].parts).toEqual([
+      expect(f.message(0).parts).toEqual([
         { type: 'text', text: 'Antes.' },
         { type: 'ui', id: 'summary' },
       ]);
-      expect(f.chat.messages[0].ui).toEqual(updated.nodes);
-      expect(f.chat.messages[2].ui).toEqual([]);
-      expect(f.chat.messages[2].parts).toEqual([{ type: 'text', text: 'Con los datos nuevos.' }]);
+      expect(f.message(0).ui).toEqual(updated.nodes);
+      expect(f.message(2).ui).toEqual([]);
+      expect(f.message(2).parts).toEqual([{ type: 'text', text: 'Con los datos nuevos.' }]);
       expect(f.chat.activity).toHaveLength(1);
     }),
 );
@@ -318,10 +323,10 @@ it.effect(
       const added = { id: 'detail', parent: 'summary', kind: 'text', text: 'Verified update' };
       const fresh = { id: 'new-panel', kind: 'stat', label: 'Level', value: '10' };
       f.settle('mixed', yield* f.accept('mixed', { nodes: [root, updated, added, fresh] }));
-      expect(f.chat.messages[0].ui).toEqual([root, updated, added]);
-      expect(f.chat.messages[0].parts).toEqual([{ type: 'ui', id: 'summary' }]);
-      expect(f.chat.messages[2].ui).toEqual([fresh]);
-      expect(f.chat.messages[2].parts).toEqual([{ type: 'ui', id: 'new-panel' }]);
+      expect(f.message(0).ui).toEqual([root, updated, added]);
+      expect(f.message(0).parts).toEqual([{ type: 'ui', id: 'summary' }]);
+      expect(f.message(2).ui).toEqual([fresh]);
+      expect(f.message(2).parts).toEqual([{ type: 'ui', id: 'new-panel' }]);
     }),
 );
 
@@ -347,7 +352,7 @@ it.effect.each([
     expect(yield* rejection(f.accept('conflict', { nodes }))).toContain(
       'cannot change kind or parent',
     );
-    expect(f.chat.messages[0].ui).toEqual(first.nodes);
+    expect(f.message(0).ui).toEqual(first.nodes);
   }),
 );
 
@@ -390,8 +395,8 @@ it.effect.each([
           }),
         ),
       ).toContain(error);
-      expect(f.chat.messages[0].ui).toEqual(first.nodes);
-      expect(f.chat.messages[2].ui).toEqual([]);
+      expect(f.message(0).ui).toEqual(first.nodes);
+      expect(f.message(2).ui).toEqual([]);
     }),
 );
 
@@ -413,8 +418,8 @@ it.effect(
         nodes: [{ ...panel.nodes[0], title: 'Updated after settlement' }],
       };
       f.settle('retry', yield* f.accept('retry', updated));
-      expect(f.chat.messages[0].ui).toEqual(updated.nodes);
-      expect(f.chat.messages[2].ui).toEqual([]);
+      expect(f.message(0).ui).toEqual(updated.nodes);
+      expect(f.message(2).ui).toEqual([]);
     }),
 );
 
@@ -444,8 +449,8 @@ it.effect('late cross-message updates preserve ownership, newest values and repl
     f.settle('slow', slow);
     const presentations = f.chat.messages.filter((message) => message.ui?.length);
     expect(presentations).toHaveLength(1);
-    expect(presentations[0].id).toBe('presentation-one');
-    expect(presentations[0].ui).toEqual(fast.nodes);
+    expect(first(presentations).id).toBe('presentation-one');
+    expect(first(presentations).ui).toEqual(fast.nodes);
     expect(rebuildHistory(f.chat, f.events, 0)?.map(replyContent)).toEqual(
       f.chat.messages.map(replyContent),
     );
@@ -457,14 +462,14 @@ it.effect('component ownership resets on a new turn without changing the previou
     const f = fixture();
     f.request('one');
     f.settle('one', yield* f.accept('one'));
-    const original = f.chat.messages[0];
+    const original = f.message(0);
     f.emit('turn.started', { turnId: 'next' });
     f.push({ role: 'user', text: 'Next question' });
     f.request('new');
     const next = { nodes: [{ id: 'comparison', kind: 'text', text: 'A new component' }] };
     f.settle('new', yield* f.accept('new', next));
     expect(original.ui).toEqual(panel.nodes);
-    expect(f.chat.messages[0]?.ui).toEqual(panel.nodes);
+    expect(f.message(0).ui).toEqual(panel.nodes);
     expect(f.chat.messages.at(-1)?.ui).toEqual(next.nodes);
     expect(f.chat.messages.at(-1)?.parts).toEqual([{ type: 'ui', id: 'comparison' }]);
   }),
@@ -474,12 +479,12 @@ it('verified references register silently, resolve prose and cannot change meani
   const f = fixture();
   f.request('refs');
   f.settle('refs', { references: { nova: { kind: 'spell', id: 122, label: 'Nova' } } });
-  expect(replyContent(f.chat.messages[0])).toBeNull();
+  expect(replyContent(f.message(0))).toBeNull();
   f.text('answer', 'Usá [[ref:nova]]. `[[ref:example]]`');
-  expect(replyContent(f.chat.messages[0])?.text).toBe('Usá [[ref:nova]]. `[[ref:example]]`');
+  expect(replyContent(f.message(0))?.text).toBe('Usá [[ref:nova]]. `[[ref:example]]`');
   f.request('conflict');
   f.settle('conflict', { references: { nova: { kind: 'spell', id: 999, label: 'Wrong' } } });
-  expect(f.chat.messages[0].references?.nova).toMatchObject({ id: 122 });
+  expect(f.message(0).references?.nova).toMatchObject({ id: 122 });
 });
 
 it.effect('acceptance waits for ordered events and publishes only a successful settlement', () =>
@@ -532,7 +537,7 @@ it.effect(
         references: { other: conflict.references.nova },
       });
       f.settle('repair', repaired);
-      expect(f.chat.messages[0].references).toMatchObject({
+      expect(f.message(0).references).toMatchObject({
         nova: { id: 122 },
         other: { id: 999 },
       });
@@ -567,8 +572,8 @@ it.effect('references named like Object members are accepted and kept apart from
         }),
       ),
     ).toBe('Reference "valueOf" already identifies something else. Use a new key.');
-    expect(f.chat.messages[0].references).toEqual(references);
-    expect(Object.keys(f.chat.messages[0].references ?? {})).toEqual(Object.keys(references));
+    expect(f.message(0).references).toEqual(references);
+    expect(Object.keys(f.message(0).references ?? {})).toEqual(Object.keys(references));
   }),
 );
 
@@ -587,12 +592,12 @@ it.effect('failed calls release reservations and never publish accepted content'
     f.request('failed');
     yield* f.accept('failed');
     f.settle('failed', panel, 'failed');
-    expect(f.chat.messages[0].ui).toEqual([]);
+    expect(f.message(0).ui).toEqual([]);
     expect(yield* rejection(f.accept('failed'))).toContain('already finished');
     f.request('replacement');
     const replacement = { nodes: [{ id: 'comparison', kind: 'text', text: 'Now available' }] };
     f.settle('replacement', yield* f.accept('replacement', replacement));
-    expect(f.chat.messages[0].ui).toEqual(replacement.nodes);
+    expect(f.message(0).ui).toEqual(replacement.nodes);
     expect(f.chat.activity).toEqual([]);
   }),
 );
@@ -730,7 +735,7 @@ it('ordinary tool calls remain chronological and visible between response segmen
     'assistant',
   ]);
   expect(f.chat.activity).toHaveLength(1);
-  expect(f.chat.messages[2].parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
+  expect(f.message(2).parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
 });
 
 it('the shared projection replays interleaved content, resetting reference keys on new turns', () => {
@@ -753,7 +758,7 @@ it('the shared projection replays interleaved content, resetting reference keys 
   f.settle('next-refs', { references: { nova: { kind: 'spell', id: 999, label: 'Other' } } });
   f.text('next-answer', '[[ref:nova]]');
   expect(f.chat.messages.at(-1)?.references?.nova).toMatchObject({ id: 999 });
-  expect(f.chat.messages[1].references).toEqual({});
+  expect(f.message(1).references).toEqual({});
 });
 
 it('the silent no-tip tool only suppresses automatic suggestions and stays hidden', () => {

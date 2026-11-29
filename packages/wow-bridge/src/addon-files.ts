@@ -6,6 +6,7 @@ import {
   LAST,
   readDownlink,
   readUplink,
+  repeatedDownlinkHelpers,
   replaceDownlink,
   UPLINK_KIND,
 } from './wire/mailbox.ts';
@@ -71,12 +72,13 @@ export const make = Effect.fnUntraced(function* (wow: string) {
 
     const temporary = file + '.wisp-control.tmp';
     return yield* Effect.gen(function* () {
-      // A file that lists a downlink helper twice cannot be rewritten safely. The
-      // caller reports it and tries again once the file has changed.
+      // The rewrite drops the later copies of a downlink helper the file lists twice
+      // and keeps the first. A frame the lane cannot hold fails with a MailboxError,
+      // which the caller reports and retries once the file has changed.
       const replaced = yield* Effect.fromResult(replaceDownlink(original, frame));
       yield* fs.writeFileString(temporary, replaced);
       // Recheck on every rename attempt: WoW can save while a retry waits.
-      return yield* sharedFile(
+      const written = yield* sharedFile(
         Effect.gen(function* () {
           if (!isCurrent()) return false;
           const latest = yield* fs.readFileString(file);
@@ -85,6 +87,13 @@ export const make = Effect.fnUntraced(function* (wow: string) {
           return true;
         }),
       );
+      const removed = repeatedDownlinkHelpers(original);
+      if (written && removed.length > 0) {
+        yield* Effect.logInfo('Wisp removed repeated helper lines from AddOns.txt').pipe(
+          Effect.annotateLogs({ event: 'transport.addons_repaired', file, removed }),
+        );
+      }
+      return written;
     }).pipe(
       Effect.onExit((exit) =>
         exit._tag === 'Success' && exit.value
