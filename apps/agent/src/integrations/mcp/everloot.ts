@@ -1,8 +1,8 @@
 // @effect-migrated
 import { Effect, Schema } from 'effect';
 import type { Capability } from '@wisp/protocol/capabilities';
-import type * as McpManager from './mcp-manager.ts';
-import type { BundledMcp } from './mcp-manager.ts';
+import type * as McpManager from './manager.ts';
+import type { BundledMcp } from './manager.ts';
 
 export const name = 'everloot';
 const description = 'Look up Forever drops, vendors, professions and market history.';

@@ -19,12 +19,12 @@ import {
   ScopedCache,
   Semaphore,
 } from 'effect';
-import * as Environment from '../config/environment.ts';
-import * as McpStorage from '../contract/mcp-storage.ts';
-import type { SavedServer } from '../contract/mcp-storage.ts';
-import * as McpConnection from './mcp-connection.ts';
-import { McpConnectionError } from './mcp-connection.ts';
-import type { McpCallResult, McpSession, McpTool } from './mcp-connection.ts';
+import * as Environment from '../../config/environment.ts';
+import * as McpStorage from '../../contract/mcp-storage.ts';
+import type { SavedServer } from '../../contract/mcp-storage.ts';
+import * as McpConnection from './connection.ts';
+import { McpConnectionError } from './connection.ts';
+import type { McpCallResult, McpSession, McpTool } from './connection.ts';
 
 type Setup = typeof mcpSetup.Type;
 const decodeName = Schema.decodeUnknownEffect(mcpName);

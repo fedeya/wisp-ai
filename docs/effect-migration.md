@@ -86,7 +86,7 @@ simulation adapters). Effect code calls it directly.
   OpenAI-compatible APIs; Wisp uses 19 AI SDK provider packages plus
   OpenRouter, and Google has no v4 package.
 - **`@modelcontextprotocol/sdk`**, behind a thin Effect adapter in
-  `apps/agent/src/integrations/mcp-connection.ts`; see the phase 6 spike for
+  `apps/agent/src/integrations/mcp/connection.ts`; see the phase 6 spike for
   why `effect/ai`'s `McpClient` does not replace it yet, and when to look again.
 - **Drizzle** as the query builder on `@effect/sql-sqlite-node`
   (`drizzle-orm/effect-sqlite-node`), with drizzle-kit migrations.

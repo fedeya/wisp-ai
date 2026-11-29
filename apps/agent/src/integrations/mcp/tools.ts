@@ -1,12 +1,12 @@
 // @effect-migrated
 import { Context, Effect, Layer, Schema } from 'effect';
-import { HostError } from '../contract/errors.ts';
-import * as Capabilities from '../config/capabilities.ts';
-import type { CapabilitySnapshot } from '../config/capabilities.ts';
-import * as McpStorage from '../contract/mcp-storage.ts';
-import * as McpConnection from './mcp-connection.ts';
-import * as McpManager from './mcp-manager.ts';
-import type { BundledMcp, McpToolGroup } from './mcp-manager.ts';
+import { HostError } from '../../contract/errors.ts';
+import * as Capabilities from '../../config/capabilities.ts';
+import type { CapabilitySnapshot } from '../../config/capabilities.ts';
+import * as McpStorage from '../../contract/mcp-storage.ts';
+import * as McpConnection from './connection.ts';
+import * as McpManager from './manager.ts';
+import type { BundledMcp, McpToolGroup } from './manager.ts';
 
 export interface McpTool {
   name: string;

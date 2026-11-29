@@ -6,8 +6,8 @@ import * as Game from '../../src/contract/game.ts';
 import * as Memory from '../../src/contract/memory.ts';
 import * as AgentConfig from '../../src/config/agent-config.ts';
 import * as Capabilities from '../../src/config/capabilities.ts';
-import * as Mcp from '../../src/integrations/mcp-tools.ts';
-import * as Everloot from '../../src/integrations/everloot.ts';
+import * as Mcp from '../../src/integrations/mcp/tools.ts';
+import * as Everloot from '../../src/integrations/mcp/everloot.ts';
 import * as ToolPorts from '../../src/contract/tool-ports.ts';
 import {
   attachHarnessRunToError,

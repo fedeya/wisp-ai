@@ -14,7 +14,7 @@ import * as Routines from '../contract/routines.ts';
 import * as Simulation from '../contract/simulation.ts';
 import * as WebSearch from '../contract/web-search.ts';
 import type { HostError } from '../contract/errors.ts';
-import { Mcp } from '../integrations/mcp-tools.ts';
+import { Mcp } from '../integrations/mcp/tools.ts';
 import * as WebFetch from '../integrations/web/web-fetch.ts';
 import { hostToolError } from '../tools/tool.ts';
 import type { ToolServices, TurnTool } from '../tools/tool.ts';
