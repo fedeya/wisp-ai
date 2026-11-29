@@ -169,9 +169,10 @@ it.effect('content parts the AI SDK would reject fail the load, as any broken ro
           Effect.provide(storedRows([{ seq: 0, model: 'gpt-a', data: contentStep(parts) }])),
         ),
       );
-      expect(failure, JSON.stringify(parts)).toMatchObject({
-        _tag: 'HistoryError',
-        operation: 'load',
+      // The parts ride along, so a failure names the case.
+      expect({ parts, failure }).toMatchObject({
+        parts,
+        failure: { _tag: 'HistoryError', operation: 'load' },
       });
     }
   }),
