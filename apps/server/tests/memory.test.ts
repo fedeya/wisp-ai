@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Effect } from 'effect';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
 import { characterIdentity } from '#/chat';
-import { MemoryRepository } from '../src/memory/repo.ts';
+import { MemoryRepository } from '#/memory';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
 
 const read = (slot: MemorySlot, owner: string) =>

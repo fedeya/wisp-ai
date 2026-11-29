@@ -6,7 +6,7 @@ import { panels } from '@wisp/db/schema';
 import type { Panel } from '@wisp/agent/contract/panels';
 import { characterKeysLayer, ChatRepository, chatRepositoryLayer } from '#/chat';
 import type { ChatRepositoryOptions } from '#/chat';
-import * as Memory from '../src/memory/repo.ts';
+import * as Memory from '#/memory';
 import * as ProductImport from '../src/migrations/product-json.ts';
 import { decodePanel, encodePanel } from '../src/panels/panel-record.ts';
 import * as Panels from '../src/panels/repo.ts';
@@ -30,7 +30,7 @@ export const temporaryDatabase = Effect.gen(function* () {
  */
 export const storage = (file: string) =>
   Layer.mergeAll(
-    Memory.layer,
+    Memory.repositoryLayer,
     Routines.layer,
     Panels.layer,
     characterKeysLayer,

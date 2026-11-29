@@ -32,8 +32,7 @@ import { simulatorHandlers } from './integrations/simulation/api.ts';
 import * as SimulationAccess from './integrations/simulation/agent-access.ts';
 import * as SimulationCharacter from './integrations/simulation/character.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
-import * as AgentMemoryAccess from './memory/agent-access.ts';
-import * as MemoryRepository from './memory/repo.ts';
+import * as Memory from '#/memory';
 import * as ProductImport from './migrations/product-json.ts';
 import * as PanelsAccess from './panels/agent-access.ts';
 import { panelHandlers } from './panels/api.ts';
@@ -142,7 +141,7 @@ const services = Layer.mergeAll(
   capabilitySettingsLayer,
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
-  MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
+  Memory.repositoryLayer.pipe(Layer.provide(sqlLayer)),
   Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
   Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
@@ -177,7 +176,7 @@ const simulationCharacter = SimulationCharacter.layer.pipe(Layer.provide(Game.co
 /** What the agent's tools ask of the server, besides the reply presentation. */
 const agentPorts = Layer.mergeAll(
   Game.agentLayer.pipe(Layer.provide(Game.connectionLayer)),
-  AgentMemoryAccess.layer,
+  Memory.agentLayer,
   PanelsAccess.layer,
   RoutinesAccess.layer,
   Chats.titleLayer,
