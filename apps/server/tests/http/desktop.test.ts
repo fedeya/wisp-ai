@@ -1,7 +1,7 @@
 // @effect-migrated
-import { expect, layer } from '@effect/vitest';
+import { describe, expect, layer } from '@effect/vitest';
 import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect';
-import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
+import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest } from 'effect/http';
 import { layerSecureRandom } from '@effect/platform-node/NodeCrypto';
 import { layer as nodeServices } from '@effect/platform-node/NodeServices';
 import { McpManager } from '@wisp/agent/mcp';
@@ -70,17 +70,21 @@ class Calls extends Context.Service<
     readonly record: (call: string) => Effect.Effect<void>;
     /** The calls so far; the next take starts empty. */
     readonly take: Effect.Effect<readonly string[]>;
+    /** The status the host reads, which a test can break. */
+    readonly status: Ref.Ref<Status>;
   }
 >()('test/Calls') {}
 
 const calls = Layer.effect(
   Calls,
-  Effect.map(Ref.make<readonly string[]>([]), (ref) =>
-    Calls.of({
+  Effect.gen(function* () {
+    const ref = yield* Ref.make<readonly string[]>([]);
+    return Calls.of({
       record: (call) => Ref.update(ref, (all) => [...all, call]),
       take: Ref.getAndSet(ref, []),
-    }),
-  ),
+      status: yield* Ref.make(status),
+    });
+  }),
 );
 
 const takeCalls = Effect.gen(function* () {
@@ -90,7 +94,7 @@ const takeCalls = Effect.gen(function* () {
 /** The domain services and the composition root's ports, recording what they are asked. */
 const doubles = Layer.unwrap(
   Effect.gen(function* () {
-    const { record } = yield* Calls;
+    const { record, status: current } = yield* Calls;
     return Layer.mergeAll(
       Layer.succeed(
         AccountOperations,
@@ -114,7 +118,7 @@ const doubles = Layer.unwrap(
       Layer.succeed(
         DesktopHost,
         DesktopHost.of({
-          status: Effect.succeed(status),
+          status: Ref.get(current),
           requestStop: record('stop'),
         }),
       ),
@@ -218,6 +222,10 @@ interface Sent {
   readonly origin?: string;
   /** A JSON body as text, sent as is; a value is encoded first. */
   readonly body?: unknown;
+  /** The body's `content-type`, `application/json` unless given; false sends none. */
+  readonly contentType?: false | string;
+  /** The body as these chunks, sent with no `content-length`. */
+  readonly chunks?: readonly string[];
 }
 
 /** Sends a request as the Rust host does, and reads the parts of the reply it sees. */
@@ -235,10 +243,20 @@ const send = Effect.fnUntraced(function* (route: string, sent: Sent = {}) {
     request = HttpClientRequest.setHeader(request, 'origin', sent.origin);
   }
   if (sent.body !== undefined) {
-    request = HttpClientRequest.bodyText(
-      request,
+    // Bytes, because `fetch` adds `text/plain` to a string body that names no type.
+    const bytes = new TextEncoder().encode(
       typeof sent.body === 'string' ? sent.body : JSON.stringify(sent.body),
-      'application/json',
+    );
+    request =
+      sent.contentType === false
+        ? HttpClientRequest.setBody(request, HttpBody.raw(bytes))
+        : HttpClientRequest.bodyUint8Array(request, bytes, sent.contentType ?? 'application/json');
+  }
+  if (sent.chunks !== undefined) {
+    request = HttpClientRequest.bodyStream(
+      HttpClientRequest.setMethod(request, 'POST'),
+      Stream.fromIterable(sent.chunks).pipe(Stream.encodeText),
+      { contentType: 'application/json' },
     );
   }
   const response = yield* client.execute(request);
@@ -482,6 +500,69 @@ layer(
       );
     }),
   );
+
+  describe('what differs from the Hono server it replaced', () => {
+    const featureOn = { id: 'new_panel', enabled: true };
+
+    it.effect('reads a body without a content-type as JSON, as the Rust host never omits it', () =>
+      Effect.gen(function* () {
+        expect(yield* send('/features/set', { body: featureOn, contentType: false })).toEqual(ok);
+        expect(yield* takeCalls).toEqual(['feature new_panel true']);
+      }),
+    );
+
+    it.effect('answers a body that is not JSON with a refusal the Rust host can show', () =>
+      Effect.gen(function* () {
+        expect(
+          yield* send('/features/set', { body: featureOn, contentType: 'text/plain' }),
+        ).toEqual(refusal(400, 'Unsupported content-type: text/plain'));
+        expect(
+          yield* send('/features/set', {
+            body: 'id=new_panel',
+            contentType: 'application/x-www-form-urlencoded; charset=utf-8',
+          }),
+        ).toEqual(refusal(400, 'Unsupported content-type: application/x-www-form-urlencoded'));
+        expect(yield* takeCalls).toEqual([]);
+      }),
+    );
+
+    it.effect('refuses a chunked body over the limit like one that announces its size', () =>
+      Effect.gen(function* () {
+        const chunk = 'x'.repeat(40_000);
+        const response = yield* send('/integrations/set', {
+          chunks: ['{"padding":"', chunk, chunk, chunk, '"}'],
+        });
+        expect(response).toMatchObject({
+          status: 400,
+          contentType: 'application/json',
+          body: '{"error":"Request is too large"}',
+        });
+        // A chunked body within the limit is read as usual.
+        expect(
+          yield* send('/integrations/set', {
+            chunks: ['{"id":"tool:x",', '"enabled":false}'],
+          }),
+        ).toEqual(ok);
+        expect(yield* takeCalls).toEqual(['capability tool:x false']);
+      }),
+    );
+
+    it.effect('answers a reply that fails its schema with a 500 that says so', () =>
+      Effect.gen(function* () {
+        const { status: current } = yield* Calls;
+        yield* Ref.set(current, { ...status, activeTurns: -1 });
+        const response = yield* send('/status').pipe(Effect.ensuring(Ref.set(current, status)));
+        expect(response).toEqual({
+          status: 500,
+          contentType: 'application/json',
+          cacheControl: 'no-store',
+          body: '{"error":"Wisp could not build a valid reply"}',
+        });
+        // The server is still serving after the bad reply.
+        expect((yield* send('/status')).status).toBe(200);
+      }),
+    );
+  });
 
   it.effect('stops Wisp when the Rust host asks', () =>
     Effect.gen(function* () {
