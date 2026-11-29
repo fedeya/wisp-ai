@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { initialSession, SessionState } from '#/session';
 import { sessionState } from '../session-fixture.ts';
 import { make as makeMemoryAccess } from '../../src/memory/agent-access.ts';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { failureText } from '../failure-text.ts';
 
 const workingChat = (proactive = false) => ({

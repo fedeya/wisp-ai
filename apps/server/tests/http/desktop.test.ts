@@ -15,20 +15,17 @@ import { ChatGPTAuth } from '../../src/auth/chatgpt.ts';
 import { HostOperationError } from '../../src/errors.ts';
 import { featureHandlers } from '../../src/features/api.ts';
 import { Features } from '../../src/features/flags.ts';
-import { addonHandlers, appUpdateHandlers, GameControl } from '../../src/game/api.ts';
-import { SnapshotPublisher } from '../../src/game/snapshot-publisher.ts';
+import { addonHandlers, appUpdateHandlers, GameControl, SnapshotPublisher } from '#/game';
 import {
   DesktopHost,
   desktopMiddlewareLayer,
   desktopServerLayer,
   desktopTokenLayer,
 } from '../../src/http/desktop.ts';
-import { mcpHandlers } from '../../src/integrations/mcp/api.ts';
-import { McpCapabilities } from '../../src/integrations/mcp/mcp-capabilities.ts';
+import { McpCapabilities, mcpHandlers } from '#/integrations/mcp';
 import { searchHandlers } from '../../src/integrations/search/api.ts';
 import { SimulationCharacter, simulatorHandlers } from '../../src/integrations/simulation/api.ts';
-import { connectionHandlers, modelHandlers } from '../../src/models/api.ts';
-import { ModelConnections } from '../../src/models/connections.ts';
+import { connectionHandlers, ModelConnections, modelHandlers } from '#/models';
 import { panelHandlers } from '../../src/panels/api.ts';
 import { PanelRepository } from '../../src/panels/repo.ts';
 import { routineHandlers } from '../../src/routines/api.ts';

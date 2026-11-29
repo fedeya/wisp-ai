@@ -18,7 +18,7 @@ import {
 import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http';
 import * as Reactivity from 'effect/reactivity/Reactivity';
 import { TestClock } from 'effect/testing';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { migrateDesktop } from '../../src/migrations/desktop.ts';
 import { openChats, withChats } from '../storage-fixture.ts';
 

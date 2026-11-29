@@ -3,10 +3,7 @@ import assert from 'node:assert/strict';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { Effect, Schema } from 'effect';
 import { CapabilityFileError } from '#/capabilities';
-import {
-  createMcpCapabilities,
-  mcpCapabilityCatalog,
-} from '../src/integrations/mcp/mcp-capabilities.ts';
+import { createMcpCapabilities, mcpCapabilityCatalog } from '#/integrations/mcp';
 import { mcpDefinition } from '@wisp/protocol/mcp-setup';
 import * as Everloot from '@wisp/agent/everloot';
 

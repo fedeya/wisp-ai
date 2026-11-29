@@ -28,21 +28,26 @@ import { UsageTelemetry } from '#/telemetry';
 import type { ChatErrorCode, ChatMode, ChatOutcome } from '#/telemetry';
 import { endSession, sendChatTurn } from '../agent/agent-session.ts';
 import type { AgentEngine } from '../agent/agent-session.ts';
-import { beginTurn, settleTurn } from '../chat/chat-lifecycle.ts';
-import { chooseChatModel, resolveDefaultModel } from '../chat/chat-model.ts';
-import { characterIdentity, rememberTurnQuests, turnInput } from '../chat/context.ts';
 import {
+  beginTurn,
+  settleTurn,
+  chooseChatModel,
+  resolveDefaultModel,
+  characterIdentity,
+  rememberTurnQuests,
+  turnInput,
   TITLE_INSTRUCTIONS,
   titleFromCompletion,
   titleRequest,
-} from '../chat/conversation-title.ts';
-import { applyEvent } from '../chat/events.ts';
-import type { Chat } from '../chat/events.ts';
+  applyEvent,
+  PresentationRejected,
+  ReplyProjection,
+} from '#/chat';
+import type { Chat } from '#/session';
 import { errorMessage } from '../errors.ts';
 import { ReplyPublisher } from './reply-publisher.ts';
-import { ModelConnections } from '../models/connections.ts';
-import type { ModelFailures } from '../models/model-failures.ts';
-import { PresentationRejected, ReplyProjection } from '../chat/replies/projection.ts';
+import { ModelConnections } from '#/models';
+import type { ModelFailures } from '#/models';
 
 /**
  * How long an admitted turn may receive nothing from the engine before it

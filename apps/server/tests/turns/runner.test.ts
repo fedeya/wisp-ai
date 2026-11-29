@@ -14,14 +14,16 @@ import type { AccountModel } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
-import { projectChats } from '../../src/chat/chat-projection.ts';
-import { queryCharacterSections } from '../../src/chat/context.ts';
+import { newChat, projectChats, queryCharacterSections } from '#/chat';
 import { bridgeLogging } from '../../src/logger.ts';
-import { ModelConnections } from '../../src/models/connections.ts';
-import type { ModelProvider } from '../../src/models/connections.ts';
-import { ModelConnectionError, ModelRequestError } from '../../src/models/errors.ts';
-import { ModelFailures, httpFailureKind } from '../../src/models/model-failures.ts';
+import {
+  httpFailureKind,
+  ModelConnectionError,
+  ModelConnections,
+  ModelFailures,
+  ModelRequestError,
+} from '#/models';
+import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
 import { sessionState } from '../session-fixture.ts';
 

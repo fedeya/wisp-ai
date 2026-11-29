@@ -14,7 +14,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import * as ChatGPTAuth from '#/auth';
 import * as HttpClient from '#/platform/http-client';
 import * as SecretVault from '#/platform/secret-vault';
-import { proxyChatGPT } from '../models/proxy.ts';
+import { proxyChatGPT } from '#/models';
 
 /** The eval bridge cannot sign in or serve; the message says why. */
 export class EvalBridgeError extends Schema.TaggedError<EvalBridgeError>()('EvalBridgeError', {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Fiber, Stream } from 'effect';
 import { initialSession, layer, layerFrom, SessionState } from '#/session';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 
 /** Collects the next `count` changes while `act` runs. */
 const changesDuring = (count: number, act: Effect.Effect<void>) =>

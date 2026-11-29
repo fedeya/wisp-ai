@@ -8,7 +8,7 @@ import * as PanelsAccess from '../../src/panels/agent-access.ts';
 import { PanelRepository } from '../../src/panels/repo.ts';
 import * as RoutinesAccess from '../../src/routines/agent-access.ts';
 import { RoutineRepository } from '../../src/routines/repo.ts';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { sessionState } from '../session-fixture.ts';
 
 const chat = (agentSession: string, proactive: boolean) => ({

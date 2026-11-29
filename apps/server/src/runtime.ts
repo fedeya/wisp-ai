@@ -19,11 +19,21 @@ import * as NodePath from '@effect/platform-node/NodePath';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import { releaseRuntimeResource, RuntimeResources } from './runtime-resources.ts';
 import * as UsageTelemetry from './telemetry/index.ts';
-import { ModelFailures } from './models/model-failures.ts';
 import * as RoutineScheduler from './routines/scheduler.ts';
-import { createPacketReceiver } from './game/packet-receiver.ts';
-import { createCharacterAdoption } from './chat/character-adoption.ts';
-import * as CharacterKeys from './chat/character-keys.ts';
+import * as Models from '#/models';
+import {
+  addonHandlers,
+  addonVersionFromToc,
+  appUpdateHandlers,
+  createPacketReceiver,
+  createTransportConnection,
+  GameControl,
+  makeAgentGameAccess,
+  makeSnapshotPublisher,
+  PUBLISH_MIN_INTERVAL_MS,
+  SnapshotPublisher,
+} from '#/game';
+import type { TransportConnection } from '#/game';
 import * as SessionState from './session/index.ts';
 import type { Status } from '@wisp/protocol/desktop';
 import {
@@ -34,20 +44,16 @@ import {
 } from './http/desktop.ts';
 import { authHandlers } from './auth/api.ts';
 import { AccountOperations } from './auth/accounts.ts';
-import { connectionHandlers, modelHandlers } from './models/api.ts';
 import { searchHandlers } from './integrations/search/api.ts';
-import { mcpHandlers } from './integrations/mcp/api.ts';
+import * as Mcp from '#/integrations/mcp';
 import { panelHandlers } from './panels/api.ts';
 import { routineHandlers } from './routines/api.ts';
 import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
-import { addonHandlers, appUpdateHandlers, GameControl } from './game/api.ts';
 import { featureHandlers } from './features/api.ts';
 import * as WowBridge from '@wisp/wow-bridge';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createTransportConnection } from './game/transport-connection.ts';
-import type { TransportConnection } from './game/transport-connection.ts';
-import * as Chats from './chat/repo.ts';
+import * as Chats from '#/chat';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import * as Turns from './turns/index.ts';
 import { errorMessage, HostOperationError } from './errors.ts';
@@ -57,17 +63,10 @@ import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
 import * as ProductImport from './migrations/product-json.ts';
 import * as Capabilities from './capabilities/index.ts';
-import { createMcpCapabilities, McpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
-import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
-import * as SnapshotPublisher from './game/snapshot-publisher.ts';
 import * as Panels from './panels/repo.ts';
 import * as McpManager from '@wisp/agent/mcp-manager';
-import * as ServerMcp from './integrations/mcp/manager.ts';
 import * as SecretVault from './platform/secret-vault.ts';
 import * as Routines from './routines/repo.ts';
-import * as ModelConnections from './models/connections.ts';
-import * as ModelCatalog from './models/catalog.ts';
-import { resolveDefaultModel } from './chat/chat-model.ts';
 import { createAccountOperations } from './account-operations.ts';
 import * as WebSearch from './integrations/search/index.ts';
 import * as ChatGPTAuth from './auth/index.ts';
@@ -77,7 +76,6 @@ import * as HttpClient from './platform/http-client.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
 import * as AppConfig from './platform/config.ts';
 import * as AppVersion from './platform/app-version.ts';
-import { addonVersionFromToc } from './game/addon-version.ts';
 import * as Features from './features/index.ts';
 import * as Agent from '@wisp/agent/engine';
 import * as AgentConfig from '@wisp/agent/agent-config';
@@ -85,7 +83,6 @@ import * as AgentCapabilities from '@wisp/agent/capabilities';
 import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
-import * as AgentGameAccess from './game/agent-game-access.ts';
 import * as AgentModels from '@wisp/agent/contract/agent-rpc';
 import * as AgentTitle from '@wisp/agent/contract/conversation-title';
 import * as AgentDatabase from '@wisp/agent/contract/database';
@@ -94,8 +91,6 @@ import * as AgentPresentation from '@wisp/agent/contract/reply-presentation';
 import * as AgentRoutines from '@wisp/agent/contract/routines';
 import * as AgentSimulation from '@wisp/agent/contract/simulation';
 import * as AgentWebSearch from '@wisp/agent/contract/web-search';
-import * as TitleAccess from './chat/agent-access.ts';
-import * as ModelsAccess from './models/agent-access.ts';
 import * as PanelsAccess from './panels/agent-access.ts';
 import * as RoutinesAccess from './routines/agent-access.ts';
 import * as SimulationAccess from './integrations/simulation/agent-access.ts';
@@ -138,7 +133,7 @@ const sqlLayer = Layer.unwrap(
 const productImportLayer = ProductImport.layer.pipe(
   Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
 );
-const modelConnectionsLayer = ModelConnections.layer.pipe(
+const modelConnectionsLayer = Models.connectionsLayer.pipe(
   Layer.provide([
     AppConfig.layer,
     wowPlatform,
@@ -156,7 +151,7 @@ const modelConnectionsLayer = ModelConnections.layer.pipe(
 export const ServerServices = Layer.mergeAll(
   AppConfig.layer,
   AgentConfig.layer,
-  ServerMcp.layer.pipe(
+  Mcp.layer.pipe(
     Layer.provide([
       AppConfig.layer,
       AgentConfig.layer,
@@ -182,7 +177,7 @@ export const ServerServices = Layer.mergeAll(
     ]),
   ),
   modelConnectionsLayer,
-  ModelCatalog.layer.pipe(Layer.provide(modelConnectionsLayer)),
+  Models.catalogLayer.pipe(Layer.provide(modelConnectionsLayer)),
   settingsLayer,
   appVersion,
   featuresLayer,
@@ -193,11 +188,11 @@ export const ServerServices = Layer.mergeAll(
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
   MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
-  CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
+  Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
   Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
-  Chats.layer().pipe(
+  Chats.chatRepositoryLayer().pipe(
     Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
   ),
 );
@@ -275,8 +270,8 @@ export const makeServer = Effect.fn('Server.make')(
         ),
       );
     const chatgpt = yield* ChatGPTAuth.ChatGPTAuth;
-    const modelConnections = yield* ModelConnections.ModelConnections;
-    const modelCatalog = yield* ModelCatalog.ModelCatalog;
+    const modelConnections = yield* Models.ModelConnections;
+    const modelCatalog = yield* Models.ModelCatalog;
     // For the synchronous readers: the desktop status.
     const connectionReads = {
       list: () => runSync(modelConnections.list),
@@ -303,7 +298,7 @@ export const makeServer = Effect.fn('Server.make')(
     // Migrated: its connections close with `ServerLayer`, after everything here.
     const mcpManager = yield* McpManager.Service;
     yield* mcpManager.load();
-    const modelFailures = new ModelFailures();
+    const modelFailures = new Models.ModelFailures();
     const webSearch = yield* WebSearch.WebSearch;
     yield* Effect.addFinalizer(() => chatgpt.cancel);
     const memoryRepository = yield* MemoryRepository.MemoryRepository;
@@ -333,7 +328,7 @@ export const makeServer = Effect.fn('Server.make')(
         reason: 'Experimental local mage engine, levels 1–60.',
       },
     });
-    const mcpCapabilities = createMcpCapabilities(mcpManager, capabilitySettings);
+    const mcpCapabilities = Mcp.createMcpCapabilities(mcpManager, capabilitySettings);
     yield* mcpCapabilities.refreshCatalog;
     yield* mcpCapabilities.applySavedSettings();
     yield* capabilitySettings.publish;
@@ -362,7 +357,7 @@ export const makeServer = Effect.fn('Server.make')(
     };
     // The default follows the providers the player connected, not one vendor's model.
     const defaultModel = () =>
-      resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
+      Chats.resolveDefaultModel(runSync(settings.get).model, session().modelCatalog);
     const accounts = createAccountOperations({
       isStopping,
       hasActiveTurn: () => session().chats.some((c) => c.status === 'working'),
@@ -370,7 +365,7 @@ export const makeServer = Effect.fn('Server.make')(
     });
     // The app update the desktop last reported; the desktop resends it after a restart.
     let appUpdateVersion: string | null = null;
-    const publisher = yield* SnapshotPublisher.make({
+    const publisher = yield* makeSnapshotPublisher({
       transport: Effect.sync(() => Option.fromNullishOr(transport.current())),
       // A routine read that fails is a defect here, as its throw was before.
       inputs: Effect.gen(function* () {
@@ -422,7 +417,7 @@ export const makeServer = Effect.fn('Server.make')(
       capabilities: capabilitySettings,
       snapshot: memorySnapshot,
     });
-    const gameAccess = AgentGameAccess.make({
+    const gameAccess = makeAgentGameAccess({
       getChats: () => session().chats,
       currentTransport: () => session().activeTransport,
       requestGame: (call) => transport.request(call),
@@ -432,9 +427,9 @@ export const makeServer = Effect.fn('Server.make')(
     const agentConfig = Agent.EngineConfig.of({});
     // What the agent's tools ask of the server, besides the game and memory.
     const agentPorts = Context.make(AgentPanels.Service, yield* PanelsAccess.make()).pipe(
-      Context.add(AgentModels.ModelHost, yield* ModelsAccess.make(modelFailures)),
+      Context.add(AgentModels.ModelHost, yield* Models.makeModelsAccess(modelFailures)),
       Context.add(AgentRoutines.Service, yield* RoutinesAccess.make()),
-      Context.add(AgentTitle.Service, yield* TitleAccess.make()),
+      Context.add(AgentTitle.Service, yield* Chats.makeTitleAccess()),
       Context.add(AgentDatabase.Service, yield* TheWoWDB.makeAgentAccess()),
       Context.add(
         AgentWebSearch.Service,
@@ -449,7 +444,7 @@ export const makeServer = Effect.fn('Server.make')(
       Context.add(
         AgentPresentation.Service,
         // The turn runner starts the engine's turns, so it is made after the engine.
-        yield* Turns.makeAgentPresentation((chat, callId, presentation) =>
+        yield* SessionState.makeAgentPresentation((chat, callId, presentation) =>
           turns.present(chat, callId, presentation),
         ),
       ),
@@ -537,7 +532,7 @@ export const makeServer = Effect.fn('Server.make')(
     );
     // Closing stops the ticks once a routine that is running has finished.
     yield* RoutineScheduler.start().pipe(Effect.provideService(Turns.TurnRunner, turns));
-    const adoptCharacter = yield* createCharacterAdoption({ panels: panelRepository });
+    const adoptCharacter = yield* Chats.createCharacterAdoption({ panels: panelRepository });
     const receivePacket = yield* createPacketReceiver({
       telemetry,
       engine,
@@ -624,7 +619,7 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         ),
     );
-    const characterKeys = yield* CharacterKeys.CharacterKeys;
+    const characterKeys = yield* Chats.CharacterKeys;
     const desktopStatus = Effect.gen(function* () {
       const characters = yield* characterKeys.names;
       const search = yield* webSearch.state;
@@ -733,8 +728,8 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         }),
       ),
-      Layer.succeed(McpCapabilities, mcpCapabilities),
-      Layer.succeed(SnapshotPublisher.SnapshotPublisher, publisher),
+      Layer.succeed(Mcp.McpCapabilities, mcpCapabilities),
+      Layer.succeed(SnapshotPublisher, publisher),
     );
     // End of adapters.
     // Stops with the scope, before the work it serves.
@@ -742,10 +737,10 @@ export const makeServer = Effect.fn('Server.make')(
       desktopServerLayer({ runtime, port: options.desktopPort ?? 43190 }).pipe(
         Layer.provide([
           authHandlers,
-          connectionHandlers,
+          Models.connectionHandlers,
           searchHandlers,
-          modelHandlers,
-          mcpHandlers,
+          Models.modelHandlers,
+          Mcp.mcpHandlers,
           panelHandlers,
           routineHandlers,
           simulatorHandlers,

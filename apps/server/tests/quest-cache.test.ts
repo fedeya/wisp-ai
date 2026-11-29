@@ -2,9 +2,8 @@ import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
 import type { CharacterSections } from '@wisp/agent/game-access';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat, characterIdentity, rememberTurnQuests } from '#/chat';
 import { failureText } from './failure-text.ts';
-import { characterIdentity, rememberTurnQuests } from '../src/chat/context.ts';
 
 test('GameAccess serves quests locally, fetches only missing sections, and respects refresh and permissions', async () => {
   const snapshot = {

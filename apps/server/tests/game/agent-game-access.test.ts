@@ -2,7 +2,7 @@ import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import type { GameCall } from '@wisp/wow-bridge';
 import { make as makeGameAccess } from '../../src/game/agent-game-access.ts';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { failureText } from '../failure-text.ts';
 
 const workingChat = (proactive = false) => ({

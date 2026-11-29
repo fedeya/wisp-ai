@@ -4,15 +4,15 @@ import * as Routines from '@wisp/agent/contract/routines';
 import { routineEvents } from '@wisp/protocol/routines';
 import type { RoutineInput } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
 import {
   agentCall,
   agentChat,
   finishing,
   requireEnabled,
+  SessionState,
   ToolCallRefused,
   withinLimit,
-} from '#/turns';
+} from '#/session';
 import { RoutineRepository } from './repo.ts';
 
 const reads = new Set<RoutineInput['operation']>(['catalog', 'list', 'get']);
