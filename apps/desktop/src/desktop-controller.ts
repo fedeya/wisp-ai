@@ -57,7 +57,24 @@ type DesktopState = {
   onboarding: boolean;
   /** The automatic addon update after an app update is running. */
   addonUpdating: boolean;
+  /** "Start with Windows", as the host reports it. */
+  startup: NativeSetting;
+  /** Usage analytics, as the host reports it. */
+  telemetry: NativeSetting;
 };
+
+/** A switch the native host keeps, such as starting with Windows. */
+export type NativeSetting = {
+  /** What the host reported; null until it has. */
+  readonly enabled: boolean | null;
+  /** The value being saved, while the host saves it. */
+  readonly pending: boolean | null;
+  /** Why reading or saving it failed, for the player. */
+  readonly error: string;
+};
+type NativeSettingName = 'startup' | 'telemetry';
+
+const unreadSetting: NativeSetting = { enabled: null, pending: null, error: '' };
 
 const onboardingKey = 'wisp:onboarding:v1';
 
@@ -93,6 +110,8 @@ const initialState: DesktopState = {
   modelsError: '',
   onboarding: false,
   addonUpdating: false,
+  startup: unreadSetting,
+  telemetry: unreadSetting,
 };
 
 export const desktopConnected = ({ status }: DesktopState) =>
@@ -146,6 +165,11 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     const appUpdateSyncs = yield* FiberHandle.make<void, never>();
     const background = yield* FiberSet.make<void, never>();
     const detached = yield* FiberSet.make();
+    /** Each native setting's read or save in flight; a new read replaces it. */
+    const settingCalls = {
+      startup: yield* FiberHandle.make<void, never>(),
+      telemetry: yield* FiberHandle.make<void, never>(),
+    };
 
     const loadModels = Effect.gen(function* () {
       yield* set({ models: [] });
@@ -314,6 +338,64 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       );
     });
 
+    /** How each native setting is read and saved, and what the player reads when that fails. */
+    const nativeSettings = {
+      startup: {
+        read: nativeCall('autostart_enabled'),
+        save: (enabled: boolean) => nativeCall('set_autostart', { enabled }),
+        readFailed: 'Could not read the startup setting.',
+        saveFailed: 'Could not change the startup setting. Try again.',
+      },
+      telemetry: {
+        read: Effect.map(nativeCall('telemetry_settings'), ({ enabled }) => enabled),
+        save: (enabled: boolean) =>
+          Effect.map(nativeCall('telemetry_settings', { enabled }), (settings) => settings.enabled),
+        readFailed: 'Could not load usage analytics settings.',
+        saveFailed: 'Could not save usage analytics settings. Try again.',
+      },
+    };
+
+    const putSetting = (name: NativeSettingName, setting: NativeSetting) =>
+      name === 'startup' ? set({ startup: setting }) : set({ telemetry: setting });
+    const patchSetting = (name: NativeSettingName, patch: Partial<NativeSetting>) =>
+      Effect.flatMap(current, (state) => putSetting(name, { ...state[name], ...patch }));
+
+    /** Reads a native setting afresh, as a settings page does each time it opens. */
+    const readSetting = Effect.fn('DesktopSession.readSetting')(function* (
+      name: NativeSettingName,
+    ) {
+      if (!native) return;
+      const { read, readFailed } = nativeSettings[name];
+      yield* FiberHandle.clear(settingCalls[name]);
+      yield* putSetting(name, unreadSetting);
+      yield* FiberHandle.run(
+        settingCalls[name],
+        read.pipe(
+          Effect.flatMap((enabled) => patchSetting(name, { enabled })),
+          Effect.catch(() => patchSetting(name, { error: readFailed })),
+        ),
+      );
+    });
+
+    /** Saves a native setting once it was read, unless a save is already pending. */
+    const changeSetting = Effect.fn('DesktopSession.changeSetting')(function* (
+      name: NativeSettingName,
+      value: boolean,
+    ) {
+      const { enabled, pending } = (yield* current)[name];
+      if (enabled === null || pending !== null) return;
+      const { save, saveFailed } = nativeSettings[name];
+      yield* patchSetting(name, { pending: value, error: '' });
+      yield* FiberHandle.run(
+        settingCalls[name],
+        save(value).pipe(
+          Effect.flatMap((saved) => patchSetting(name, { enabled: saved })),
+          Effect.catch(() => patchSetting(name, { error: saveFailed })),
+          Effect.ensuring(patchSetting(name, { pending: null })),
+        ),
+      );
+    });
+
     const host = ServerLifecycle.Host.of({
       launchServer,
       pollStatus: Effect.asVoid(startStatusRead),
@@ -458,6 +540,8 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       /** Reports the page on screen; telemetry that fails is not retried. */
       reportScreen: (screen: string) =>
         nativeCall('telemetry_screen', { screen }).pipe(Effect.ignore),
+      readSetting,
+      changeSetting,
     };
   });
 };
@@ -588,6 +672,14 @@ function createDesktopSession() {
       },
       setConfirmation: (confirm: Confirmation | null) => update({ confirm }),
       setBusy: (busy: string) => update({ busy }),
+      /** Reads a native setting for a settings page that opens. */
+      readSetting: (name: NativeSettingName) => {
+        void settle(operations.readSetting(name), undefined);
+      },
+      /** Saves a native setting the player switched. */
+      changeSetting: (name: NativeSettingName, value: boolean) => {
+        void settle(operations.changeSetting(name, value), undefined);
+      },
       /** The app update the updater found (null when none), announced in game. */
       setAppUpdate: (version: string | null) => {
         void settle(operations.setAppUpdate(version), undefined);
