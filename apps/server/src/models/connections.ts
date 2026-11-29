@@ -38,7 +38,7 @@ import * as JsonFile from '#/platform/json-file';
 import type { JsonFileError } from '#/platform/json-file';
 import { SecretVault } from '#/platform/secret-vault';
 import type { SecretVaultError } from '#/platform/secret-vault';
-import type { AccountModel } from '../chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import { discoveredModels } from './discovery.ts';
 import { ModelConnectionError, connectionsFileError } from './errors.ts';
 import type { ConnectionsFileError, ModelRequestError } from './errors.ts';
@@ -190,21 +190,6 @@ export class ModelConnections extends Context.Service<
     >;
   }
 >()('@wisp/server/models/ModelConnections') {}
-
-/** What the consumers that are not migrated call; `runtime.ts` adapts `ModelConnections` to it. */
-export interface PromiseModelConnections {
-  models(): Promise<AccountModel[]>;
-  prepare(model: string): Promise<void>;
-  complete(model: string, instructions: string, text: string, signal: AbortSignal): Promise<string>;
-  selection(model: string): Promise<Partial<ConnectionSelection>>;
-  forward(
-    id: string,
-    suffix: string,
-    body: string,
-    headers: globalThis.Headers,
-    signal: AbortSignal,
-  ): Promise<Response>;
-}
 
 interface State {
   readonly connections: readonly ConnectionConfig[];

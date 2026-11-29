@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Effect, Schema } from 'effect';
-import { agentRPC } from '@wisp/agent/agent-rpc';
-import { defineTool, effectToolInput, hostToolError } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, hostDeadline, hostToolError } from '@wisp/agent/tool';
+import * as ConversationTitle from '../../contract/conversation-title.ts';
 import { Described } from '../../contract/tool-inputs.ts';
 import { enabledTool } from '@wisp/agent/enabled-tool';
 export default enabledTool(
@@ -19,8 +19,8 @@ export default enabledTool(
     ),
     label: { start: () => 'Naming conversation' },
     execute: ({ title }, ctx) =>
-      agentRPC('title', { agentSession: ctx.session.id, title }, 5000).pipe(
-        Effect.mapError(hostToolError),
-      ),
+      Effect.flatMap(ConversationTitle.Service, (conversation) =>
+        conversation.rename(ctx.session.id, title),
+      ).pipe(hostDeadline(5000), Effect.mapError(hostToolError)),
   }),
 );

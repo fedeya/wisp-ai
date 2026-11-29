@@ -11,14 +11,14 @@ export type SignInTracking = {
 
 /**
  * Reports how a browser sign-in ends. Owned by the wizard, not the provider panel,
- * because the bridge keeps authorizing after the user navigates back to the list.
+ * because the server keeps authorizing after the user navigates back to the list.
  */
 export function useSignInTracking(): SignInTracking {
   const status = useDesktop((state) => state.status?.auth?.status);
   const attempt = useRef<{ provider: ProviderId; cancelling: boolean }>(undefined);
   const lastStatus = useRef(status);
 
-  // A browser sign-in ends when the bridge leaves `authorizing`.
+  // A browser sign-in ends when the server leaves `authorizing`.
   useEffect(() => {
     const previous = lastStatus.current;
     lastStatus.current = status;

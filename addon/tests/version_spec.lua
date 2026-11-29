@@ -30,7 +30,7 @@ it("diag compares the loaded addon with the bundled addon version", function()
     assert(ns.VERSION == 1)
     SlashCmdList.WISPAI("diag")
     assert(logs[1]:find("Addon 1.0.0", 1, true))
-    assert(logs[1]:find("desktop/bridge unknown", 1, true))
+    assert(logs[1]:find("desktop/server unknown", 1, true))
     assert(not logs[1]:find("version mismatch", 1, true))
     ns.db = { drafts = {} }
     ns.Transport.Acknowledge = function() end
@@ -47,7 +47,7 @@ it("diag compares the loaded addon with the bundled addon version", function()
     })
     logs = {}
     SlashCmdList.WISPAI("diag")
-    assert(logs[1]:find("desktop/bridge 0.0.7", 1, true))
+    assert(logs[1]:find("desktop/server 0.0.7", 1, true))
     assert(logs[1]:find("version mismatch", 1, true))
     ns.Chat.ReceiveSnapshot({
         v = 1,
@@ -63,7 +63,7 @@ it("diag compares the loaded addon with the bundled addon version", function()
     ns.Chat.ReceiveSnapshot({ v = 1, session = ns.session, rev = 3, connected = true })
     logs = {}
     SlashCmdList.WISPAI("diag")
-    assert(logs[1]:find("desktop/bridge unknown", 1, true))
+    assert(logs[1]:find("desktop/server unknown", 1, true))
 end)
 
 it("prints the /reload hint once when Desktop installed a newer addon", function()

@@ -245,7 +245,7 @@ ns.Locales.zhTW = {
     ["memory.character"] = "角色",
     ["memory.editTitle"] = "編輯已儲存的記憶",
     ["integrations.title"] = "整合",
-    ["integrations.waiting"] = "正在等待橋接...",
+    ["integrations.waiting"] = "正在等待伺服器...",
     ["integrations.savingChanges"] = "正在儲存變更...",
     ["integrations.hint"] = "新的呼叫會使用這些設定。進行中的呼叫可以繼續完成。",
 
@@ -276,7 +276,7 @@ ns.Locales.zhTW = {
     ["link.viewQuest"] = "點擊查看任務。Shift-點擊發送連結。",
 
     -- Message rows
-    ["message.waitingBridge"] = "正在等待橋接",
+    ["message.waitingBridge"] = "正在等待伺服器",
     ["message.retry"] = "重試",
     ["message.toolInput"] = "輸入",
     ["message.toolResult"] = "結果",

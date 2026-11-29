@@ -20,16 +20,16 @@ import { constVoid } from 'effect/Function';
 import { createStore } from 'zustand/vanilla';
 import { native, type DesktopInfo, type Mcp, type Model, type Panel, type Status } from './api';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
-import { layer as bridgeLayer, Bridge } from './api/bridge';
+import { layer as serverLayer, Server } from './api/server';
 import {
-  bridgeCallWith,
+  serverCallWith,
   entered,
   failureMessage,
   nativeCall,
   promised,
   type DesktopCallError,
 } from './api/calls';
-import * as BridgeLifecycle from './bridge-lifecycle';
+import * as ServerLifecycle from './server-lifecycle';
 
 type Confirmation = { label: string; run: () => Promise<unknown> };
 type DesktopState = {
@@ -123,17 +123,17 @@ export function desktopReadiness(
 /** The store's state when a session Effect reads it. */
 const current = Effect.sync(() => desktopStore.getState());
 
-/** How long a status read may fail quietly while the bridge starts. */
+/** How long a status read may fail quietly while the server starts. */
 const startupGraceMillis = 15_000;
 
 /**
- * The desktop session's bridge and native calls. Its fibers live in the layer's
+ * The desktop session's server and native calls. Its fibers live in the layer's
  * scope, so disposing the runtime that built it stops them all.
  */
 const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
   const set = (patch: Partial<DesktopState>) => Effect.sync(() => update(patch));
   return Effect.gen(function* () {
-    const bridgeCall = bridgeCallWith(yield* Bridge);
+    const serverCall = serverCallWith(yield* Server);
     const loadedAccount = yield* Ref.make('');
     const startupDeadline = yield* Ref.make(0);
     const appUpdate = yield* Ref.make<string | null>(null);
@@ -144,13 +144,13 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
 
     const loadModels = Effect.gen(function* () {
       yield* set({ models: [] });
-      const { models } = yield* bridgeCall((client) => client.auth.models());
+      const { models } = yield* serverCall((client) => client.models.list());
       yield* set({ models: [...models], modelsError: '' });
     });
 
     /**
-     * Tell the bridge which app update the game should announce. Status reads
-     * call this too, so a restarted bridge or a failed send catches up.
+     * Tell the server which app update the game should announce. Status reads
+     * call this too, so a restarted server or a failed send catches up.
      */
     const syncAppUpdate = Effect.fn('DesktopSession.syncAppUpdate')(function* (
       reported: string | null | undefined,
@@ -159,7 +159,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       if (!native || reported === undefined || reported === version) return;
       yield* FiberHandle.run(
         appUpdateSyncs,
-        bridgeCall((client) => client.appUpdate.report({ payload: { version } })).pipe(
+        serverCall((client) => client.appUpdate.report({ payload: { version } })).pipe(
           Effect.ignore,
         ),
         { onlyIfMissing: true },
@@ -167,7 +167,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     });
 
     const readStatus = Effect.gen(function* () {
-      const status = yield* bridgeCall((client) => client.status.read());
+      const status = yield* serverCall((client) => client.status.read());
       yield* set({ status, connectionError: '', starting: false });
       yield* syncAppUpdate(status.appUpdate);
       const catalogRevision = JSON.stringify([
@@ -252,8 +252,8 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       yield* set({ starting: true, connectionError: '' });
     });
 
-    const launchBridge = expectService.pipe(
-      Effect.andThen(nativeCall('start_bridge')),
+    const launchServer = expectService.pipe(
+      Effect.andThen(nativeCall('start_server')),
       Effect.tapError(() => set({ starting: false })),
       Effect.asVoid,
     );
@@ -302,8 +302,8 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       );
     });
 
-    const host = BridgeLifecycle.Host.of({
-      launchBridge,
+    const host = ServerLifecycle.Host.of({
+      launchServer,
       pollStatus: Effect.asVoid(startStatusRead),
       refresh,
       desktopInfo: Effect.fn('DesktopSession.desktopInfo')(function* (info: DesktopInfo) {
@@ -321,9 +321,9 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     });
 
     return {
-      /** Runs the bridge lifecycle until the session is disposed. */
+      /** Runs the server lifecycle until the session is disposed. */
       mount: native
-        ? BridgeLifecycle.run.pipe(Effect.provideService(BridgeLifecycle.Host, host))
+        ? ServerLifecycle.run.pipe(Effect.provideService(ServerLifecycle.Host, host))
         : set({ loading: false }),
       refresh,
       refreshAfterWrite,
@@ -333,7 +333,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       signIn: (profileId?: string, add = false) =>
         work(
           'Opening sign-in',
-          bridgeCall((client) =>
+          serverCall((client) =>
             client.auth.start({
               payload: { profileId: profileId || undefined, newAccount: add },
             }),
@@ -380,21 +380,21 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       setIntegration: (id: string, enabled: boolean) =>
         work(
           'Updating integration',
-          bridgeCall((client) => client.integrations.set({ payload: { id, enabled } })),
+          serverCall((client) => client.mcps.setCapability({ payload: { id, enabled } })),
           'Integration updated.',
           id,
         ),
       setFeature: (id: string, enabled: boolean | null) =>
         work(
           'Updating experimental feature',
-          bridgeCall((client) => client.features.set({ payload: { id, enabled } })),
+          serverCall((client) => client.features.set({ payload: { id, enabled } })),
           'Experimental feature updated.',
           'feature:' + id,
         ),
       panelAction: (panel: Panel, action: 'show' | 'hide' | 'remove') =>
         work(
           'Updating panel',
-          bridgeCall((client) =>
+          serverCall((client) =>
             client.panels.action({
               payload: { action, id: panel.id, characterKey: panel.characterKey },
             }),
@@ -405,14 +405,14 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       removeMcp: (server: Mcp) =>
         work(
           'Removing connection',
-          bridgeCall((client) => client.mcps.remove({ payload: { name: server.name } })),
+          serverCall((client) => client.mcps.remove({ payload: { name: server.name } })),
           'Connection removed.',
           'mcp:' + server.name,
         ),
       testMcp: (server: Mcp) =>
         work(
           'Testing ' + server.name,
-          bridgeCall((client) =>
+          serverCall((client) =>
             Effect.flatMap(entered(mcpSetup, { server }), (payload) =>
               client.mcps.test({ payload }),
             ),
@@ -451,7 +451,7 @@ function createDesktopSession() {
   // disposing it interrupts them, which stops the status poll and removes the
   // host listeners.
   const runtime = ManagedRuntime.make(
-    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(bridgeLayer)),
+    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(serverLayer)),
   );
   const operations = runtime.runSync(Effect.service(Session));
 

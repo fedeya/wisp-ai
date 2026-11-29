@@ -1,11 +1,11 @@
 import { describe, expect, it } from '@effect/vitest';
-import { Clock, Effect, Option, Ref } from 'effect';
+import { Clock, Effect, Option, PubSub, Ref, Stream } from 'effect';
 import { TestClock } from 'effect/testing';
 import { layer, SessionState } from '#/session';
 import { make } from '../../src/game/snapshot-publisher.ts';
 import { PUBLISH_COALESCE_MS, PUBLISH_MIN_INTERVAL_MS } from '../../src/game/publish-scheduler.ts';
 
-/** What the snapshot shows besides the session; the tests only change the session. */
+/** What the snapshot shows besides the session; it stays the same, only its change streams emit. */
 const inputs = {
   connected: true,
   bridgeVersion: '1.0.0',
@@ -30,6 +30,7 @@ interface Publish {
  * A publisher on the `SessionState` it is given, over a transport that records
  * each snapshot with the virtual time it was written at. `connected` switches
  * the transport, and the session starts on a game session as a hello leaves it.
+ * `panels` and `routines` stand for the change streams of the other sources.
  */
 const publisher = (connected = true) =>
   Effect.gen(function* () {
@@ -54,11 +55,14 @@ const publisher = (connected = true) =>
           ),
         ),
     };
+    const panels = yield* PubSub.unbounded<void>();
+    const routines = yield* PubSub.unbounded<void>();
     const service = yield* make({
       transport: Ref.get(transportConnected).pipe(
         Effect.map((up) => (up ? Option.some(transport) : Option.none())),
       ),
       inputs: Effect.succeed(inputs),
+      changes: [Stream.fromPubSub(panels), Stream.fromPubSub(routines)],
     });
     // Lets the subscription hear about what was just stored.
     const settle = Effect.yieldNow.pipe(Effect.repeat({ times: 3 }));
@@ -69,6 +73,8 @@ const publisher = (connected = true) =>
       session,
       change,
       settle,
+      panelsChanged: PubSub.publish(panels, undefined).pipe(Effect.andThen(settle)),
+      routinesChanged: PubSub.publish(routines, undefined).pipe(Effect.andThen(settle)),
       published: Ref.get(published),
       connect: Ref.set(transportConnected, true),
     };
@@ -163,5 +169,52 @@ describe('SnapshotPublisher', () => {
       const published = yield* f.published;
       expect(published.map(({ activeChat }) => activeChat)).toEqual(['waiting']);
     }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect('a source change publishes once, after the coalescing window, as invalidate did', () =>
+    Effect.gen(function* () {
+      const f = yield* publisher();
+      yield* f.change('chat');
+      yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS);
+      expect(yield* f.published).toHaveLength(1);
+      yield* f.panelsChanged;
+      yield* TestClock.adjust(PUBLISH_COALESCE_MS - 1);
+      expect(yield* f.published).toHaveLength(1);
+      yield* TestClock.adjust(1);
+      expect((yield* f.published).map(({ at }) => at)).toEqual([
+        PUBLISH_COALESCE_MS,
+        PUBLISH_MIN_INTERVAL_MS + PUBLISH_COALESCE_MS,
+      ]);
+      // The same as the invalidate the handler made after the change.
+      yield* f.service.invalidate;
+      yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS);
+      expect(yield* f.published).toHaveLength(3);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect('a source change heard right after the publisher starts is not missed', () =>
+    Effect.gen(function* () {
+      const f = yield* publisher();
+      yield* f.routinesChanged;
+      yield* TestClock.adjust(PUBLISH_COALESCE_MS);
+      expect(yield* f.published).toEqual([{ at: PUBLISH_COALESCE_MS, activeChat: '' }]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect(
+    'source changes heard with a session change or an invalidate publish one snapshot',
+    () =>
+      Effect.gen(function* () {
+        const f = yield* publisher();
+        // A desktop save: the change and a catalog and switch of its own; an
+        // agent tool: its repository's change and the invalidate it still makes.
+        yield* f.change('chat');
+        yield* f.panelsChanged;
+        yield* f.routinesChanged;
+        yield* f.routinesChanged;
+        yield* f.service.invalidate;
+        yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS * 3);
+        expect(yield* f.published).toEqual([{ at: PUBLISH_COALESCE_MS, activeChat: 'chat' }]);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });

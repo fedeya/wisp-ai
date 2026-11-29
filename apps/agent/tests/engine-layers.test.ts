@@ -63,7 +63,7 @@ function engineLayer(
         ),
       ),
     ),
-    Layer.provide(Layer.succeed(EngineConfig, EngineConfig.of({ origin: () => '', token: '' }))),
+    Layer.provide(Layer.succeed(EngineConfig, EngineConfig.of({}))),
     // The tests read the log back through MemoryHistory.Service.
     Layer.provideMerge(MemoryHistory.layer),
   );

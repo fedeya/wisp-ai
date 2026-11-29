@@ -1,7 +1,18 @@
 // @effect-migrated
 import { Context, Effect, Layer, Stream, SubscriptionRef } from 'effect';
-import type { AccountModel } from '../chat/chat-model.ts';
-import type { Chat } from '../chat/chat.ts';
+import type { Chat } from './chat.ts';
+
+export { chatSchema } from './chat.ts';
+export type { Activity, Chat, ChatStatus, Message, ReplyPart } from './chat.ts';
+
+/** A model the player's connections offer, as the session's model catalog lists it. */
+export interface AccountModel {
+  slug: string;
+  displayName: string;
+  efforts: string[];
+  defaultEffort?: string;
+  contextWindow?: number;
+}
 
 /** The memory page the addon shows, or why it could not be read. */
 export interface MemoryView {

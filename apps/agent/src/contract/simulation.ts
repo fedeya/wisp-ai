@@ -1,5 +1,8 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Context, Schema } from 'effect';
+import type { Effect } from 'effect';
+import type { HostError } from '../execution/engine-errors.ts';
+import type { HostReading } from './host-reading.ts';
 import { TrimmedString } from '@wisp/protocol/checks';
 import {
   IntBetween,
@@ -115,3 +118,15 @@ export function simulationNeedsLiveState(options: SimulationOptions) {
           options.equipmentSets.some((set) => set.base === 'current'))))
   );
 }
+
+/** The pinned WoWSims engine, which the host runs, with the live character when a request needs it. */
+export class Service extends Context.Service<
+  Service,
+  {
+    /** Runs a simulation request; the result is what the model reads. */
+    readonly simulate: (
+      session: string,
+      input: SimulationOptions,
+    ) => Effect.Effect<HostReading, HostError>;
+  }
+>()('@wisp/agent/Simulation') {}

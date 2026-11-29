@@ -8,6 +8,7 @@ import * as AgentConfig from '../../src/host/agent-config.ts';
 import * as Capabilities from '../../src/host/capabilities.ts';
 import * as Mcp from '../../src/integrations/mcp-tools.ts';
 import * as Everloot from '../../src/integrations/everloot.ts';
+import * as ToolPorts from '../../src/contract/tool-ports.ts';
 import {
   attachHarnessRunToError,
   createHarness,
@@ -16,9 +17,16 @@ import {
 } from 'vitest-evals';
 import type { TranscriptEvent } from 'vitest-evals';
 import { recordContextUsage } from '../../src/contract/context-usage.ts';
-import { make, layer as agentLayer, EngineConfig, SessionHistory } from '../../src/engine.ts';
+import {
+  make,
+  layer as agentLayer,
+  EngineConfig,
+  HostError,
+  SessionHistory,
+} from '../../src/engine.ts';
 import type { ToolStubOutcome } from '../../src/engine.ts';
-import { agentHost } from '../../src/host/agent-host.ts';
+import { ModelHost } from '../../src/contract/agent-rpc.ts';
+import { evalModelHost, type EvalModels } from './model-host.ts';
 import * as MemoryHistory from '../../src/session/memory-history.ts';
 import { itemSourcesFixture, playerMessage } from '../fixtures/fedrath.ts';
 import { gameItemReadings } from '../fixtures/dungeon-loot.ts';
@@ -65,16 +73,40 @@ export function matches(stub: ToolStub, tool: string, input: unknown) {
   return Object.entries(stub.match ?? {}).every(([key, rule]) => meets(fields[key], rule));
 }
 
+// The bridge's route each tool port replaced, as the evals named it before.
+const evalRoutes = {
+  title: '/title',
+  database: '/database',
+  panels: '/panels',
+  present: '/present',
+  routines: '/routines',
+  simulate: '/simulate',
+  webSearch: '/wowhead',
+} satisfies Record<ToolPorts.ToolPort, string>;
+/** A tool the case did not stub, which reaches the host the evals do not have. */
+const evalRefusal = (port: ToolPorts.ToolPort) =>
+  new HostError({
+    cause: new Error('Not available in evals: stub this tool (' + evalRoutes[port] + ').'),
+  });
+
+/** Where a run reaches the eval bridge, and the capability settings it reads, if not the environment's. */
+export interface EvalBridge extends EvalModels {
+  readonly capabilitiesFile?: string;
+}
+let evalBridge: EvalBridge | undefined;
+/** Points the harness's runs at the eval bridge; the eval workers set it for each test. */
+export function useEvalBridge(bridge: EvalBridge | undefined) {
+  evalBridge = bridge;
+}
+
 export const wispHarness = createHarness<WispInput, { reply: string }>({
   name: 'wisp',
   async run({ input, signal }) {
-    const host = agentHost();
-    if (!host) {
+    const bridge = evalBridge;
+    if (!bridge) {
       throw new Error('Start the eval bridge before running evals.');
     }
     const config = EngineConfig.of({
-      origin: () => host.origin,
-      token: host.token,
       stub: (tool, args) => input.stubs.find((stub) => matches(stub, tool, args))?.outcome,
     });
     const gameAccess = Game.Service.of({
@@ -121,8 +153,14 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
           }),
         ),
         Layer.provide(Layer.succeed(EngineConfig, config)),
+        Layer.provide(Layer.succeed(ModelHost, evalModelHost(bridge))),
+        Layer.provide(ToolPorts.unavailable(evalRefusal)),
         Layer.provide(Mcp.layer([Everloot.profile])),
-        Layer.provide(Capabilities.layer),
+        Layer.provide(
+          bridge.capabilitiesFile === undefined
+            ? Capabilities.layer
+            : Capabilities.layerFromFile(() => bridge.capabilitiesFile),
+        ),
         Layer.provide(AgentConfig.layer.pipe(Layer.orDie)),
         Layer.provide(NodeFileSystem.layer),
         Layer.provideMerge(Logger.layer([])),

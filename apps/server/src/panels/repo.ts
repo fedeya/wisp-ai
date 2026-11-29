@@ -1,6 +1,6 @@
 // @effect-migrated
 import { and, eq } from 'drizzle-orm';
-import { Clock, Context, Effect, Layer, Ref, Schema, Semaphore } from 'effect';
+import { Clock, Context, Effect, Layer, PubSub, Ref, Schema, Semaphore, Stream } from 'effect';
 import { panelContent, type Panel, type PanelInput } from '@wisp/agent/contract/panels';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
@@ -52,6 +52,12 @@ export class PanelRepository extends Context.Service<
      * its own copy.
      */
     readonly refresh: Effect.Effect<void, PanelStorageError>;
+    /**
+     * Each panel `mutate` saved or removed, from when the stream starts. A
+     * `refresh` is not included: what another writer changed is announced by
+     * whoever changed it.
+     */
+    readonly changes: Stream.Stream<void>;
   }
 >()('@wisp/server/panels/PanelRepository') {}
 
@@ -64,6 +70,7 @@ const make = Effect.gen(function* () {
   const products = yield* ProductImport;
   const scope = yield* Effect.scope;
   const changes = yield* Semaphore.make(1);
+  const saved = yield* PubSub.unbounded<void>();
 
   const read = (tx: SqlOrm) =>
     tx
@@ -154,6 +161,9 @@ const make = Effect.gen(function* () {
         yield* Ref.set(copy, next);
       }),
     );
+    if (input.operation === 'save' || input.operation === 'remove') {
+      yield* PubSub.publish(saved, undefined);
+    }
     return yield* list(characterKey);
   });
 
@@ -164,7 +174,13 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan('PanelRepository.refresh'));
 
   yield* load;
-  return PanelRepository.of({ all: Ref.get(copy), list, mutate, refresh });
+  return PanelRepository.of({
+    all: Ref.get(copy),
+    list,
+    mutate,
+    refresh,
+    changes: Stream.fromPubSub(saved),
+  });
 });
 
 /** The panel repository on the application database; building it imports the legacy JSON. */

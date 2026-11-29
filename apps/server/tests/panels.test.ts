@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { layer } from '@effect/vitest';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { Effect, Schema } from 'effect';
+import { Effect, Ref, Schema, Stream } from 'effect';
 import { panelContent } from '@wisp/agent/contract/panels';
 import { PanelRepository } from '../src/panels/repo.ts';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
@@ -57,6 +57,52 @@ layer(NodeServices.layer)('PanelRepository', (it) => {
         );
         assert.equal(reopened.length, 1);
       }),
+  );
+
+  // Each one used to be followed by the snapshot publisher's invalidate.
+  it.effect('announces each panel saved or removed, and not reads or refused saves', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* withStorage(
+        file,
+        Effect.gen(function* () {
+          const store = yield* PanelRepository;
+          const heard = yield* Ref.make(0);
+          yield* store.changes.pipe(
+            Stream.runForEach(() => Ref.update(heard, (count) => count + 1)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          const count = Effect.yieldNow.pipe(
+            Effect.repeat({ times: 3 }),
+            Effect.andThen(Ref.get(heard)),
+          );
+          yield* store.mutate('mage', { operation: 'save', panel: decodePanel(example) });
+          assert.equal(yield* count, 1);
+          yield* store.mutate('mage', { operation: 'list' });
+          yield* store.mutate('mage', { operation: 'get', id: 'materials' });
+          yield* store.refresh;
+          assert.equal(yield* count, 1);
+          for (let i = 0; i < 11; i++) {
+            yield* store.mutate('warrior', {
+              operation: 'save',
+              panel: decodePanel({ ...example, id: 'panel-' + i }),
+            });
+          }
+          assert.equal(yield* count, 12);
+          yield* store.mutate('warrior', { operation: 'save', panel: decodePanel(example) });
+          const refused = yield* Effect.flip(
+            store.mutate('warrior', {
+              operation: 'save',
+              panel: decodePanel({ ...example, id: 'one-too-many' }),
+            }),
+          );
+          assert.equal(refused._tag, 'PanelRejected');
+          assert.equal(yield* count, 13);
+          yield* store.mutate('mage', { operation: 'remove', id: 'materials' });
+          assert.equal(yield* count, 14);
+        }).pipe(Effect.scoped),
+      );
+    }),
   );
 });
 test('panel schema validates parents, bindings, IDs and excludes stale settings actions', () => {

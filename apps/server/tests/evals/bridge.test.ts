@@ -2,11 +2,11 @@ import { assert, describe, layer } from '@effect/vitest';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { ConfigProvider, Effect, Exit, Fiber, Layer, Ref, Scope } from 'effect';
-import { HttpClient, HttpClientRequest } from 'effect/http';
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http';
 import { TestClock, TestConsole } from 'effect/testing';
 import * as ChatGPTAuth from '#/auth';
 import * as AppHttpClient from '#/platform/http-client';
-import type { AccountModel } from '../../src/chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import { serve, signIn } from '../../src/evals/bridge.ts';
 
 type Status = ChatGPTAuth.ChatGPTAuthState['status'];
@@ -119,6 +119,51 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSecureRandom, AppHttpCl
           );
           assert.strictEqual(closed.reason._tag, 'TransportError');
         }),
+      );
+
+      it.effect('streams ChatGPT’s answer as it arrives, with the proxy’s headers', () =>
+        Effect.gen(function* () {
+          const events = 'data: {"type":"response.created"}\n\ndata: {"type":"done"}\n\n';
+          const auth = Layer.succeed(
+            ChatGPTAuth.ChatGPTAuth,
+            ChatGPTAuth.ChatGPTAuth.of({
+              state: Effect.succeed(accountState('connected')),
+              beginSignIn: () => Effect.die('not used'),
+              cancel: Effect.void,
+              select: () => Effect.die('not used'),
+              accessToken: Effect.die('not used'),
+              disconnect: Effect.die('not used'),
+              models: Effect.succeed([model('gpt-eval')]),
+              authorized: (request) =>
+                Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    request,
+                    new Response(events, { headers: { 'content-type': 'text/event-stream' } }),
+                  ),
+                ),
+            }),
+          );
+          const server = yield* serve().pipe(Effect.provide([auth, config({})]));
+          const response = yield* (yield* HttpClient.HttpClient).execute(
+            HttpClientRequest.post(server.url + '/model/responses').pipe(
+              HttpClientRequest.bearerToken(server.token),
+              HttpClientRequest.bodyText('{"model":"gpt-eval","stream":true}', 'application/json'),
+            ),
+          );
+          assert.strictEqual(response.status, 200);
+          assert.deepStrictEqual(Object.keys(response.headers).sort(), [
+            'cache-control',
+            'connection',
+            'content-type',
+            'date',
+            'keep-alive',
+            'transfer-encoding',
+          ]);
+          assert.strictEqual(response.headers['content-type'], 'text/event-stream');
+          assert.strictEqual(response.headers['cache-control'], 'no-store');
+          assert.strictEqual(response.headers['transfer-encoding'], 'chunked');
+          assert.strictEqual(yield* response.text, events);
+        }).pipe(Effect.scoped),
       );
 
       it.effect('uses the first model and medium effort by default', () =>

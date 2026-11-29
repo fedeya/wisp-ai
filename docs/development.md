@@ -188,7 +188,7 @@ pwsh -File scripts/simulator/build.ps1
 pnpm desktop:dev
 ```
 
-The simulator script accepts `-GoPath` and `-ProtocPath`. `desktop:dev` stages production resources, including the verified simulator and bundled Node/npm, then starts Tauri. Continue with [addon setup and sign-in](../README.md#get-started-on-windows). `pnpm ui:dev` starts only Vite, without a native bridge.
+The simulator script accepts `-GoPath` and `-ProtocPath`. `desktop:dev` stages production resources, including the verified simulator and bundled Node/npm, then starts Tauri. Continue with [addon setup and sign-in](../README.md#get-started-on-windows). `pnpm ui:dev` starts only Vite, without a native host or server.
 
 To build an installer after the simulator is ready:
 
@@ -196,9 +196,9 @@ To build an installer after the simulator is ready:
 pnpm build:desktop
 ```
 
-`pnpm package:windows` is an alias. Output in `dist/` includes the unsigned per-user installer, SHA-256 checksum and build metrics. Packaged resources include Node/npm, the bridge, agent, protocol, addon and simulator; updates preserve user data. See [packaging code](../scripts/build-desktop.ts), [staging](../scripts/stage-desktop.ts) and the [release workflow](../.github/workflows/release.yml) for resource verification and cache details. Stable promotions create draft releases for review before publication.
+`pnpm package:windows` is an alias. Output in `dist/` includes the unsigned per-user installer, SHA-256 checksum and build metrics. Packaged resources include Node/npm, the server, agent, protocol, addon and simulator; updates preserve user data. See [packaging code](../scripts/build-desktop.ts), [staging](../scripts/stage-desktop.ts) and the [release workflow](../.github/workflows/release.yml) for resource verification and cache details. Stable promotions create draft releases for review before publication.
 
-Windows installers package the bridge (with the in-process agent and its
+Windows installers package the server (with the in-process agent and its
 tools), addon installation/migration commands, the agent's instructions and
 skills, the native TLS addon used by `web_fetch` and npm into
 `payload/wisp-engine.exe`. Dependencies are read from its embedded virtual
@@ -225,7 +225,7 @@ before WoW is configured. Installing or updating the addon from Desktop reports
 Desktop also reports `onboarding_opened` with the initial `step` and
 `onboarding_step_viewed` the first time each setup step is shown in that
 opening. Step values are `addon` and `ai_provider`, including when the AI
-provider step is waiting for the bridge. `onboarding_finished` reports the step
+provider step is waiting for the server. `onboarding_finished` reports the step
 and `outcome` (`completed` when the default model is confirmed, or `skipped`
 when setup is deferred). Closing the app leaves onboarding pending and can lead
 to another opening. Count distinct installation IDs to measure reach.
@@ -233,7 +233,7 @@ The native Settings command persists changes atomically.
 The public PostHog ingestion token and US endpoint match the website project.
 
 The native host sets `WISP_TELEMETRY_RELEASE=1` only in release builds without
-`WISP_PAYLOAD_ROOT` or an external `DO_NOT_TRACK=1`. Source bridge runs default to
+`WISP_PAYLOAD_ROOT` or an external `DO_NOT_TRACK=1`. Runs of the server from source default to
 disabled.
 
 `apps/server/src/telemetry/` reads the native preference before each send and
@@ -248,17 +248,17 @@ Chats also report `model_provider`: the provider id of the API connection that
 answers (from `@wisp/protocol/providers`, for example `anthropic` or
 `compatible`) or `chatgpt` for the subscription sign-in, never model ids,
 endpoints or connection names. Failed and timed-out chats add `failure_kind` when
-a model request that the bridge proxied for that chat failed during the turn.
-The agent names its session in an `x-wisp-session` header that the bridge
+a model request that the server proxied for that chat failed during the turn.
+The agent names its session in an `x-wisp-session` header that the server
 does not forward, so concurrent chats on one connection keep their own
 failures (`apps/server/src/models/model-failures.ts`). It comes from the provider's
 HTTP status (`bad_request`, `auth`, `not_found`, `rate_limited`, `provider_error`,
 `http_other`) or the kind of thrown error (`network`, `timeout`, or
-`wisp_rejected` when the bridge refused the request), never from the provider's
+`wisp_rejected` when the server refused the request), never from the provider's
 message. Errors reported inside a successful stream carry no kind.
 When the turn produces visible streamed text, `first_text_ms` measures the
-elapsed time from turn start to the first text that the bridge projects.
-A connection attempt starts when the bridge accepts a new addon session and
+elapsed time from turn start to the first text that the server projects.
+A connection attempt starts when the server accepts a new addon session and
 succeeds when the addon acknowledges the first ready snapshot. The outcome is
 `timeout` after 30 seconds (`engine_not_ready` or `addon_ack_missing`) or
 `failed` if another session replaces the pending attempt (`session_replaced`).
@@ -276,14 +276,14 @@ including when their names match a built-in tool. Addon versions are validated,
 polling is deduplicated, and metadata uses `surface: desktop`, `app_version`,
 `channel`, `os` and `arch`.
 Use distinct installation IDs when counting active installs; `app_active` may be
-emitted by both host startup and bridge usage on the same day.
+emitted by both host startup and server usage on the same day.
 
-The desktop host uses `posthog-rs`, the bridge uses `posthog-node`, and the
+The desktop host uses `posthog-rs`, the server uses `posthog-node`, and the
 website uses `posthog-js`. Desktop SDKs use immediate capture with a three-second
 request timeout, no retry backlog, and a final preference check and property
 filter before sending. Person-profile processing and GeoIP enrichment are disabled.
 First-opening delivery is retried on later app launches until confirmed by the SDK.
-The bridge bounds concurrent sends and runs them outside gameplay.
+The server bounds concurrent sends and runs them outside gameplay.
 Tests use temporary preferences and mocked requests, so they do not pollute the
 production project. Reinstalling/upgrading preserves the preference and UUID as
 long as the app data directory is preserved.
@@ -310,7 +310,7 @@ combine them with click events or treat them as unique installations.
 
 ### Publishing app updates
 
-Installed Windows x64 release builds check `https://github.com/fedeya/wisp-ai/releases/latest/download/latest.json` at startup and every six hours. **Settings > Check for updates** checks manually. Users review release notes and choose **Update and restart**; the app verifies the download before stopping the bridge, waits for active replies and installs through NSIS. Chats, credentials and settings remain in AppData. Development builds and other platforms do not install updates. On the next launch, Desktop updates an existing Wisp addon if its files differ from the bundled copy and shows a `/reload` reminder in Overview if WoW is open. If the automatic update fails, use **Update addon** in Overview to retry.
+Installed Windows x64 release builds check `https://github.com/fedeya/wisp-ai/releases/latest/download/latest.json` at startup and every six hours. **Settings > Check for updates** checks manually. Users review release notes and choose **Update and restart**; the app verifies the download before stopping the server, waits for active replies and installs through NSIS. Chats, credentials and settings remain in AppData. Development builds and other platforms do not install updates. On the next launch, Desktop updates an existing Wisp addon if its files differ from the bundled copy and shows a `/reload` reminder in Overview if WoW is open. If the automatic update fails, use **Update addon** in Overview to retry.
 
 The updater public key is checked into `apps/desktop/src-tauri/tauri.conf.json`. Its private key is stored outside the repository at `%USERPROFILE%\.tauri\wisp-ai.key` on the machine where it was generated and in the repository's `TAURI_SIGNING_PRIVATE_KEY` Actions secret. Keep a secure backup: changing the public key breaks updates for existing installations. The generated key has no password; if using a password-protected replacement before the first public release, also configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
@@ -318,9 +318,9 @@ Pull requests with a player-facing change add a release note with `pnpm changie 
 
 Local `pnpm build:desktop` builds remain unsigned unless `TAURI_SIGNING_PRIVATE_KEY` is set to the private key path or contents. Signed builds additionally emit `.sig` and `latest.json`. These updater signatures are independent of Windows Authenticode signing; they do not remove SmartScreen prompts.
 
-## Bridge and addon work
+## Server and addon work
 
-After configuring the native app and signing in, you can run the bridge separately:
+After configuring the native app and signing in, you can run the server separately:
 
 ```powershell
 pnpm install-addon "E:\Blizzard\World of Warcraft\_forever_"
@@ -344,7 +344,7 @@ Replace the example with the folder containing `Wow.exe`. Installation updates `
 
 The Wisp server runs alongside Desktop. It composes the agent, storage, the WoW bridge and the Desktop API in one backend process. The WoW bridge exchanges data with the addon; the `game/` module connects that transport to Wisp's state and workflows. Desktop goes through its native host to call the API.
 
-The server prefers loopback **43187** for the agent RPC/model endpoint and **43190** for the Desktop API. If a preferred port is occupied, the operating system assigns that endpoint a free port. The agent endpoint uses an ephemeral token. Credential and data boundaries are documented under [privacy](usage.md#what-leaves-your-computer).
+The server prefers loopback **43190** for the Desktop API. If it is occupied, the operating system assigns a free port. The agent calls the server's services directly, in process, through the ports in its [contract](../apps/agent/src/contract); its model requests reach the server's model proxy, which adds the credentials, without a network hop. Credential and data boundaries are documented under [privacy](usage.md#what-leaves-your-computer).
 
 The agent runs inside the server on the [AI SDK](https://ai-sdk.dev), with each
 turn run as an [Effect](https://effect.website) program:
@@ -367,7 +367,7 @@ around it: cancellation interrupts it and aborts the provider call, and every
 failure settles the turn once, as a typed error (`HostError`, `ModelError` with
 how the provider refused, `HistoryError`). Each dependency is a service with its
 own layer, so a test can replace any of them; logs go through Effect's logger to
-the bridge's. Only stable Effect modules are used; `effect/ai`
+the server's. Only stable Effect modules are used; `effect/ai`
 is still unstable. Shared agent rules live in
 `apps/agent/src/wisp/instructions.md`. Task procedures live in Agent Skills at
 `apps/agent/src/wisp/skills/<name>/SKILL.md`, with a short frontmatter description
@@ -388,7 +388,7 @@ never changes. MCP tools, connected through the MCP SDK client, are reached
 the same way.
 Character reads, reference/target inspection, conversation naming and reply
 presentation stay directly listed. Skills and tool discovery do not change permissions: dynamic capability
-definitions and bridge checks remain authoritative. Keep parameter details in tool
+definitions and server checks remain authoritative. Keep parameter details in tool
 schemas and enforceable constraints in code.
 
 `tests/agent-integration.test.ts` exercises skill activation, tool discovery and
@@ -428,7 +428,7 @@ heartbeats keep availability fresh. Delivery metrics report compressed bytes,
 frame/retry counts, queue time, transmission time and acknowledgement wait.
 
 Manual turns revalidate a bounded quest summary locally. Quest-log events warm a
-session/character-scoped bridge cache, and acknowledged, unchanged summaries travel
+session/character-scoped server cache, and acknowledged, unchanged summaries travel
 as revision references. Missing revisions fall back to normal game reads. The
 quest data stays out of `game_context`. When requested, `wow__query_character`
 serves quests from a private turn-verified reading without a game round trip; mixed
@@ -436,8 +436,8 @@ requests fetch only other sections live. Missing/partial readings or `refresh=tr
 fall back to the addon. Automatic conversation titles
 are assigned from the first message before model preparation, without waiting for a response.
 Specialized tools stay out of the request until found with `tool_search` and
-called through `tool_call`; task skills load with `skill`. Capability flags still control tool availability. Bridge logs record `Message delivery`
-and structured `chat.turn_timing` entries for preparation, admission and the first text received by the bridge.
+called through `tool_call`; task skills load with `skill`. Capability flags still control tool availability. Server logs record `Message delivery`
+and structured `chat.turn_timing` entries for preparation, admission and the first text received by the server.
 
 ### Runtime boundaries
 
@@ -447,11 +447,11 @@ references. Its authenticated `/present` RPC reserves component IDs, immutable
 reference keys and aggregate payload budgets in the active turn before returning
 `{ accepted: true }` to the model. Rejections return actionable tool errors.
 Successful `call.settled` events publish the reserved payload, so cancelled calls
-remain invisible. The bridge projects text and panels into ordered message parts;
+remain invisible. The server projects text and panels into ordered message parts;
 presentation calls stay in the model history but never create tool/activity rows.
 Markdown and reference tokens travel unchanged, including in historical NDJSON
 replies. Lua's shared Markdown parser and `ReplyView` own formatting, reference
-resolution and table layout for every text part; the bridge only bounds previews.
+resolution and table layout for every text part; the server only bounds previews.
 The same projection rebuilds event history, while SQLite preserves complete
 canonical text and panel parts independently of streaming previews coalesced at
 600 ms intervals. Previews continue for the entire reply; completion and accepted

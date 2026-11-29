@@ -1,10 +1,10 @@
-// @effect-migrated allow=effectPromises: the adapter from the Promise of Tauri's `bridge_request` command to HttpClient
+// @effect-migrated allow=effectPromises: the adapter from the Promise of Tauri's `server_request` command to HttpClient
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';
 import { HttpApiClient } from 'effect/http-api';
 import { DesktopWebviewApi } from '@wisp/protocol/desktop-api';
-import { bridgeRequest } from './bridge-request';
+import { serverRequest } from './server-request';
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const textDecoder = new TextDecoder();
@@ -18,7 +18,7 @@ const requestBody = (request: HttpClientRequest.HttpClientRequest) => {
       new HttpClientError.HttpClientError({
         reason: new HttpClientError.EncodeError({
           request,
-          description: 'The bridge takes JSON bodies only',
+          description: 'The server takes JSON bodies only',
         }),
       }),
     );
@@ -35,16 +35,16 @@ const requestBody = (request: HttpClientRequest.HttpClientRequest) => {
 };
 
 /**
- * An `HttpClient` whose requests go through the Rust host's `bridge_request`
- * command, which adds the token and sends them to the bridge. A reply comes
+ * An `HttpClient` whose requests go through the Rust host's `server_request`
+ * command, which adds the token and sends them to the server. A reply comes
  * back as a 200 with its JSON; a refusal fails the request with what the
- * command rejected with, the bridge's message.
+ * command rejected with, the server's message.
  */
-export const bridgeHttpClient = HttpClient.make((request, url) =>
+export const serverHttpClient = HttpClient.make((request, url) =>
   Effect.gen(function* () {
     const body = yield* requestBody(request);
     const reply = yield* Effect.tryPromise({
-      try: () => bridgeRequest(url.pathname, Option.getOrUndefined(body)),
+      try: () => serverRequest(url.pathname, Option.getOrUndefined(body)),
       catch: (cause) =>
         new HttpClientError.HttpClientError({
           reason: new HttpClientError.TransportError({ request, cause }),
@@ -58,15 +58,15 @@ export const bridgeHttpClient = HttpClient.make((request, url) =>
 );
 
 /** The typed client of the webview's part of the Desktop API. */
-export type BridgeClient = HttpApiClient.ForApi<typeof DesktopWebviewApi>;
+export type ServerClient = HttpApiClient.ForApi<typeof DesktopWebviewApi>;
 
 /** The Desktop API as the webview calls it, through the Rust host. */
-export class Bridge extends Context.Service<Bridge, BridgeClient>()('@wisp/desktop/api/Bridge') {}
+export class Server extends Context.Service<Server, ServerClient>()('@wisp/desktop/api/Server') {}
 
 export const layer = Layer.effect(
-  Bridge,
+  Server,
   HttpApiClient.makeWith(DesktopWebviewApi, {
-    httpClient: bridgeHttpClient,
-    baseUrl: 'http://bridge.invalid',
+    httpClient: serverHttpClient,
+    baseUrl: 'http://server.invalid',
   }),
 );

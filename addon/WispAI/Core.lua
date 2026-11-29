@@ -206,7 +206,7 @@ SlashCmdList.WISPAI = function(message)
         ns.Core.Log(
             "Addon "
                 .. ns.addonVersion
-                .. ", desktop/bridge "
+                .. ", desktop/server "
                 .. (ns.bridgeVersion or "unknown")
                 .. (mismatch and " (version mismatch; update the addon and /reload)" or "")
         )
@@ -220,7 +220,7 @@ SlashCmdList.WISPAI = function(message)
                 .. ", revision "
                 .. ns.rev
                 .. ", "
-                .. (ns.connected and "connected" or "waiting for bridge")
+                .. (ns.connected and "connected" or "waiting for server")
         )
         return
     end
