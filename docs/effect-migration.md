@@ -968,10 +968,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       model can send; decide whether to keep them. Each port answers
       `HostReading` (`object`), as `rpcResponses` checked it; type each result
       ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
-- [ ] TheWoWDB in the agent: the lookups need no host authority, so they could
+- [x] TheWoWDB in the agent: the lookups need no host authority, so they could
       move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
       ask. That drops the check for a live connection every lookup makes today
-      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423), done in [#541](https://github.com/fedeya/wisp-ai/pull/541)). The client lives in
+      `integrations/thewowdb/` and the `Database` port is gone. The live
+      connection and per-call capability checks are dropped: the catalog is
+      public, and the tools are still offered only while their capability is on.
 - [ ] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
       the registry mixes tools of different types. Replace them with an erased
       tool built by `defineTool`, whose labels read decoded input, so a label
