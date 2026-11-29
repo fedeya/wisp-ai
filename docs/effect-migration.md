@@ -86,7 +86,7 @@ simulation adapters). Effect code calls it directly.
   OpenAI-compatible APIs; Wisp uses 19 AI SDK provider packages plus
   OpenRouter, and Google has no v4 package.
 - **`@modelcontextprotocol/sdk`**, behind a thin Effect adapter in
-  `apps/agent/src/integrations/mcp-connection.ts`; see the phase 6 spike for
+  `apps/agent/src/integrations/mcp/connection.ts`; see the phase 6 spike for
   why `effect/ai`'s `McpClient` does not replace it yet, and when to look again.
 - **Drizzle** as the query builder on `@effect/sql-sqlite-node`
   (`drizzle-orm/effect-sqlite-node`), with drizzle-kit migrations.
@@ -285,9 +285,10 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 
 `errorText` goes with `HostError` rather than to `tools/`, because
 `integrations/web/` uses it and `tools/` imports `integrations/`. Already
-moved: the turn's tool assembly to `execution/`, and `host/` to `contract/` and
-`config/` ([#436](https://github.com/fedeya/wisp-ai/pull/436), [#437](https://github.com/fedeya/wisp-ai/pull/437)), and the errors to the folders
-that own them [#438](https://github.com/fedeya/wisp-ai/pull/438); [phase 6](#6-agent) lists the PRs.
+moved: the turn's tool assembly to `execution/`, `host/` to `contract/` and
+`config/` ([#436](https://github.com/fedeya/wisp-ai/pull/436), [#437](https://github.com/fedeya/wisp-ai/pull/437)), the errors to the folders that own
+them [#438](https://github.com/fedeya/wisp-ai/pull/438), and the MCP files to `integrations/mcp/`
+[#441](https://github.com/fedeya/wisp-ai/pull/441); [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
 

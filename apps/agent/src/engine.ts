@@ -17,7 +17,7 @@ import * as Wisp from './wisp/wisp-agent.ts';
 
 export type { ModelMessage } from 'ai';
 export { EngineConfig, type EngineHost, type ToolStubOutcome } from './contract/engine-config.ts';
-export { Mcp } from './integrations/mcp-tools.ts';
+export { Mcp } from './integrations/mcp/tools.ts';
 export { SessionModels, type SelectedModel } from './models/session-models.ts';
 export { compactionSplit, estimateTokens } from './execution/compaction.ts';
 export { HostError } from './contract/errors.ts';

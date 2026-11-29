@@ -15,7 +15,7 @@ import { TestClock } from 'effect/testing';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import * as AgentConfig from '../src/config/agent-config.ts';
-import * as McpConnection from '../src/integrations/mcp-connection.ts';
+import * as McpConnection from '../src/integrations/mcp/connection.ts';
 
 /** A source checkout's settings: none of the agent's variables are set. */
 const connectionLayer = McpConnection.layer.pipe(

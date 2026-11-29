@@ -26,10 +26,10 @@ import { delimiter, dirname, join } from 'node:path';
 import * as AgentConfig from '../src/config/agent-config.ts';
 import * as Capabilities from '../src/config/capabilities.ts';
 import * as McpStorage from '../src/contract/mcp-storage.ts';
-import * as Everloot from '../src/integrations/everloot.ts';
-import * as McpConnection from '../src/integrations/mcp-connection.ts';
-import * as McpManager from '../src/integrations/mcp-manager.ts';
-import * as Mcp from '../src/integrations/mcp-tools.ts';
+import * as Everloot from '../src/integrations/mcp/everloot.ts';
+import * as McpConnection from '../src/integrations/mcp/connection.ts';
+import * as McpManager from '../src/integrations/mcp/manager.ts';
+import * as Mcp from '../src/integrations/mcp/tools.ts';
 import { at, defined } from './support.ts';
 
 // The saved file as the tests read it back: its servers are checked only as far as each test looks.
