@@ -3,14 +3,9 @@ import { v7 as uuidv7 } from 'uuid';
 import { EngineConfig } from './contract/engine-config.ts';
 import { SessionModels } from './models/session-models.ts';
 import { compactHistory } from './execution/compaction.ts';
-import {
-  CompactionFailed,
-  ModelError,
-  errorText,
-  turnCause,
-  type HostError,
-  type TurnError,
-} from './execution/engine-errors.ts';
+import { errorText, type HostError } from './contract/errors.ts';
+import { ModelError } from './models/errors.ts';
+import { CompactionFailed, turnCause, type TurnError } from './execution/errors.ts';
 import { runTurn } from './execution/turn.ts';
 import type { Emit, EngineEvent } from './execution/turn-events.ts';
 import type { TurnInput } from './execution/turn-input.ts';
@@ -25,12 +20,9 @@ export { EngineConfig, type EngineHost, type ToolStubOutcome } from './contract/
 export { Mcp } from './integrations/mcp-tools.ts';
 export { SessionModels, type SelectedModel } from './models/session-models.ts';
 export { compactionSplit, estimateTokens } from './execution/compaction.ts';
-export {
-  CompactionFailed,
-  HostError,
-  ModelError,
-  type TurnError,
-} from './execution/engine-errors.ts';
+export { HostError } from './contract/errors.ts';
+export { ModelError } from './models/errors.ts';
+export { CompactionFailed, type TurnError } from './execution/errors.ts';
 export type { EngineEvent } from './execution/turn-events.ts';
 export type { TurnInput } from './execution/turn-input.ts';
 export { stepUsage } from './execution/usage.ts';

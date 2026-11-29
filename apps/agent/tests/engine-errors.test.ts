@@ -1,5 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import { errorText } from '../src/execution/engine-errors.ts';
+import { errorText } from '../src/contract/errors.ts';
 
 it('an error reads as its message, and anything else as JSON or a fallback', () => {
   expect(errorText(new Error('The disk is full.'))).toBe('The disk is full.');

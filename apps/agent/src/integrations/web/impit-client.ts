@@ -2,7 +2,7 @@
 import { Impit } from 'impit';
 import type { ImpitOptions } from 'impit';
 import { Context, Effect, Layer, Redacted, Schema, Stream } from 'effect';
-import { errorText } from '../../execution/engine-errors.ts';
+import { errorText } from '../../contract/errors.ts';
 
 /** impit failed a request or its body. `message` is impit's. */
 export class ImpitFailed extends Schema.TaggedError<ImpitFailed>()('ImpitFailed', {

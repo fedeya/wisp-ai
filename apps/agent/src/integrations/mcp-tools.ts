@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Context, Effect, Layer, Schema } from 'effect';
-import { HostError } from '../execution/engine-errors.ts';
+import { HostError } from '../contract/errors.ts';
 import * as Capabilities from '../config/capabilities.ts';
 import type { CapabilitySnapshot } from '../config/capabilities.ts';
 import * as McpStorage from '../contract/mcp-storage.ts';

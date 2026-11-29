@@ -6,7 +6,7 @@ import { ModelHost, selectedModel, type SelectedModel } from '../contract/agent-
 import * as Capabilities from '../config/capabilities.ts';
 import { connectionModel } from './connection-model.ts';
 import type { ModelSend } from './connection-model.ts';
-import { HostError } from '../execution/engine-errors.ts';
+import { HostError } from '../contract/errors.ts';
 
 /** The model a session runs on, as the bridge's chat settings choose it. */
 export type { SelectedModel };
