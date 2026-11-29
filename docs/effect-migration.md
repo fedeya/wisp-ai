@@ -1005,11 +1005,14 @@ its description; it is added here, with a link to that PR, after the PR merges.
       the packet receiver's `invalidate` after a `routine_action` is redundant
       now that `RoutineRepository` announces its changes; give each a stream and
       drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422)).
-- [ ] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
+- [x] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
       MCP server before it saves the switch, undoes that when the save fails and
       fails the request when the server cannot be switched. Reacting to
       `CapabilitySettings.changes` would save first and only log a failed
-      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425)).
+      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425), done in [#521](https://github.com/fedeya/wisp-ai/pull/521)).
+      The servers follow every saved switch; `setCapability` saves first, then waits
+      for the switch, and a server that cannot be switched fails the request with the
+      switch kept saved.
 - [ ] The engine's `send` stream: the server's turn runner,
       `agent/agent-session.ts` and the packet receiver read a turn through
       `send`'s `AsyncIterable` and Promise and `end`'s Promise. Reading
