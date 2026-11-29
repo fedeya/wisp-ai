@@ -52,7 +52,9 @@ test('a game call reaches the game after its turn changed the chat meanwhile', a
   const session = Effect.runSync(
     makeSession({ ...initialSession([chat]), activeTransport: 'addon' }),
   );
-  const request = vi.fn((_input: GameCall) => Effect.succeed({ status: 'completed' }));
+  const request = vi.fn<(input: GameCall) => Effect.Effect<{ status: string }>>(() =>
+    Effect.succeed({ status: 'completed' }),
+  );
   const waypoint = {
     kind: 'set_waypoint' as const,
     args: { mapId: 1, x: 50, y: 50, label: 'NPC', source: 'user', navigate: true },
@@ -66,7 +68,7 @@ test('a game call reaches the game after its turn changed the chat meanwhile', a
       Effect.runSync(session.updateChat(chat.id, (chat) => ({ ...chat, title: 'Renamed' })));
       return true;
     },
-    mcpManager: { call: vi.fn() },
+    mcpManager: { call: () => Effect.die('No MCP call in this test') },
   });
   await expect(Effect.runPromise(game.runGameAction('eve', waypoint))).resolves.toEqual({
     status: 'completed',
@@ -81,7 +83,7 @@ test('a game call reaches the game after its turn changed the chat meanwhile', a
       Effect.runSync(session.updateChat(chat.id, (chat) => ({ ...chat, status: 'done' })));
       return true;
     },
-    mcpManager: { call: vi.fn() },
+    mcpManager: { call: () => Effect.die('No MCP call in this test') },
   });
   await expect(failureText(settled.runGameAction('eve', waypoint))).resolves.toBe(
     'No active connection for this character',
