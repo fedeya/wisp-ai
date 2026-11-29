@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { serverRequest } from './api/server-request';
-import { desktopStore, mountDesktop } from './desktop-controller';
+import { Effect } from 'effect';
+import { DesktopSession, desktopStore, mountDesktop } from './desktop-controller';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
@@ -104,4 +105,53 @@ test('host errors show until the desktop unmounts, which removes the listener', 
   });
   unmount();
   expect(stop).toHaveBeenCalledOnce();
+});
+
+/** A write that succeeds at once and shows `message`. */
+const say = (message: string) =>
+  desktopStore.getState().actions.run(
+    Effect.gen(function* () {
+      const session = yield* DesktopSession;
+      yield* session.work('Saying', Effect.void, message);
+    }),
+  );
+
+test('feedback clears after 5 seconds, and a new message starts the wait over', async () => {
+  const unmount = mountDesktop();
+  await vi.advanceTimersByTimeAsync(0);
+
+  await say('First.');
+  expect(desktopStore.getState().feedback).toBe('First.');
+  await vi.advanceTimersByTimeAsync(4000);
+  await say('Second.');
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(desktopStore.getState().feedback).toBe('Second.');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(desktopStore.getState().feedback).toBe('');
+  unmount();
+});
+
+test('failure feedback stays for 10 seconds, and none expires while a write is busy', async () => {
+  const unmount = mountDesktop();
+  await vi.advanceTimersByTimeAsync(0);
+  vi.mocked(serverRequest).mockRejectedValueOnce('Sign-in is not pending.');
+  await desktopStore.getState().actions.run(
+    Effect.gen(function* () {
+      const session = yield* DesktopSession;
+      yield* session.write('Cancelling sign-in', (client) => client.auth.cancel());
+    }),
+  );
+  expect(desktopStore.getState()).toMatchObject({
+    failed: true,
+    feedback: 'Sign-in is not pending.',
+  });
+  desktopStore.getState().actions.setBusy('Installing addon');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(desktopStore.getState().feedback).toBe('Sign-in is not pending.');
+  desktopStore.getState().actions.setBusy('');
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(desktopStore.getState().feedback).toBe('Sign-in is not pending.');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(desktopStore.getState().feedback).toBe('');
+  unmount();
 });

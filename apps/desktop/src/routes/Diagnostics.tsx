@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+// @effect-migrated
+import { useEffect } from 'react';
 import { nativeCall } from '../api/calls';
 import { ActionProgress } from '../components/ui/ActionProgress';
 import Icon from '../components/ui/Icon';
 import { Button, Card } from '../components/ui/Controls';
 import { desktopReadiness, withDesktopSession } from '../desktop-controller';
+import { useCopyFeedback } from '../use-copy-feedback';
 import { useDesktop, useDesktopRun } from '../use-desktop';
 import { diagnosticsReport } from './diagnostics-report';
 
@@ -20,14 +22,16 @@ export default function Diagnostics() {
   }));
   const { showLogs } = app;
   const run = useDesktopRun();
-  const [copied, setCopied] = useState('');
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { message: copied, copy } = useCopyFeedback({
+    copied: 'Copied. Review it before sharing.',
+    failed: 'Couldn’t copy. Use Open folder instead.',
+    clearAfter: 4000,
+  });
   useEffect(() => {
     void showLogs();
   }, [showLogs]);
-  useEffect(() => () => clearTimeout(timer.current), []);
 
-  async function copyReport() {
+  function copyReport() {
     const report = diagnosticsReport({
       version: app.info?.version,
       platform: app.info?.platform,
@@ -38,14 +42,7 @@ export default function Diagnostics() {
       connectionError: app.connectionError,
       logs: app.logs,
     });
-    try {
-      await navigator.clipboard.writeText(report);
-      setCopied('Copied. Review it before sharing.');
-    } catch {
-      setCopied('Couldn’t copy. Use Open folder instead.');
-    }
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(''), 4000);
+    void copy(report);
   }
 
   return (
