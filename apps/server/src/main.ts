@@ -10,7 +10,7 @@ const CRASH_SHUTDOWN_MS = 5000;
 let crashing = false;
 
 const startupFailed = (error: unknown) =>
-  Effect.logError('Bridge startup failed').pipe(
+  Effect.logError('Server startup failed').pipe(
     Effect.annotateLogs({ event: 'bridge.startup_failed', error: errorMessage(error) }),
   );
 
@@ -33,7 +33,7 @@ const program = Effect.gen(function* () {
   // An uncaught exception may leave state half updated. Log before cleanup and exit.
   const onCrash = (error: Error) => {
     runSync(
-      Effect.logFatal('Uncaught exception; stopping the bridge').pipe(
+      Effect.logFatal('Uncaught exception; stopping the server').pipe(
         Effect.annotateLogs({ event: 'bridge.uncaught_exception', error: errorMessage(error) }),
       ),
     );
@@ -66,7 +66,7 @@ const program = Effect.gen(function* () {
     (scope, exit) =>
       closeRuntimeScope(scope, exit).pipe(
         Effect.tapError((error) =>
-          Effect.logError('Bridge shutdown failed').pipe(
+          Effect.logError('Server shutdown failed').pipe(
             Effect.annotateLogs({ event: 'bridge.shutdown_failed', error: errorMessage(error) }),
           ),
         ),

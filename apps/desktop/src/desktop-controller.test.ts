@@ -93,12 +93,15 @@ test('a poll tick joins a status read in flight instead of starting another', as
 test('host errors show until the desktop unmounts, which removes the listener', async () => {
   const stop = vi.fn<() => void>();
   vi.mocked(listen).mockImplementation(async (_event, handler) => {
-    handler({ event: 'desktop-error', id: 1, payload: 'The bridge stopped.' });
+    handler({ event: 'desktop-error', id: 1, payload: 'The Wisp server stopped.' });
     return stop;
   });
   const unmount = mountDesktop();
   await vi.advanceTimersByTimeAsync(0);
-  expect(desktopStore.getState()).toMatchObject({ failed: true, feedback: 'The bridge stopped.' });
+  expect(desktopStore.getState()).toMatchObject({
+    failed: true,
+    feedback: 'The Wisp server stopped.',
+  });
   unmount();
   expect(stop).toHaveBeenCalledOnce();
 });

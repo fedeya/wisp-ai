@@ -156,7 +156,7 @@ const stopPreviousBridge = Effect.fn('DesktopMigration.stopPreviousBridge')(func
     }
   }
   return yield* new DesktopMigrationError({
-    message: 'The previous Wisp bridge is still stopping. Try again in a moment.',
+    message: 'The previous Wisp server is still stopping. Try again in a moment.',
   });
 });
 
