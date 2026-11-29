@@ -177,20 +177,12 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     readCharacter: Effect.fn('GameAccess.readCharacter')(function* (session, input, refresh) {
       const sections = yield* decodeSections(input);
       const { chat, request } = yield* authorize(session, 'query_character');
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) =>
-          queryCharacterSections(
-            chat,
-            sections,
-            (sections) =>
-              run(request({ kind: 'read', sections }).pipe(Effect.flatMap(parseReading)), {
-                signal,
-              }),
-            refresh,
-          ),
-        catch: asError,
-      });
+      return yield* queryCharacterSections(
+        chat,
+        sections,
+        (sections) => request({ kind: 'read', sections }).pipe(Effect.flatMap(parseReading)),
+        refresh,
+      ).pipe(Effect.mapError(asError));
     }, hostFailure),
     itemSources: Effect.fn('GameAccess.itemSources')(function* (session, input) {
       const { itemIds } = yield* decodeItemSources(input, rejectUnknownKeys);

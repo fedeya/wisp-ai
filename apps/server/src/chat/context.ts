@@ -1,73 +1,83 @@
+// @effect-migrated
 import { integrationContext, type CapabilityView } from '@wisp/protocol/capabilities';
+import { Effect, Option, Predicate, Schema } from 'effect';
 import type { Chat, Message } from '#/session';
 import { linkedReferences } from './references.ts';
-import { z } from 'zod';
 import type { TurnInput } from '@wisp/agent/engine';
 import { replyContent } from './replies/content.ts';
 export { conversationTitle } from './conversation-title.ts';
 
-const questSummary = z.object({
-  status: z.literal('available'),
-  data: z.object({
-    quests: z
-      .array(
-        z.object({
-          id: z.number().int().positive(),
-          title: z.string().max(500),
-          level: z.number().finite().optional(),
-          rewardXP: z.number().finite().nonnegative().optional(),
-          complete: z.boolean().optional(),
-          objectives: z
-            .array(
-              z.object({
-                text: z.string().max(2000).optional(),
-                finished: z.boolean().optional(),
-                numFulfilled: z.number().nonnegative().optional(),
-                numRequired: z.number().nonnegative().optional(),
-              }),
-            )
-            .max(40),
-        }),
-      )
-      .max(40),
-    count: z.number().int().nonnegative(),
-    truncated: z.boolean(),
-  }),
-});
-const characterSummary = z.object({
-  status: z.literal('available'),
-  data: z.object({
-    name: z.string().min(1),
-    // WoW Forever has no realms, so the client reports an empty one.
-    realm: z.string(),
-    level: z.number().optional(),
-    class: z.string().optional(),
-    race: z.string().optional(),
-    faction: z.string().optional(),
-    game: z.string().optional(),
-    version: z.string().optional(),
-    build: z.string().optional(),
-    guid: z.string().optional(),
-  }),
-});
+/** A measure the addon reports: a finite number. */
+const Measure = Schema.Finite;
+const NonNegative = Schema.isGreaterThanOrEqualTo(0);
 
-const groupSummary = z.object({
-  status: z.literal('available'),
-  data: z.object({
-    inGroup: z.boolean(),
-    raid: z.boolean(),
-    size: z.number().int().min(1).max(40),
+/** The quest log the addon sent with a message, as far as the turn's context keeps it. */
+const QuestSummary = Schema.Struct({
+  status: Schema.Literal('available'),
+  data: Schema.Struct({
+    quests: Schema.Array(
+      Schema.Struct({
+        id: Schema.Int.check(Schema.isGreaterThan(0)),
+        title: Schema.String.check(Schema.isMaxLength(500)),
+        level: Schema.optional(Measure),
+        rewardXP: Schema.optional(Measure.check(NonNegative)),
+        complete: Schema.optional(Schema.Boolean),
+        objectives: Schema.Array(
+          Schema.Struct({
+            text: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
+            finished: Schema.optional(Schema.Boolean),
+            numFulfilled: Schema.optional(Measure.check(NonNegative)),
+            numRequired: Schema.optional(Measure.check(NonNegative)),
+          }),
+        ).check(Schema.isMaxLength(40)),
+      }),
+    ).check(Schema.isMaxLength(40)),
+    count: Schema.Int.check(NonNegative),
+    truncated: Schema.Boolean,
   }),
 });
+type QuestSummary = typeof QuestSummary.Type;
+const decodeQuestSummary = Schema.decodeUnknownOption(QuestSummary);
+
+/** The character the addon sent with a message. */
+const CharacterSummary = Schema.Struct({
+  status: Schema.Literal('available'),
+  data: Schema.Struct({
+    name: Schema.String.check(Schema.isMinLength(1)),
+    // WoW Forever has no realms, so the client reports an empty one.
+    realm: Schema.String,
+    level: Schema.optional(Measure),
+    class: Schema.optional(Schema.String),
+    race: Schema.optional(Schema.String),
+    faction: Schema.optional(Schema.String),
+    game: Schema.optional(Schema.String),
+    version: Schema.optional(Schema.String),
+    build: Schema.optional(Schema.String),
+    guid: Schema.optional(Schema.String),
+  }),
+});
+type CharacterSummary = typeof CharacterSummary.Type;
+const decodeCharacterSummary = Schema.decodeUnknownOption(CharacterSummary);
+
+/** Whether the player is in a group, and its size. */
+const GroupSummary = Schema.Struct({
+  status: Schema.Literal('available'),
+  data: Schema.Struct({
+    inGroup: Schema.Boolean,
+    raid: Schema.Boolean,
+    size: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 40 })),
+  }),
+});
+const decodeGroupSummary = Schema.decodeUnknownOption(GroupSummary);
 
 // A revision is meaningful only within this addon session and character.
 // Missing/mismatched revisions fall back to tools, never the last known log.
 export class TurnContextCache {
-  private character?: { revision: number; section: z.infer<typeof characterSummary> };
+  private character?: { revision: number; section: CharacterSummary };
   get characterRevision() {
     return this.character?.revision || 0;
   }
-  private cached?: { revision: number; identity: string; quests: z.infer<typeof questSummary> };
+  private cached?: { revision: number; identity: string; quests: QuestSummary };
   get revision() {
     return this.cached?.revision || 0;
   }
@@ -76,10 +86,10 @@ export class TurnContextCache {
     const characterRevision = input.characterRevision;
     if (Number.isSafeInteger(characterRevision) && Number(characterRevision) > 0) {
       const sections = record(input.sections),
-        current = characterSummary.safeParse(sections.character);
-      if (current.success) {
+        current = decodeCharacterSummary(sections.character);
+      if (Option.isSome(current)) {
         if (!this.character || Number(characterRevision) >= this.character.revision) {
-          this.character = { revision: Number(characterRevision), section: current.data };
+          this.character = { revision: Number(characterRevision), section: current.value };
         }
       } else if (
         !Object.hasOwn(sections, 'character') &&
@@ -95,16 +105,16 @@ export class TurnContextCache {
     if (!identity || !Number.isSafeInteger(revision) || Number(revision) <= 0) {
       return value;
     }
-    const summary = questSummary.safeParse(record(input.sections).quests);
-    if (summary.success) {
+    const summary = decodeQuestSummary(record(input.sections).quests);
+    if (Option.isSome(summary)) {
       if (
         !this.cached ||
         this.cached.identity !== identity ||
         Number(revision) >= this.cached.revision
       ) {
-        this.cached = { revision: Number(revision), identity, quests: summary.data };
+        this.cached = { revision: Number(revision), identity, quests: summary.value };
       }
-      return { ...input, sections: { ...record(input.sections), quests: summary.data } };
+      return { ...input, sections: { ...record(input.sections), quests: summary.value } };
     }
     if (this.cached?.identity === identity && this.cached.revision === revision) {
       return { ...input, sections: { ...record(input.sections), quests: this.cached.quests } };
@@ -120,7 +130,7 @@ const turnQuests = new WeakMap<
     owner: string;
     identity: string;
     capturedAt: number;
-    quests: z.infer<typeof questSummary>;
+    quests: QuestSummary;
   }
 >();
 
@@ -130,29 +140,33 @@ export function rememberTurnQuests(chat: QuestOwner, context: unknown) {
   turnQuests.delete(chat);
   const input = record(context),
     identity = characterIdentity(input);
-  const summary = questSummary.safeParse(record(input.sections).quests);
+  const summary = decodeQuestSummary(record(input.sections).quests);
   if (
     identity &&
     identity === chat.characterKey &&
     typeof input.capturedAt === 'number' &&
-    summary.success &&
-    !summary.data.data.truncated
+    Option.isSome(summary) &&
+    !summary.value.data.truncated
   ) {
     turnQuests.set(chat, {
       owner: chat.owner,
       identity,
       capturedAt: input.capturedAt,
-      quests: summary.data,
+      quests: summary.value,
     });
   }
 }
 
-export async function queryCharacterSections(
+/**
+ * The character sections a tool asked for: the quest log this turn was sent
+ * with, unless `refresh` or the character changed, and the rest from `query`.
+ */
+export const queryCharacterSections = Effect.fnUntraced(function* <E, R>(
   chat: QuestOwner,
   sections: readonly string[],
-  query: (sections: string[]) => Promise<Record<string, unknown>>,
+  query: (sections: string[]) => Effect.Effect<Record<string, unknown>, E, R>,
   refresh = false,
-): Promise<Record<string, unknown>> {
+) {
   const cached = turnQuests.get(chat);
   const requested = [...new Set(sections)];
   if (
@@ -162,11 +176,11 @@ export async function queryCharacterSections(
     cached.identity !== chat.characterKey ||
     cached.owner !== chat.owner
   ) {
-    return query(requested);
+    return yield* query(requested);
   }
   const remaining = requested.filter((section) => section !== 'quests');
   const result = remaining.length
-    ? await query(remaining)
+    ? yield* query(remaining)
     : {
         capturedAt: cached.capturedAt,
         source: 'WoW addon live API',
@@ -179,13 +193,12 @@ export async function queryCharacterSections(
       quests: { ...cached.quests, capturedAt: cached.capturedAt },
     },
   };
-}
+});
 
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
+/** `value` as an object to read fields of, or an empty one. */
+const record = (value: unknown): { readonly [key: PropertyKey]: unknown } =>
+  Predicate.isObject(value) ? value : {};
+
 const fields = {
   character: ['name', 'realm', 'level', 'class', 'race', 'faction', 'game', 'version', 'build'],
   location: ['zone', 'subzone', 'mapId', 'x', 'y'],
@@ -215,9 +228,9 @@ export function basicGameContext(value: unknown) {
   }
   // Only whether there is a group and its size, so the agent knows to read the
   // members; older addons send no group reading and the key is left out.
-  const group = groupSummary.safeParse(sections.group);
-  if (group.success) {
-    output.group = group.data;
+  const group = decodeGroupSummary(sections.group);
+  if (Option.isSome(group)) {
+    output.group = group.value;
   }
   return {
     capturedAt: typeof input.capturedAt === 'number' ? input.capturedAt : undefined,

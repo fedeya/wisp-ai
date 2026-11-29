@@ -644,14 +644,12 @@ describe('TurnRunner', () => {
         };
         yield* f.run('What next?', 'message', context);
         expect(f.send.mock.calls[0]?.[0]).not.toContain('Private delivery');
-        const live = vi.fn(async () => ({ sections: {} }));
-        const sections = yield* Effect.promise(() =>
-          queryCharacterSections(f.chat, ['quests'], live),
-        );
+        const live = vi.fn(() => Effect.succeed({ sections: {} }));
+        const sections = yield* queryCharacterSections(f.chat, ['quests'], live);
         expect(JSON.stringify(sections)).toContain('Private delivery');
         expect(live).not.toHaveBeenCalled();
         yield* f.run('Another question', 'message2', undefined);
-        yield* Effect.promise(() => queryCharacterSections(f.chat, ['quests'], live));
+        yield* queryCharacterSections(f.chat, ['quests'], live);
         expect(live).toHaveBeenCalledTimes(1);
       }).pipe(Effect.provide(serverLogging)),
   );
