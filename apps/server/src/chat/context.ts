@@ -135,6 +135,14 @@ const turnQuests = new Map<
   }
 >();
 
+/**
+ * Forgets the quest log of the chat's turn once it ended; only a running
+ * turn's tools read it, and a chat's id stays in the map otherwise.
+ */
+export function forgetTurnQuests(chatId: string) {
+  turnQuests.delete(chatId);
+}
+
 // Readings stay in server memory, separate from prompts and persisted chats.
 // A new turn always replaces its reading, even when the snapshot is missing.
 export function rememberTurnQuests(chat: QuestOwner, context: unknown) {

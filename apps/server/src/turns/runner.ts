@@ -38,6 +38,7 @@ import {
   chooseChatModel,
   resolveDefaultModel,
   characterIdentity,
+  forgetTurnQuests,
   rememberTurnQuests,
   turnInput,
   TITLE_INSTRUCTIONS,
@@ -766,6 +767,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             active.delete(id);
           }
           if (ownsTurn()) {
+            // Only a running turn's tools read the quest log it was sent with.
+            forgetTurnQuests(id);
             const now = yield* Clock.currentTimeMillis;
             yield* edit((chat) => {
               const ended = { ...chat, lastActivityAt: now };
