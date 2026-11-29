@@ -15,11 +15,6 @@ import {
 } from '#/turns';
 import { RoutineRepository } from './repo.ts';
 
-interface Dependencies {
-  /** Tells the addon snapshot that the character's routines may have changed. */
-  readonly invalidate: Effect.Effect<void>;
-}
-
 const reads = new Set<RoutineInput['operation']>(['catalog', 'list', 'get']);
 const changes = new Set<RoutineInput['operation']>(['save', 'pause', 'resume', 'remove']);
 
@@ -27,7 +22,7 @@ const changes = new Set<RoutineInput['operation']>(['save', 'pause', 'resume', '
  * The agent's routines, for the working chat of the session that asks. A
  * change the agent asked for finishes even when the turn stops waiting for it.
  */
-export const make = Effect.fnUntraced(function* (deps: Dependencies) {
+export const make = Effect.fnUntraced(function* () {
   const session = yield* SessionState;
   const capabilities = yield* CapabilitySettings;
   const repository = yield* RoutineRepository;
@@ -47,7 +42,6 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     const routines = changes.has(input.operation)
       ? yield* repository.mutate(characterKey, input, chat.id)
       : yield* repository.list(characterKey);
-    yield* deps.invalidate;
     return input.operation === 'catalog'
       ? {
           events: routineEvents,

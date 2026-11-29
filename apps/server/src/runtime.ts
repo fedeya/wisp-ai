@@ -439,15 +439,13 @@ export const makeServer = Effect.fn('Server.make')(
       capabilitySettings: capabilityReads,
       mcpManager,
     });
-    // The agent changed routines or panels the addon snapshot shows.
-    const changed = { invalidate: Effect.suspend(() => publisher.invalidate) };
     const agentConfig = Agent.EngineConfig.of({
       origin: () => agentOrigin,
       token,
     });
     // What the agent's tools ask of the server, besides the game and memory.
-    const agentPorts = Context.make(AgentPanels.Service, yield* PanelsAccess.make(changed)).pipe(
-      Context.add(AgentRoutines.Service, yield* RoutinesAccess.make(changed)),
+    const agentPorts = Context.make(AgentPanels.Service, yield* PanelsAccess.make()).pipe(
+      Context.add(AgentRoutines.Service, yield* RoutinesAccess.make()),
       Context.add(AgentTitle.Service, yield* TitleAccess.make()),
       Context.add(AgentDatabase.Service, yield* TheWoWDB.makeAgentAccess()),
       Context.add(
