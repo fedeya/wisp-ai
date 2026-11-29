@@ -76,8 +76,11 @@ const TITLE_TIMEOUT = Duration.seconds(20);
  */
 const INTERRUPTED_MESSAGE = 'This operation was aborted';
 
-/** A presentation of a turn whose signal aborted, with the reason that signal carried. */
-const signalAborted = new PresentationRejected({ message: INTERRUPTED_MESSAGE });
+/** Why a presentation of an interrupted turn failed, as the model reads it. */
+const REPLY_STOPPED = 'The reply was stopped.';
+
+/** A presentation of a turn that was interrupted. */
+const signalAborted = new PresentationRejected({ message: REPLY_STOPPED });
 
 /** Why a title that ran out of time failed, as `fetch` words a passed deadline. */
 const TITLE_TIMED_OUT_MESSAGE = 'The operation was aborted due to timeout';
@@ -779,7 +782,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         const exit = yield* Effect.exit(
           restore(Effect.raceFirst(body, Deferred.await(stalled))).pipe(
             // Interrupting the turn aborts what the engine and the projection run for it.
-            Effect.onInterrupt(() => abort(INTERRUPTED_MESSAGE)),
+            Effect.onInterrupt(() => abort(REPLY_STOPPED)),
           ),
         );
         if (Exit.isFailure(exit)) {
@@ -841,7 +844,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const interrupt = Effect.fn('TurnRunner.interrupt')(function* (chat: ChatRef) {
     const turn = active.get(chat.id);
     if (turn) {
-      yield* turn.abort(INTERRUPTED_MESSAGE);
+      yield* turn.abort(REPLY_STOPPED);
     }
     yield* FiberMap.remove(turns, chat.id);
   });
