@@ -10,7 +10,7 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect';
-import type { AccountModel } from '../chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import { errorMessage } from '../errors.ts';
 import { ModelConnections } from './connections.ts';
 

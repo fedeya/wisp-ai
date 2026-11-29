@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Message } from '../../../src/chat/chat.ts';
+import type { Message } from '#/session';
 import {
   hideReplyPreview,
   replyContent,

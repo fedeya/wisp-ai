@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Effect, FileSystem } from 'effect';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import type { Chat } from '../src/chat/chat.ts';
+import type { Chat } from '#/session';
 import { openChats, temporaryDatabase, withChats } from './storage-fixture.ts';
 
 function history(): Chat {

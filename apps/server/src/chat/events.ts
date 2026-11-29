@@ -1,5 +1,5 @@
-import type { Chat } from './chat.ts';
-export type { Chat, Message, Activity } from './chat.ts';
+import type { Chat } from '#/session';
+export type { Chat, Message, Activity } from '#/session';
 import { ReplyProjection } from './replies/projection.ts';
 import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { recordContextUsage } from '@wisp/agent/contract/context-usage';

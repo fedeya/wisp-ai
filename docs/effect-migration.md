@@ -366,7 +366,7 @@ merges.
       dependency. Left in `apps/agent`: the zod branch of `ToolDefinition`
       (`tools/tool.ts`) and its handling in `tool_call` and `tool_search`
       (`tools/turn-tools.ts`), which no authored tool uses anymore. Left in
-      `apps/server`: `chat/chat.ts`, `chat/context.ts`, `chat/events.ts`,
+      `apps/server`: `session/chat.ts`, `chat/context.ts`, `chat/events.ts`,
       `game/packet-receiver.ts` and `agent/agent-server.ts`.
 
 ### 2. Platform adapters

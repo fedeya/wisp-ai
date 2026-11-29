@@ -10,6 +10,7 @@ import { ModelFailures } from '../src/models/model-failures.ts';
 import type { Chat } from '../src/chat/events.ts';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
+import type { AccountModel } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import * as Turns from '#/turns';
 import type { TurnRequest } from '#/turns';
@@ -19,7 +20,6 @@ import { RoutineRepository } from '../src/routines/repo.ts';
 import { PanelRepository } from '../src/panels/repo.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { gameEvent } from './game-event-fixture.ts';
-import type { AccountModel } from '../src/chat/chat-model.ts';
 
 const unused = () => Effect.die(new Error('The packet receiver test does not expect this call'));
 

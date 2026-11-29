@@ -1,10 +1,5 @@
-export interface AccountModel {
-  slug: string;
-  displayName: string;
-  efforts: string[];
-  defaultEffort?: string;
-  contextWindow?: number;
-}
+import type { AccountModel } from '#/session';
+
 export interface ChatModel {
   model: string;
   effort: string;

@@ -6,7 +6,7 @@ import { HttpClient, HttpClientRequest } from 'effect/http';
 import { TestClock, TestConsole } from 'effect/testing';
 import * as ChatGPTAuth from '#/auth';
 import * as AppHttpClient from '#/platform/http-client';
-import type { AccountModel } from '../../src/chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 import { serve, signIn } from '../../src/evals/bridge.ts';
 
 type Status = ChatGPTAuth.ChatGPTAuthState['status'];

@@ -24,7 +24,7 @@ import {
   messages as messageTable,
   metadata,
 } from '@wisp/db/schema';
-import { chatSchema, type Chat, type Message } from './chat.ts';
+import { chatSchema, type Chat, type Message } from '#/session';
 import { cancelRunningCalls } from './chat-lifecycle.ts';
 import { isEmptyDraft } from './sessions.ts';
 import { errorMessage } from '../errors.ts';

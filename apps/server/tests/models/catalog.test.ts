@@ -3,7 +3,7 @@ import { Context, Deferred, Effect, Fiber, Layer, Option, Stream } from 'effect'
 import * as ModelCatalog from '../../src/models/catalog.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import { ChatGPTAuthError } from '#/auth';
-import type { AccountModel } from '../../src/chat/chat-model.ts';
+import type { AccountModel } from '#/session';
 
 const model: AccountModel = { slug: 'luna', displayName: 'Luna', efforts: [] };
 
