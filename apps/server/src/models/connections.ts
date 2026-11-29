@@ -2,15 +2,18 @@
 import {
   Context,
   Effect,
+  Equal,
   Layer,
   Option,
   Path,
   Predicate,
+  PubSub,
   Redacted,
   Ref,
   Schema,
   Semaphore,
   Stream,
+  SubscriptionRef,
 } from 'effect';
 import type { FileSystem, Scope } from 'effect';
 import { SecureRandom } from 'effect/crypto';
@@ -31,7 +34,7 @@ import type {
 import { modelReasoningEfforts, modelContextWindow } from '@wisp/agent/models';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import { ChatGPTAuth } from '#/auth';
-import type { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
+import type { ChatGPTAuthError, ChatGPTAuthState, ChatGPTRequestError } from '#/auth';
 import { AppConfig } from '#/platform/config';
 import * as JsonFile from '#/platform/json-file';
 import type { JsonFileError } from '#/platform/json-file';
@@ -187,8 +190,18 @@ export class ModelConnections extends Context.Service<
       ModelConnectionError | ModelRequestError | SecretVaultError,
       Scope.Scope
     >;
+    /**
+     * Each change of where the models come from, from when the stream starts:
+     * a connection saved or removed, or the ChatGPT account signed in, signed
+     * out, switched or no longer usable. A token renewal is not one.
+     */
+    readonly changes: Stream.Stream<void>;
   }
 >()('@wisp/server/models/ModelConnections') {}
+
+/** What of the ChatGPT accounts the models depend on: the account they come from, if any. */
+const modelsAccount = ({ status, activeId }: ChatGPTAuthState) =>
+  status === 'connected' ? Option.some(activeId ?? '') : Option.none();
 
 interface State {
   readonly connections: readonly ConnectionConfig[];
@@ -302,14 +315,14 @@ export type ConnectionServices =
 /**
  * Loads the connections saved in `file` and which of them the vault holds a
  * key for. A file that does not decode fails with a `JsonFileError` and stays
- * as it was.
+ * as it was. What changes the models is watched until the scope closes.
  */
 const make = Effect.fnUntraced(function* (
   file: string,
 ): Effect.fn.Return<
   ModelConnections['Service'],
   JsonFileError | ConnectionsFileError | SecretVaultError,
-  ConnectionServices
+  ConnectionServices | Scope.Scope
 > {
   const vault = yield* SecretVault;
   const chatgpt = yield* ChatGPTAuth;
@@ -335,12 +348,12 @@ const make = Effect.fnUntraced(function* (
       keys.add(connection.id);
     }
   }
-  const state = yield* Ref.make<State>({ connections: saved, keys });
+  const state = yield* SubscriptionRef.make<State>({ connections: saved, keys });
   // Saves and removals change the vault and the file in step, one at a time.
   const writes = yield* Semaphore.make(1);
 
   const find = (id: string) =>
-    Effect.map(Ref.get(state), ({ connections }) =>
+    Effect.map(SubscriptionRef.get(state), ({ connections }) =>
       connections.find((connection) => connection.id === id),
     );
   const get = Effect.fnUntraced(function* (id: string) {
@@ -381,7 +394,7 @@ const make = Effect.fnUntraced(function* (
       Effect.provideContext(files),
       Effect.tapError(() => vault.write(vaultKey(id), previous)),
     );
-    yield* Ref.update(state, (current) => {
+    yield* SubscriptionRef.update(state, (current) => {
       const keys = new Set(current.keys);
       if (Redacted.value(secret)) {
         keys.add(id);
@@ -392,12 +405,12 @@ const make = Effect.fnUntraced(function* (
     });
   });
 
-  const list = Effect.map(Ref.get(state), ({ connections, keys }) =>
+  const list = Effect.map(SubscriptionRef.get(state), ({ connections, keys }) =>
     connections.map((connection) => ({ ...connection, hasKey: keys.has(connection.id) })),
   );
 
   const hasProvider = Effect.gen(function* () {
-    const current = yield* Ref.get(state);
+    const current = yield* SubscriptionRef.get(state);
     return (
       (yield* chatgpt.state).status !== 'signed_out' ||
       current.connections.some(
@@ -411,7 +424,7 @@ const make = Effect.fnUntraced(function* (
     if (!selected) {
       return (yield* chatgpt.state).status === 'connected';
     }
-    const current = yield* Ref.get(state);
+    const current = yield* SubscriptionRef.get(state);
     return current.connections.some(
       (connection) =>
         connection.id === selected.connection &&
@@ -452,7 +465,7 @@ const make = Effect.fnUntraced(function* (
     }
     const secret = yield* credential(input);
     const id = input.id || (yield* random.uuidV4());
-    const { connections } = yield* Ref.get(state);
+    const { connections } = yield* SubscriptionRef.get(state);
     const config = yield* Schema.decodeEffect(connectionConfig)({
       id,
       provider: input.provider,
@@ -478,7 +491,7 @@ const make = Effect.fnUntraced(function* (
 
   const remove = Effect.fn('ModelConnections.remove')(function* (id: string) {
     yield* get(id);
-    const { connections } = yield* Ref.get(state);
+    const { connections } = yield* SubscriptionRef.get(state);
     yield* persist(
       id,
       Redacted.make(''),
@@ -487,7 +500,7 @@ const make = Effect.fnUntraced(function* (
   }, writes.withPermits(1));
 
   const models = Effect.gen(function* () {
-    const current = yield* Ref.get(state);
+    const current = yield* SubscriptionRef.get(state);
     const configured = current.connections
       .filter((c) => usable(current, c))
       .flatMap((c) =>
@@ -780,6 +793,24 @@ const make = Effect.fnUntraced(function* (
     );
   });
 
+  // Both are subscribed before this returns, so no change is missed.
+  const changed = yield* PubSub.unbounded<void>();
+  yield* SubscriptionRef.changes(state).pipe(
+    // The first element is the state when the stream starts.
+    Stream.drop(1),
+    Stream.runForEach(() => PubSub.publish(changed, undefined)),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  const account = yield* Ref.make(modelsAccount(yield* chatgpt.state));
+  yield* chatgpt.changes.pipe(
+    Stream.map(modelsAccount),
+    Stream.filterEffect((next) =>
+      Ref.getAndSet(account, next).pipe(Effect.map((previous) => !Equal.equals(previous, next))),
+    ),
+    Stream.runForEach(() => PubSub.publish(changed, undefined)),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
   return ModelConnections.of({
     list,
     hasProvider,
@@ -794,6 +825,7 @@ const make = Effect.fnUntraced(function* (
     test,
     discover,
     forward,
+    changes: Stream.fromPubSub(changed),
   });
 });
 

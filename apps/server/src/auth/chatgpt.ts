@@ -14,6 +14,7 @@ import {
   Ref,
   Schema,
   Scope,
+  Stream,
   SubscriptionRef,
 } from 'effect';
 import { Digest, Mac, SecureRandom } from 'effect/crypto';
@@ -219,6 +220,8 @@ export class ChatGPTAuth extends Context.Service<
   ChatGPTAuth,
   {
     readonly state: Effect.Effect<ChatGPTAuthState>;
+    /** The state after each change of the accounts or the sign-in, from when the stream starts. */
+    readonly changes: Stream.Stream<ChatGPTAuthState>;
     /**
      * Starts a browser sign-in and returns the page to open. Without a
      * `profileId` it signs in to the active account, or the last one saved;
@@ -824,6 +827,11 @@ const make = Effect.fnUntraced(function* (directory: string) {
 
   return ChatGPTAuth.of({
     state,
+    changes: SubscriptionRef.changes(ref).pipe(
+      // The first element is the state when the stream starts.
+      Stream.drop(1),
+      Stream.mapEffect(() => state),
+    ),
     beginSignIn,
     cancel,
     select,

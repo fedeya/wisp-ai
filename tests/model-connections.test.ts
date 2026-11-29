@@ -1,7 +1,18 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { afterEach, expect, it, layer, vi } from '@effect/vitest';
-import { Context, Effect, FileSystem, Layer, Path, Redacted, Schema } from 'effect';
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  PubSub,
+  Queue,
+  Redacted,
+  Schema,
+  Stream,
+} from 'effect';
 import { FetchHttpClient, Headers as HttpHeaders, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';
 import * as ModelConnections from '@wisp/server/models/connections';
@@ -36,20 +47,25 @@ interface ChatGPTControl {
   authorized: (
     request: HttpClientRequest.HttpClientRequest,
   ) => Effect.Effect<HttpClientResponse.HttpClientResponse>;
+  /** Each change of the account, as `status` and `activeId` say after it. */
+  readonly changed: PubSub.PubSub<void>;
+  activeId: string | null;
 }
 
-const chatgptLayer = (control: ChatGPTControl) =>
-  Layer.succeed(
+const chatgptLayer = (control: ChatGPTControl) => {
+  const state = Effect.sync(() => ({
+    status: control.status,
+    revision: 0,
+    activeId: control.activeId,
+    account: null,
+    message: '',
+    profiles: [],
+  }));
+  return Layer.succeed(
     ChatGPTAuth,
     ChatGPTAuth.of({
-      state: Effect.sync(() => ({
-        status: control.status,
-        revision: 0,
-        activeId: null,
-        account: null,
-        message: '',
-        profiles: [],
-      })),
+      state,
+      changes: Stream.fromPubSub(control.changed).pipe(Stream.mapEffect(() => state)),
       beginSignIn: () => Effect.die('Unused in these tests'),
       cancel: Effect.void,
       select: () => Effect.die('Unused in these tests'),
@@ -62,6 +78,7 @@ const chatgptLayer = (control: ChatGPTControl) =>
       authorized: (request) => Effect.suspend(() => control.authorized(request)),
     }),
   );
+};
 
 const vaultLayer = (secrets: Map<string, string>) =>
   Layer.succeed(
@@ -91,6 +108,8 @@ const fixture = Effect.fnUntraced(function* () {
     models: [],
     accessTokenCalls: 0,
     authorized: () => Effect.die('Unused in this test'),
+    changed: yield* PubSub.unbounded<void>(),
+    activeId: null,
   };
   const open = Effect.fnUntraced(function* () {
     const context = yield* Layer.build(
@@ -269,6 +288,60 @@ layer(testLayer)('ModelConnections', (it) => {
         defaultEffort: 'provider-default',
       });
     }),
+  );
+
+  it.effect(
+    'announces a saved or removed connection, and a change of the ChatGPT account the models come from',
+    () =>
+      Effect.gen(function* () {
+        const { manager, chatgpt } = yield* fixture();
+        const changes = yield* Queue.unbounded<void>();
+        yield* manager.changes.pipe(
+          Stream.runForEach(() => Queue.offer(changes, undefined)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const heard = Effect.yieldNow.pipe(
+          Effect.repeat({ times: 5 }),
+          Effect.andThen(Queue.clear(changes)),
+          Effect.map((all) => all.length),
+        );
+        const { id } = yield* save(manager, {
+          provider: 'openai',
+          name: 'OpenAI',
+          apiKey: 'key',
+          models: [{ id: 'gpt-5' }],
+        });
+        expect(yield* heard).toBe(1);
+        // Checking or discovering a connection changes nothing.
+        yield* check(manager, {
+          provider: 'compatible',
+          name: 'Local',
+          baseURL: 'http://localhost:1234/v1',
+          models: [],
+        }).pipe(Effect.ignore);
+        expect(yield* heard).toBe(0);
+        yield* manager.remove(id);
+        expect(yield* heard).toBe(1);
+        // Signed in: the account's models join.
+        chatgpt.status = 'connected';
+        chatgpt.activeId = 'first';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(1);
+        // A token renewal or a new message leaves the models as they were.
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(0);
+        // Another account, then signed out.
+        chatgpt.activeId = 'second';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(1);
+        chatgpt.status = 'signed_out';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(1);
+        // Still no account models while signed out, whichever is active.
+        chatgpt.activeId = 'first';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(0);
+      }).pipe(withFetch(unreachable)),
   );
 
   it.effect(

@@ -1,5 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Ref, Scope, Stream } from 'effect';
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Ref, Scope } from 'effect';
 import { AccountOperations, accountsLayer } from '#/auth';
 import { errorMessage } from '#/platform/errors';
 import { Lifecycle, layer as lifecycleLayer } from '#/platform/lifecycle';
@@ -37,16 +37,9 @@ const open = Effect.fnUntraced(function* (options: { activeTurn?: boolean } = {}
     scope,
   );
   const operations = Context.get(context, AccountOperations);
-  // Counts the operations it announces.
-  const announced = yield* Ref.make(0);
-  yield* operations.completed.pipe(
-    Stream.runForEach(() => Ref.update(announced, (count) => count + 1)),
-    Effect.forkIn(scope, { startImmediately: true }),
-  );
   return {
     scope,
     operations,
-    announced,
     stopping: Context.get(context, Lifecycle).stopping,
     settings: Context.get(context, Settings),
   };
@@ -55,14 +48,9 @@ const open = Effect.fnUntraced(function* (options: { activeTurn?: boolean } = {}
 const refusal = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.map(Effect.flip(effect), errorMessage);
 
-it.effect('runs one account operation at a time and announces it once it settles', () =>
+it.effect('runs one account operation at a time', () =>
   Effect.gen(function* () {
     const { scope, operations } = yield* open();
-    const announced = yield* operations.completed.pipe(
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkChild({ startImmediately: true }),
-    );
     const finish = yield* Deferred.make<string>();
     const first = yield* operations.run(Deferred.await(finish)).pipe(Effect.forkChild);
     yield* Effect.yieldNow;
@@ -78,7 +66,6 @@ it.effect('runs one account operation at a time and announces it once it settles
     expect(yield* Fiber.join(first)).toBe('done');
     yield* Fiber.join(closing);
     expect(yield* operations.busy).toBe(false);
-    yield* Fiber.join(announced);
   }),
 );
 
@@ -109,19 +96,6 @@ it.effect('refuses while a turn runs or the server stops', () =>
     yield* stopping.open;
     expect(yield* refusal(operations.run(Effect.succeed(1)))).toMatch(/Wait/);
     expect(yield* refusal(operations.saveModel('model'))).toBe('Wisp is stopping.');
-    yield* Scope.close(scope, Exit.void);
-  }),
-);
-
-it.effect('announces nothing when the server stopped during the operation', () =>
-  Effect.gen(function* () {
-    const { scope, operations, stopping, announced } = yield* open();
-    expect(
-      yield* refusal(operations.run(stopping.open.pipe(Effect.andThen(Effect.fail('failed'))))),
-    ).toBe('failed');
-    expect(yield* operations.busy).toBe(false);
-    yield* Effect.yieldNow;
-    expect(yield* Ref.get(announced)).toBe(0);
     yield* Scope.close(scope, Exit.void);
   }),
 );

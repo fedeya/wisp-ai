@@ -25,6 +25,7 @@ const connectionsLayer = (load: Effect.Effect<AccountModel[], ChatGPTAuthError>)
       test: () => Effect.die('Unused'),
       discover: () => Effect.die('Unused'),
       forward: () => Effect.die('Unused'),
+      changes: Stream.never,
     }),
   );
 

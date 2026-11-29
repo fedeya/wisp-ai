@@ -101,7 +101,6 @@ const doubles = Layer.unwrap(
         AccountOperations.of({
           busy: Effect.succeed(false),
           run: (operation) => record('account').pipe(Effect.andThen(operation)),
-          completed: Stream.empty,
           saveModel: (model) => record('saveModel ' + model),
         }),
       ),

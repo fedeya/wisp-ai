@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Context, Effect, Fiber, FiberSet, Layer, PubSub, Ref, Stream } from 'effect';
+import { Context, Effect, Fiber, FiberSet, Layer, Ref } from 'effect';
 import { HostOperationError } from '#/platform/errors';
 import { Lifecycle } from '#/platform/lifecycle';
 import { SessionState } from '#/session';
@@ -22,8 +22,6 @@ export class AccountOperations extends Context.Service<
     readonly run: <A, E, R>(
       operation: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | HostOperationError, R>;
-    /** Each account change that finished, failed or not, while Wisp was not stopping. */
-    readonly completed: Stream.Stream<void>;
     /** Saves the default model; fails while Wisp is stopping. */
     readonly saveModel: (model: string) => Effect.Effect<void, HostOperationError>;
   }
@@ -39,7 +37,6 @@ export const layer = Layer.effect(
     const session = yield* SessionState;
     const settings = yield* Settings;
     const running = yield* Ref.make(false);
-    const finished = yield* PubSub.unbounded<void>();
     const operations = yield* FiberSet.make<unknown, unknown>();
     // Closing waits for the running operation to settle.
     yield* Effect.addFinalizer(() => FiberSet.awaitEmpty(operations));
@@ -47,13 +44,7 @@ export const layer = Layer.effect(
     const activeTurn = Effect.map(session.get, ({ chats }) =>
       chats.some((chat) => chat.status === 'working'),
     );
-    const settle = Ref.set(running, false).pipe(
-      Effect.andThen(
-        Effect.suspend(() =>
-          stopping.isOpen() ? Effect.void : Effect.asVoid(PubSub.publish(finished, undefined)),
-        ),
-      ),
-    );
+    const settle = Ref.set(running, false);
 
     const run = Effect.fn('AccountOperations.run')(function* <A, E, R>(
       operation: Effect.Effect<A, E, R>,
@@ -93,7 +84,6 @@ export const layer = Layer.effect(
     return AccountOperations.of({
       busy: Ref.get(running),
       run,
-      completed: Stream.fromPubSub(finished),
       saveModel,
     });
   }),
