@@ -44,11 +44,11 @@ export function judgeModel(origin: string, token: string, model: string) {
   const effort = process.env.WISP_GRADE_EFFORT || 'medium';
   return wrapLanguageModel({
     model: Effect.runSync(
-      connectionModel(
-        { model, effort },
-        evalModelHost({ origin, token }).send,
-        Effect.succeed(false),
-      ),
+      connectionModel({
+        selected: { model, effort },
+        send: evalModelHost({ origin, token }).send,
+        webSearchEnabled: Effect.succeed(false),
+      }),
     ),
     middleware: {
       specificationVersion: 'v4',

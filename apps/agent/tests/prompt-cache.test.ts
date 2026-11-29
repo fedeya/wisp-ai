@@ -82,18 +82,18 @@ test('an Anthropic connection sends the breakpoints as cache_control', async () 
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('The test server has no port.');
     const origin = 'http://127.0.0.1:' + address.port;
-    const model = testModel(
-      {
+    const model = testModel({
+      selected: {
         model: 'anthropic/claude-test',
         effort: 'provider-default',
         connectionId: '00000000-0000-4000-8000-000000000000',
         provider: 'anthropic',
         modelId: 'claude-test',
       },
-      fetchSend(origin),
-      searchEnabled(false),
-      'cache-key',
-    );
+      send: fetchSend(origin),
+      webSearchEnabled: searchEnabled(false),
+      cacheKey: 'cache-key',
+    });
     await generateText({
       model,
       instructions: 'Instructions',
