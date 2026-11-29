@@ -128,7 +128,10 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
               other: found.filter((entry) => entry.kind === 'other').map((entry) => entry.reading),
             },
           };
-        }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(inspectionResults.gear_candidates))),
+        }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(inspectionResults.gear_candidates)),
+          Effect.mapError((cause) => new HostError({ cause })),
+        ),
     });
     const engine = make(
       agentLayer.pipe(

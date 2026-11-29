@@ -12,7 +12,9 @@ export class HostError extends Schema.TaggedError<HostError>()('HostError', {
 /** Any value as JSON, or none when it has no JSON form (a cycle, a BigInt, a function). */
 const asJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
-export function errorText(error: unknown) {
+/** A failure as the model reads it: a `HostError` reads as the error it carries. */
+export function errorText(error: unknown): string {
+  if (error instanceof HostError) return errorText(error.cause);
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
   if (error === null || error === undefined) return 'The response failed.';

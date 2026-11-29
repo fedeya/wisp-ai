@@ -2,7 +2,8 @@
 import { Effect } from 'effect';
 import { Service as Game } from '../contract/game.ts';
 import type { CharacterSections, GameAction, ItemSourcesInput } from '../contract/game.ts';
-import { interruptAfter, toolError } from './tool.ts';
+import type { HostError } from '../contract/errors.ts';
+import { hostToolError, interruptAfter } from './tool.ts';
 import type { ToolContext } from './tool.ts';
 
 export const readCharacter = (ctx: ToolContext, sections: CharacterSections, refresh?: boolean) =>
@@ -19,6 +20,6 @@ export const runGameAction = (ctx: ToolContext, action: GameAction) =>
  * call still running after `timeout` milliseconds is interrupted.
  */
 export const runGame = <A>(
-  call: (game: Game['Service']) => Effect.Effect<A, Error>,
+  call: (game: Game['Service']) => Effect.Effect<A, HostError>,
   timeout = 35_000,
-) => Effect.flatMap(Game, call).pipe(Effect.mapError(toolError), interruptAfter(timeout));
+) => Effect.flatMap(Game, call).pipe(Effect.mapError(hostToolError), interruptAfter(timeout));

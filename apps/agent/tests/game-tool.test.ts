@@ -2,6 +2,7 @@ import { expect, it } from '@effect/vitest';
 import { Effect, Exit, Fiber, Layer } from 'effect';
 import { TestClock } from 'effect/testing';
 import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
+import { HostError } from '../src/contract/errors.ts';
 import { runGame } from '../src/tools/game-tool.ts';
 
 const game = (access: Partial<Game['Service']>) =>
@@ -15,6 +16,20 @@ it.effect('a game failure is the message the model reads', () =>
       message: 'No active connection for this character',
     });
   }).pipe(Effect.provide(game({}))),
+);
+
+it.effect('a failure the host reports reads as the message of the error it carries', () =>
+  Effect.gen(function* () {
+    const failure = yield* Effect.flip(runGame((access) => access.readTarget('session', {})));
+    expect(failure).toMatchObject({ _tag: 'ToolError', message: 'The addon did not answer' });
+  }).pipe(
+    Effect.provide(
+      game({
+        readTarget: () =>
+          Effect.fail(new HostError({ cause: new Error('The addon did not answer') })),
+      }),
+    ),
+  ),
 );
 
 it.effect('a game call still running after its budget is interrupted', () =>

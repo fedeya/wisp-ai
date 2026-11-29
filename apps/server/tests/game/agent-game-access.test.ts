@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import type { GameCall } from '@wisp/wow-bridge';
 import { make as makeGameAccess } from '../../src/game/agent-game-access.ts';
 import { newChat } from '#/chat';
+import { failureText } from '../failure-text.ts';
 
 const workingChat = (proactive = false) => ({
   ...newChat('chat', 'addon'),
@@ -36,8 +37,8 @@ test('actions run without a character identity and add the expected character wh
       status: 'completed',
     });
   }
-  await expect(Effect.runPromise(game.runGameAction('automatic', waypoint))).rejects.toThrow(
-    'Automatic suggestions cannot change',
+  await expect(failureText(game.runGameAction('automatic', waypoint))).resolves.toBe(
+    'Automatic suggestions cannot change settings, memory, panels, macros or map markers',
   );
   expect(
     request.mock.calls.map(([input]) =>
@@ -58,8 +59,8 @@ test('raw loot reads require the dungeon loot capability', async () => {
     mcpManager: { call: vi.fn() },
   });
   const inspection = { kind: 'gear_candidates' as const, args: { itemIds: [14149] } };
-  await expect(Effect.runPromise(game.readGearCandidates('eve', inspection.args))).rejects.toThrow(
-    'disabled',
+  await expect(failureText(game.readGearCandidates('eve', inspection.args))).resolves.toBe(
+    'This tool is disabled in Settings',
   );
   expect(requestGame).not.toHaveBeenCalled();
   allowed = true;
@@ -141,7 +142,9 @@ test('game inspection methods validate their readings and keep addon failure rep
     mcpManager: { call: vi.fn() },
   });
   const readGear = () => Effect.runPromise(game.readGearCandidates('eve', { itemIds: [14149] }));
-  await expect(readGear()).rejects.toThrow('number');
+  await expect(
+    failureText(game.readGearCandidates('eve', { itemIds: [14149] })),
+  ).resolves.toContain('number');
   await expect(Effect.runPromise(game.readTarget('eve', {}))).resolves.toEqual(failure);
   await expect(Effect.runPromise(game.readTarget('eve', {}))).resolves.toMatchObject({
     status: 'available',

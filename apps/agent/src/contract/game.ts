@@ -1,5 +1,6 @@
 // @effect-migrated
 import { Context, Effect, Schema } from 'effect';
+import { HostError } from './errors.ts';
 import type { GameAction } from './game-actions.ts';
 export type { GameAction } from './game-actions.ts';
 import type { characterSections, itemSourcesInput } from './game-inspection.ts';
@@ -18,7 +19,7 @@ export type ItemSourcesInput = typeof itemSourcesInput.Encoded;
 type InspectionOperation<K extends GameInspection['kind']> = (
   session: string,
   args: Extract<GameInspection, { kind: K }>['args'],
-) => Effect.Effect<InspectionResult<K>, Error>;
+) => Effect.Effect<InspectionResult<K>, HostError>;
 
 export class Service extends Context.Service<
   Service,
@@ -27,7 +28,7 @@ export class Service extends Context.Service<
       session: string,
       sections: CharacterSections,
       refresh?: boolean,
-    ) => Effect.Effect<GameReading, Error>;
+    ) => Effect.Effect<GameReading, HostError>;
     readonly readSettings: InspectionOperation<'settings'>;
     readonly findNpcLocations: InspectionOperation<'npc_locations'>;
     readonly readQuestieQuest: InspectionOperation<'questie_quest'>;
@@ -57,12 +58,13 @@ export class Service extends Context.Service<
     itemSources: (
       session: string,
       input: ItemSourcesInput,
-    ) => Effect.Effect<ItemSourcesResult, Error>;
-    runGameAction: (session: string, action: GameAction) => Effect.Effect<GameReading, Error>;
+    ) => Effect.Effect<ItemSourcesResult, HostError>;
+    runGameAction: (session: string, action: GameAction) => Effect.Effect<GameReading, HostError>;
   }
 >()('@wisp/agent/Game') {}
 
-const unavailable = () => Effect.fail(new Error('No active connection for this character'));
+const unavailable = () =>
+  Effect.fail(new HostError({ cause: new Error('No active connection for this character') }));
 export const unavailableGameAccess = Service.of({
   readCharacter: unavailable,
   readSettings: unavailable,
