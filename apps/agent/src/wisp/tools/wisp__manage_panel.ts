@@ -18,7 +18,7 @@ export default enabledTool(
     label: { start: () => 'Managing panels', complete: () => 'Managed panels' },
     execute: (input, ctx) =>
       Effect.flatMap(Panels.Service, (panels) => panels.manage(ctx.session.id, input)).pipe(
-        hostDeadline(35_000),
+        hostDeadline("Wisp's panels", 35_000),
         Effect.mapError(hostToolError),
       ),
   }),

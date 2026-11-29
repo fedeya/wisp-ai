@@ -27,6 +27,6 @@ export default enabledTool(
     execute: (args, ctx) =>
       Effect.flatMap(Database.Service, (database) =>
         database.query(ctx.session.id, { operation: 'get', ...args }),
-      ).pipe(hostDeadline(35_000), Effect.mapError(hostToolError)),
+      ).pipe(hostDeadline('TheWoWDB', 35_000), Effect.mapError(hostToolError)),
   }),
 );

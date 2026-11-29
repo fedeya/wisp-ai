@@ -29,6 +29,6 @@ export default enabledTool(
     execute: (args, ctx) =>
       Effect.flatMap(Simulation.Service, (simulation) =>
         simulation.simulate(ctx.session.id, args),
-      ).pipe(hostDeadline(85000), Effect.mapError(hostToolError)),
+      ).pipe(hostDeadline('The simulator', 85000), Effect.mapError(hostToolError)),
   }),
 );

@@ -1,6 +1,6 @@
 // @effect-migrated allow=typescript/no-explicit-any: ToolDefinition is invariant in Input and Output (execute and label read them, inputSchema and execute produce them), so a record of differently typed tools erases them with any
 import type { JSONValue, ToolResultPart } from 'ai';
-import { Duration, Effect, JsonSchema, Predicate, Schema, SchemaIssue } from 'effect';
+import { Cause, Duration, Effect, JsonSchema, Predicate, Schema, SchemaIssue } from 'effect';
 import type { SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
 import type * as Game from '../contract/game.ts';
@@ -52,29 +52,25 @@ export const toolDeadline =
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.timeoutOrElse(effect, {
       duration: budget,
-      orElse: () =>
-        Effect.fail(
-          new ToolError({
-            message: subject + ' did not answer within ' + Duration.toSeconds(budget) + ' seconds.',
-          }),
-        ),
+      orElse: () => Effect.fail(new ToolError({ message: unanswered(subject, budget) })),
     });
 
+/** What a call that ran past its budget tells the model: what did not answer, and in how long. */
+const unanswered = (subject: string, budget: Duration.Input) =>
+  subject + ' did not answer within ' + Duration.toSeconds(budget) + ' seconds.';
+
 /**
- * Fails a host call that runs past `budget` with the timeout's own reason, as
- * the bridge request it replaces failed, so the model reads the same message.
+ * Fails a call to a host port that runs past `budget` with a `HostError` whose
+ * timeout says which port did not answer and for how long, as `toolDeadline`
+ * says it for the game and memory. `subject` starts the sentence ("Web search").
  */
 export const hostDeadline =
-  (budget: Duration.Input) =>
+  (subject: string, budget: Duration.Input) =>
   <A, R>(effect: Effect.Effect<A, HostError, R>) =>
     Effect.timeoutOrElse(effect, {
       duration: budget,
       orElse: () =>
-        Effect.fail(
-          new HostError({
-            cause: new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
-          }),
-        ),
+        Effect.fail(new HostError({ cause: new Cause.TimeoutError(unanswered(subject, budget)) })),
     });
 
 /** A tool result shaped for the model, in the AI SDK tool-result form. */
