@@ -137,15 +137,10 @@ export default defineConfig({
     },
     {
       files: [
-        'apps/server/src/auth/**',
-        'apps/server/src/capabilities/**',
-        'apps/server/src/chat/replies/**',
-        'apps/server/src/features/**',
-        'apps/server/src/integrations/search/**',
-        'apps/server/src/memory/**',
-        'apps/server/src/platform/**',
-        'apps/server/src/settings/**',
-        'apps/server/src/telemetry/**',
+        // The server's only node:http imports are NodeHttpServer's listeners
+        // (auth/callback-server.ts, evals/bridge.ts, http/loopback.ts), each
+        // with an inline disable and its reason.
+        'apps/server/src/**',
         'packages/game-data/src/**',
         'packages/releases/src/**',
         'packages/wow-bridge/src/**',
