@@ -256,12 +256,9 @@ const prepareDatabase = Effect.fn('DesktopMigration.prepareDatabase')(function* 
   file: string,
   copiedFrom: string | undefined,
 ) {
-  const storage = Layer.mergeAll(
-    chatRepositoryLayer(
-      copiedFrom === undefined ? {} : { inheritInstanceId: conversationInstanceId(copiedFrom) },
-    ),
-    ProductImport.layer,
-  ).pipe(Layer.provide(Sql.layer(file)));
+  const storage = chatRepositoryLayer(
+    copiedFrom === undefined ? {} : { inheritInstanceId: conversationInstanceId(copiedFrom) },
+  ).pipe(Layer.provideMerge(Sql.layer(file)));
   yield* Effect.gen(function* () {
     if (copiedFrom !== undefined) {
       const chats = yield* ChatRepository;
@@ -269,7 +266,10 @@ const prepareDatabase = Effect.fn('DesktopMigration.prepareDatabase')(function* 
       // Model histories start over; the visible conversations carry over.
       yield* chats.save(loaded.map(({ agentSession: _, ...chat }) => chat));
     }
-    yield* (yield* ProductImport.ProductImport).run;
+    // Building the import's layer runs it, after the chats, on the same connection.
+    yield* ProductImport.ProductImport.useSync(() => undefined).pipe(
+      Effect.provide(ProductImport.layer),
+    );
   }).pipe(Effect.provide(storage), Effect.mapError(storageError));
 });
 

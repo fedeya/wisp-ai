@@ -70,9 +70,9 @@ const importer = (file: string) =>
     Layer.provide(Sql.layer(file)),
     Layer.provide(NodeCrypto.layerSecureRandom),
   );
-/** Runs the legacy import on `file`, as the first store that opens it does. */
+/** Runs the legacy import on `file`, as starting Wisp does; answers whether it imported. */
 const runImport = (file: string) =>
-  Effect.flatMap(ProductImport.ProductImport, (products) => products.run).pipe(
+  ProductImport.ProductImport.useSync((products) => products.importedNow).pipe(
     Effect.provide(importer(file)),
   );
 
@@ -190,7 +190,9 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
           expect(marker(file)).toBeUndefined();
           expect(yield* fs.readFileString(panels)).toBe(invalid);
           yield* fs.writeFileString(panels, JSON.stringify([panel]));
-          yield* runImport(file);
+          expect(yield* runImport(file)).toBe(true);
+          // The next start finds the completion marker.
+          expect(yield* runImport(file)).toBe(false);
           expect(yield* readMemory().pipe(Effect.provide(importer(file)))).toEqual(memory.entries);
         }),
     );
@@ -377,7 +379,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
         import * as ProductImport from '../src/migrations/product-json.ts';
         const [, file, key] = process.argv;
         const edit = Effect.gen(function* () {
-          yield* (yield* ProductImport.ProductImport).run;
+          yield* ProductImport.ProductImport;
           const memory = yield* Memory.MemoryRepository;
           yield* memory.update(
             { slot: 'character', owner: 'mage' },

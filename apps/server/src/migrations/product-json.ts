@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { Context, Effect, FileSystem, Layer, Schema, Semaphore } from 'effect';
-import { SecureRandom } from 'effect/crypto';
+import { Context, Effect, FileSystem, Layer, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { savedRoutine, routineRun } from '@wisp/protocol/routines';
 import { panelContent } from '@wisp/agent/contract/panels';
@@ -129,18 +128,22 @@ const hasDuplicates = (keys: readonly string[]) => new Set(keys).size !== keys.l
 const failed = (cause: unknown) =>
   Effect.fail(new ProductImportError({ message: errorMessage(cause) }));
 
-/** Imports all product domains and their completion marker in one SQLite write transaction. */
-const importProductData = Effect.fn('ProductImport.run')(function* (file: string, db: SqlOrm) {
+/**
+ * Imports all product domains and their completion marker in one SQLite write
+ * transaction; answers whether it did, or found the marker of an earlier import.
+ */
+const importProductData = Effect.fn('ProductImport.import')(function* (file: string, db: SqlOrm) {
   const hasMarker = () =>
     db.select().from(metadata).where(eq(metadata.key, productImportMarker)).get();
-  if (yield* hasMarker()) return;
+  if (yield* hasMarker()) return false;
 
   const { routineRows, runRows, panelRows, memories, markerValue } = yield* readProductFiles(
     file,
   ).pipe(Effect.catchTag(['PlatformError', 'SchemaError', 'UnknownError'], failed));
-  yield* db.$client.withTransaction(
+  return yield* db.$client.withTransaction(
     Effect.gen(function* () {
-      if (yield* hasMarker()) return;
+      // Another process may have imported the files since the first check.
+      if (yield* hasMarker()) return false;
       for (const table of [routines, routineRuns, panels, memoryScopes, memoryEntries]) {
         if (yield* db.select().from(table).get()) {
           return yield* new ProductImportError({
@@ -167,36 +170,37 @@ const importProductData = Effect.fn('ProductImport.run')(function* (file: string
         yield* importMemory(db, { slot, owner }, entries, JSON.stringify(extras));
       }
       yield* db.insert(metadata).values({ key: productImportMarker, value: markerValue });
+      return true;
     }),
   );
 });
 
 /**
  * The one-time import of the routines, panels and memory that Wisp kept in
- * JSON files next to the database before SQLite. The stores run it before
- * they use their tables; it runs one call at a time, and the first call that
- * finds no completion marker imports the files.
+ * JSON files next to the database before SQLite, as a startup step: building
+ * `layer` imports the files unless an earlier start left the completion
+ * marker, so a repository that depends on it finds its tables imported.
  */
 export class ProductImport extends Context.Service<
   ProductImport,
-  { readonly run: Effect.Effect<void, ProductImportError> }
+  {
+    /** Whether this start imported the files; false when an earlier one had. */
+    readonly importedNow: boolean;
+  }
 >()('@wisp/server/migrations/ProductImport') {}
 
+/**
+ * Runs the legacy import on the application database. A failure fails the
+ * layer with a `ProductImportError` and leaves the files and the database as
+ * they were, so the next start tries again.
+ */
 export const layer = Layer.effect(
   ProductImport,
   Effect.gen(function* () {
     const { db, file } = yield* SqlDatabase;
-    const fs = yield* FileSystem.FileSystem;
-    const random = yield* SecureRandom.SecureRandom;
-    const permit = yield* Semaphore.make(1);
-    return ProductImport.of({
-      run: permit.withPermit(
-        importProductData(file, db).pipe(
-          Effect.catchTag(['SqlError', 'EffectDrizzleQueryError'], failed),
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(SecureRandom.SecureRandom, random),
-        ),
-      ),
-    });
+    const importedNow = yield* importProductData(file, db).pipe(
+      Effect.catchTag(['SqlError', 'EffectDrizzleQueryError'], failed),
+    );
+    return ProductImport.of({ importedNow });
   }),
 );

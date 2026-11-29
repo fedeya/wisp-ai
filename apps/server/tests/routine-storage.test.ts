@@ -3,11 +3,14 @@ import { expect, layer } from '@effect/vitest';
 import { Effect, Option, Schema, Tracer } from 'effect';
 import { TestClock } from 'effect/testing';
 import { routineDefinition } from '@wisp/protocol/routines';
+import { panelContent } from '@wisp/agent/contract/panels';
 import { SqlDatabase } from '@wisp/db/sql-database';
+import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '#/routines';
 import { storage, temporaryDatabase } from './storage-fixture.ts';
 
 const decodeDefinition = Schema.decodeUnknownSync(routineDefinition);
+const decodePanel = Schema.decodeUnknownSync(panelContent);
 
 /** A tracer that records the text of every SQL statement the client runs. */
 const recordingTracer = (queries: string[]) => {
@@ -95,6 +98,47 @@ layer(NodeServices.layer)('RoutineRepository with a large history', (it) => {
             "SELECT extras FROM routine_runs WHERE id='old-3'",
           ),
         ).toEqual([{ extras: '{"keep":true}' }]);
+      }).pipe(Effect.provide(storage(file)));
+    }),
+  );
+});
+
+layer(NodeServices.layer)('the legacy JSON import', (it) => {
+  it.effect('runs while the repositories are built, not again on each write', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* Effect.gen(function* () {
+        const routines = yield* RoutineRepository;
+        const panels = yield* PanelRepository;
+        const queries: string[] = [];
+        const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(Effect.withTracer(recordingTracer(queries)));
+        yield* traced(
+          routines.mutate('mage', {
+            operation: 'save',
+            routine: decodeDefinition({
+              id: 'review',
+              title: 'Review',
+              instruction: 'Review spells',
+              triggers: [{ kind: 'interval', seconds: 60 }],
+            }),
+          }),
+        );
+        yield* traced(routines.observe('mage', { event: 'level_up', values: { level: 2 } }));
+        yield* traced(routines.claim('mage'));
+        yield* traced(
+          panels.mutate('mage', {
+            operation: 'save',
+            panel: decodePanel({
+              id: 'goal',
+              title: 'Goal',
+              ui: [{ id: 'card', kind: 'card', title: 'Goal' }],
+            }),
+          }),
+        );
+        expect(queries.length).toBeGreaterThan(0);
+        // The import's completion marker is kept in `metadata`.
+        expect(queries.filter((query) => /"metadata"/i.test(query))).toEqual([]);
       }).pipe(Effect.provide(storage(file)));
     }),
   );
