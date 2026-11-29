@@ -1003,7 +1003,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
       fails the request when the server cannot be switched. Reacting to
       `CapabilitySettings.changes` would save first and only log a failed
       switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425)).
-- [ ] The engine's `send` stream: the server's turn runner,
+- [x] The engine's `send` stream: the server's turn runner,
       `agent/agent-session.ts` and the packet receiver read a turn through
       `send`'s `AsyncIterable` and Promise and `end`'s Promise. Reading
       `AgentEngine.send`'s stream directly would drop `make`'s last
@@ -1011,7 +1011,9 @@ its description; it is added here, with a link to that PR, after the PR merges.
       runner waits for a result, so it is its own PR in `turns/`. The evals
       harness, `engine.test.ts` and `agent-integration.test.ts` open and close
       the engine's scope with `Effect.runSync` and `runPromise`; they could move
-      to `@effect/vitest` with the engine as a scoped layer ([#482](https://github.com/fedeya/wisp-ai/pull/482)).
+      to `@effect/vitest` with the engine as a scoped layer ([#482](https://github.com/fedeya/wisp-ai/pull/482), done in
+      [#523](https://github.com/fedeya/wisp-ai/pull/523)). A turn fails its stream with `TurnFailed`, and one
+      the engine interrupted on its own settles as interrupted, not cancelled.
 - [x] `ModelFailures`: a `Ref`-backed service on `Clock`; `record` and `since`
       are Effects stamped with `Clock.monotonicTimeNanos`, the turn runner takes
       its mark from the same clock, and the tests use `TestClock`. It replaces
