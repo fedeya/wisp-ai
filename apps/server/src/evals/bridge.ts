@@ -3,6 +3,7 @@
 // sign-in and model proxy with a separate data folder, so eval sessions never
 // share or refresh the installed app's tokens. Game tools are eval stubs.
 // eval-bridge.ts runs it.
+// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer takes a node:http server
 import { createServer } from 'node:http';
 import os from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
