@@ -41,6 +41,10 @@ layer(NodeServices.layer, { excludeTestServices: true })((it) => {
         },
       ]);
       expect(parseDiagnostics('.', output)[0]?.file).toBe('src/game-requests.ts');
+      // Suggestions are read but not ratcheted.
+      expect(baselineOf(parseDiagnostics('packages/wow-bridge', output))).toEqual({
+        warning: { 'packages/wow-bridge': { globalErrorInEffectFailure: 1 } },
+      });
     }),
   );
 
@@ -65,7 +69,7 @@ layer(NodeServices.layer, { excludeTestServices: true })((it) => {
   // the baseline alone, and it is lowered after they merge. It typechecks every
   // workspace, which takes some ten seconds.
   it.effect(
-    'no workspace adds Effect language service warnings or suggestions',
+    'no workspace adds Effect language service warnings',
     () =>
       Effect.gen(function* () {
         expect(

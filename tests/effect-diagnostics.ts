@@ -4,16 +4,25 @@ import { fromHere, repositoryRoot, ScoreboardSchema } from './effect-migration.t
 import type { Change, Scoreboard } from './effect-migration.ts';
 
 /**
- * Effect language service ratchet: how many warnings and suggestions each
- * workspace's typecheck reports for each diagnostic. Errors fail `pnpm
- * typecheck`; a warning or suggestion only prints, so its count may drop below
- * the checked-in baseline but not rise.
+ * Effect language service ratchet: how many warnings each workspace's
+ * typecheck reports for each diagnostic. Errors fail `pnpm typecheck`; a
+ * warning only prints, so its count may drop below the checked-in baseline but
+ * not rise. Suggestions are read but not ratcheted: a rule like
+ * `schemaClassMissingBrand` fires on every new tagged error, which the
+ * migration adds on purpose.
  */
 
 const baselineFile = fromHere('./effect-diagnostics-baseline.json');
 
-/** The severities that are counted, each with its own section of the baseline. */
-export const countedSeverities = ['warning', 'suggestion'] as const;
+/** The severities the parser reads from `tsc`'s output. */
+export const severities = ['warning', 'suggestion'] as const;
+export type Severity = (typeof severities)[number];
+
+/**
+ * The severities that are ratcheted, each with its own section of the
+ * baseline. Add `suggestion` here and to `Baseline` to count them too.
+ */
+export const countedSeverities = ['warning'] as const;
 export type CountedSeverity = (typeof countedSeverities)[number];
 
 export type EffectDiagnostic = {
@@ -22,7 +31,7 @@ export type EffectDiagnostic = {
   /** Relative to the repository root, with `/` separators. */
   readonly file: string;
   readonly line: number;
-  readonly severity: CountedSeverity;
+  readonly severity: Severity;
   /** As the language service names it, like `unstableApiUsage`. */
   readonly rule: string;
 };
@@ -72,7 +81,7 @@ export const typecheckProjects = Effect.fnUntraced(function* () {
 
 // Like `src/game-requests.ts(74,35): warning TS377023: Global 'Error' loses … effect(globalErrorInEffectFailure)`.
 const diagnosticLine = /^(.+)\((\d+),\d+\): (warning|suggestion) TS\d+: .* effect\(([A-Za-z]+)\)$/;
-const isCountedSeverity = Schema.is(Schema.Literals(countedSeverities));
+const isSeverity = Schema.is(Schema.Literals(severities));
 
 /**
  * The warnings and suggestions in `tsc`'s plain output, which has one per
@@ -83,7 +92,7 @@ const isCountedSeverity = Schema.is(Schema.Literals(countedSeverities));
 export const parseDiagnostics = (workspace: string, output: string): readonly EffectDiagnostic[] =>
   output.split(/\r?\n/).flatMap((text): EffectDiagnostic[] => {
     const [, file = '', line = '', severity = '', rule = ''] = diagnosticLine.exec(text) ?? [];
-    return isCountedSeverity(severity) && !file.startsWith('../')
+    return isSeverity(severity) && !file.startsWith('../')
       ? [
           {
             workspace,
@@ -128,7 +137,7 @@ export const effectDiagnostics = Effect.fnUntraced(function* () {
 /** Counts by workspace and diagnostic, in workspace order and then by diagnostic. */
 export const countDiagnostics = (
   diagnostics: readonly EffectDiagnostic[],
-  severity: CountedSeverity,
+  severity: Severity,
 ): Scoreboard => {
   const counts = new Map<string, Map<string, number>>();
   for (const diagnostic of diagnostics) {
@@ -149,7 +158,7 @@ export const countDiagnostics = (
 /** A rise and every diagnostic of its rule in its workspace; the new ones are among them. */
 export const describeRise = (
   { workspace, pattern, baseline, current }: Change,
-  severity: CountedSeverity,
+  severity: Severity,
   diagnostics: readonly EffectDiagnostic[],
 ) => {
   const lines = new Map<string, number[]>();
@@ -171,7 +180,6 @@ export const describeRise = (
 /** The baseline's counts, with a section for each counted severity. */
 const Baseline = Schema.Struct({
   warning: ScoreboardSchema,
-  suggestion: ScoreboardSchema,
 });
 export type Baseline = typeof Baseline.Type;
 const BaselineJson = Schema.fromJsonString(Baseline, { space: 2 });
@@ -184,7 +192,6 @@ export const readEffectDiagnosticsBaseline = Effect.fnUntraced(function* () {
 /** Today's counts, as the baseline file stores them. */
 export const baselineOf = (diagnostics: readonly EffectDiagnostic[]): Baseline => ({
   warning: countDiagnostics(diagnostics, 'warning'),
-  suggestion: countDiagnostics(diagnostics, 'suggestion'),
 });
 
 export const writeEffectDiagnosticsBaseline = Effect.fnUntraced(function* (board: Baseline) {

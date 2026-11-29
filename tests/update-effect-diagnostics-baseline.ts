@@ -1,4 +1,4 @@
-// Records today's Effect language service warning and suggestion counts as the
+// Records today's Effect language service warning counts as the
 // new baseline: `pnpm --filter @wisp/tests effect-diagnostics:baseline`, which
 // builds the workspaces first.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
@@ -28,7 +28,7 @@ const baseline = Command.make('effect-diagnostics:baseline', {}, () =>
   }),
 ).pipe(
   Command.withDescription(
-    "Record today's Effect language service warning and suggestion counts as the new baseline",
+    "Record today's Effect language service warning counts as the new baseline",
   ),
 );
 
