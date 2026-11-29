@@ -33,6 +33,7 @@ import {
   rejection,
   type DesktopCallError,
 } from './api/calls';
+import { expireFeedback } from './feedback-expiry';
 import * as ServerLifecycle from './server-lifecycle';
 
 /** A destructive action the player confirms first; the dialog runs `action` with `run`. */
@@ -159,13 +160,6 @@ const states = Stream.callback<DesktopState>((queue) =>
     (unsubscribe) => Effect.sync(unsubscribe),
   ),
 );
-
-/** The feedback on screen while nothing is busy, or null. */
-type ShownFeedback = { readonly feedback: string; readonly failed: boolean } | null;
-const shownFeedback = ({ feedback, failed, busy }: DesktopState): ShownFeedback =>
-  feedback && !busy ? { feedback, failed } : null;
-const sameFeedback = (a: ShownFeedback, b: ShownFeedback) =>
-  a === b || (a !== null && b !== null && a.feedback === b.feedback && a.failed === b.failed);
 
 /** How long a status read may fail quietly while the server starts. */
 const startupGraceMillis = 15_000;
@@ -417,28 +411,6 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       );
     });
 
-    /**
-     * Clears the feedback 5 seconds after it shows (10 after a failure), once
-     * nothing is busy. Another message, or a write starting, starts the wait over.
-     */
-    const expireFeedback = Effect.gen(function* () {
-      const expiry = yield* FiberHandle.make<void, never>();
-      yield* states.pipe(
-        Stream.map(shownFeedback),
-        Stream.changesWith(sameFeedback),
-        Stream.runForEach((shown) =>
-          shown === null
-            ? FiberHandle.clear(expiry)
-            : FiberHandle.run(
-                expiry,
-                Effect.sleep(shown.failed ? '10 seconds' : '5 seconds').pipe(
-                  Effect.andThen(set({ feedback: '' })),
-                ),
-              ),
-        ),
-      );
-    }).pipe(Effect.scoped);
-
     const host = ServerLifecycle.Host.of({
       launchServer,
       pollStatus: Effect.asVoid(startStatusRead),
@@ -461,7 +433,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       /** Runs the server lifecycle until the session is disposed. */
       mount: Effect.all(
         [
-          expireFeedback,
+          expireFeedback(states, set({ feedback: '' })),
           native
             ? ServerLifecycle.run.pipe(Effect.provideService(ServerLifecycle.Host, host))
             : set({ loading: false }),
