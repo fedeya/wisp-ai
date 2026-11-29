@@ -12,7 +12,7 @@ import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { ModelCatalog, ModelConnections } from '#/models';
 import type { RoutineRepository } from '../routines/repo.ts';
 import type { PanelRepository } from '../panels/repo.ts';
-import type { MemoryRepository } from '../memory/repo.ts';
+import type { MemoryRepository } from '#/memory';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
   characterIdentity,

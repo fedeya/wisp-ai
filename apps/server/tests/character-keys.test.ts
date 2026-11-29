@@ -9,7 +9,7 @@ import type { Panel } from '@wisp/agent/contract/panels';
 import { CharacterKeys, adoptCharacterKey } from '../src/chat/character-keys.ts';
 import { createCharacterAdoption } from '../src/chat/character-adoption.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { importMemory, MemoryRepository } from '../src/memory/repo.ts';
+import { importMemory, MemoryRepository } from '#/memory';
 import { PanelRepository } from '../src/panels/repo.ts';
 import { encodeRoutine, encodeRun } from '../src/routines/routine-record.ts';
 import { initialSession, SessionState } from '#/session';

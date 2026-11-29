@@ -13,7 +13,7 @@ import { savedRoutine } from '@wisp/protocol/routines';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
 import * as Sql from '@wisp/db/sql-database';
 import { ChatRepository, newChat } from '#/chat';
-import * as Memory from '../src/memory/repo.ts';
+import * as Memory from '#/memory';
 import * as ProductImport from '../src/migrations/product-json.ts';
 import { PanelRepository } from '../src/panels/repo.ts';
 import { RoutineRepository } from '../src/routines/repo.ts';
@@ -66,7 +66,7 @@ const memoryName = sha256(JSON.stringify([memory.slot, memory.owner])) + '.json'
 
 /** The legacy import and memory alone on a connection to `file`, so a failed import fails no store. */
 const importer = (file: string) =>
-  Layer.merge(ProductImport.layer, Memory.layer).pipe(
+  Layer.merge(ProductImport.layer, Memory.repositoryLayer).pipe(
     Layer.provide(Sql.layer(file)),
     Layer.provide(NodeCrypto.layerSecureRandom),
   );
