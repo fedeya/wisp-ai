@@ -28,6 +28,13 @@ const definition = (id: string) =>
 const panel = (id: string) =>
   decodePanel({ id, title: id, ui: [{ id: 'card', kind: 'card', title: id }] });
 
+/** A panel of ten text components, each holding `text`. */
+const content = (text: string) => ({
+  id: 'big',
+  title: 'Big',
+  ui: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, kind: 'text', text })),
+});
+
 /** Runs `sql` on the connection the repositories share, as another writer would. */
 const exec = (sql: string) =>
   Effect.flatMap(SqlDatabase, ({ db }) => db.$client.unsafe(sql)).pipe(Effect.asVoid);
@@ -168,11 +175,6 @@ describe('damaged saved rows', () => {
         Effect.gen(function* () {
           const panels = yield* PanelRepository;
           // The limit counts the panel's content; the stored character and time are not part of it.
-          const content = (text: string) => ({
-            id: 'big',
-            title: 'Big',
-            ui: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, kind: 'text', text })),
-          });
           let text = 'x'.repeat(2700);
           while (
             JSON.stringify({ ...content(text), references: {}, bindings: [] }).length < 27_990
