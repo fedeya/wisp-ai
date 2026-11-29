@@ -65,6 +65,20 @@ it('presentations give the refinement messages zod gave', () => {
   }
 });
 
+it('presentations only accept references declared under their own key', () => {
+  const message = 'Declare the component reference in references.';
+  const outcomes = ['toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf'].map((name) => {
+    const nodes = [{ id: 'r', kind: 'reference', reference: name }];
+    const undeclared = present({ nodes });
+    return {
+      name,
+      undeclared: Exit.isFailure(undeclared) && String(undeclared).includes(message),
+      declared: Exit.isSuccess(present({ nodes, references: { [name]: spell } })),
+    };
+  });
+  expect(outcomes.filter((o) => !o.undeclared || !o.declared)).toEqual([]);
+});
+
 it('references reject bad keys and inconsistent payloads', () => {
   for (const key of ['__proto__', 'constructor', '1st', 'a b', 'x'.repeat(65)]) {
     expect(Exit.isFailure(present({ references: { [key]: spell } })), key).toBe(true);

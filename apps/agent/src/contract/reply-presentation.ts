@@ -29,7 +29,7 @@ function presentationError(value: typeof presentationFields.Type): string | unde
     if (error) {
       return error;
     }
-    if (node.kind === 'reference' && !value.references[node.reference]) {
+    if (node.kind === 'reference' && !Object.hasOwn(value.references, node.reference)) {
       return 'Declare the component reference in references.';
     }
     seen.add(node.id);
