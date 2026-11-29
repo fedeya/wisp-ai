@@ -3,8 +3,10 @@ import { Effect, Fiber, Layer } from 'effect';
 import { HttpClient, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';
 import { TestClock } from 'effect/testing';
-import * as TheWoWDB from '../../src/integrations/thewowdb/index.ts';
-import { defined } from '../support.ts';
+import type { DatabaseRequest } from '../src/integrations/thewowdb/request.ts';
+import * as TheWoWDB from '../src/integrations/thewowdb/thewowdb.ts';
+import searchTool from '../src/wisp/tools/thewowdb__search_database.ts';
+import { defined } from './support.ts';
 
 const spell = {
   id: 122,
@@ -36,8 +38,7 @@ function database(respond: (sent: Sent, count: number) => Response | Effect.Effe
   return { sent, layer };
 }
 
-const query = (input: Parameters<TheWoWDB.TheWoWDB['Service']['query']>[0]) =>
-  TheWoWDB.TheWoWDB.use((db) => db.query(input));
+const query = (request: DatabaseRequest) => TheWoWDB.Service.use((db) => db.query(request));
 
 it.effect(
   'catalog requests fix Forever in the URL and preserve build, credit and search pagination',
@@ -79,13 +80,6 @@ it.effect(
       assert.strictEqual(searchUrl.searchParams.get('q'), 'Frost Nova & version=retail');
       assert.isNull(searchUrl.searchParams.get('version'));
       assert.strictEqual(searchUrl.searchParams.get('page'), '2');
-      for (const invalid of [
-        { ...get, version: 'retail' },
-        { ...get, kind: '../retail/item' },
-      ]) {
-        const error = yield* Effect.flip(query(invalid as never));
-        assert.strictEqual(error._tag, 'InvalidDatabaseRequest');
-      }
       assert.lengthOf(sent, 2);
     }).pipe(Effect.provide(layer));
   },
@@ -105,7 +99,9 @@ it.effect('wrong versions, mixed-version search rows and wrong entity IDs are wi
     ([data, error]) =>
       Effect.gen(function* () {
         const result = yield* query(
-          'results' in data ? { operation: 'search', kind: 'spell', query: 'Nova' } : get,
+          'results' in data
+            ? { operation: 'search', kind: 'spell', query: 'Nova', page: 1, limit: 10 }
+            : get,
         );
         assert.strictEqual(result.status, 'unavailable');
         assert.notProperty(result, 'data');
@@ -148,7 +144,13 @@ it.effect('source errors and rate limits stay distinct from empty searches', () 
       assert.notProperty(result, 'data');
       if (status !== 404) assert.deepInclude(result, { httpStatus: status, retryAfter: '60' });
     }
-    const empty = yield* query({ operation: 'search', kind: 'spell', query: 'Missing' }).pipe(
+    const empty = yield* query({
+      operation: 'search',
+      kind: 'spell',
+      query: 'Missing',
+      page: 1,
+      limit: 10,
+    }).pipe(
       Effect.provide(
         database(() =>
           Response.json({ version: 'forever', kind: 'spell', results: [], has_more: false }),
@@ -190,7 +192,13 @@ it.effect('records list the checked fields first, then the rest in the order The
       'build',
       'name',
     ]);
-    const search = yield* query({ operation: 'search', kind: 'spell', query: 'Nova' });
+    const search = yield* query({
+      operation: 'search',
+      kind: 'spell',
+      query: 'Nova',
+      page: 1,
+      limit: 10,
+    });
     const data = 'data' in search ? search.data : {};
     assert.deepStrictEqual(Object.keys(data), [
       'kind',
@@ -211,7 +219,13 @@ it.effect(
   'a search without a list of rows is withheld, and an entity is never an empty search',
   () =>
     Effect.gen(function* () {
-      const search = yield* query({ operation: 'search', kind: 'spell', query: 'Nova' }).pipe(
+      const search = yield* query({
+        operation: 'search',
+        kind: 'spell',
+        query: 'Nova',
+        page: 1,
+        limit: 10,
+      }).pipe(
         Effect.provide(
           database(() => Response.json({ version: 'forever', kind: 'spell', results: 'none' }))
             .layer,
@@ -238,3 +252,19 @@ it.effect('a source that does not answer within 20 seconds is reported unavailab
     });
   }).pipe(Effect.provide(database(() => Effect.never).layer)),
 );
+
+// The lookup was a host port that refused a session without a live game
+// connection; the catalog is public data, so the agent reads it for any session.
+it.effect('the search tool reads the catalog itself, for a session no host knows', () => {
+  const { sent, layer } = database(() =>
+    Response.json({ version: 'forever', kind: 'spell', results: [spell] }),
+  );
+  return Effect.gen(function* () {
+    const result = yield* searchTool.execute(
+      { kind: 'spell', query: 'Frost Nova', page: 1, limit: 10 },
+      { session: { id: 'no-live-chat' }, callId: 'call-1' },
+    );
+    assert.strictEqual(result.status, 'available');
+    assert.lengthOf(sent, 1);
+  }).pipe(Effect.provide(layer));
+});

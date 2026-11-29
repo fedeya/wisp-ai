@@ -26,6 +26,7 @@ import * as MemoryHistory from './session/memory-history.ts';
 import * as SessionHistory from './session/session-history.ts';
 import type { HistoryError } from './session/session-history.ts';
 import { TurnToolbox } from './execution/turn-toolbox.ts';
+import * as TheWoWDB from './integrations/thewowdb/thewowdb.ts';
 import * as WebFetch from './integrations/web/web-fetch.ts';
 import * as Wisp from './wisp/wisp-agent.ts';
 
@@ -144,7 +145,7 @@ export const layer = AgentEngine.layer.pipe(
     Layer.mergeAll(
       Wisp.layer,
       SessionModels.layer,
-      TurnToolbox.layer.pipe(Layer.provide(WebFetch.layer)),
+      TurnToolbox.layer.pipe(Layer.provide([WebFetch.layer, TheWoWDB.fetchLayer])),
     ),
   ),
 );

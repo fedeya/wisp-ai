@@ -15,7 +15,6 @@ import * as Features from '#/features';
 import * as Game from '#/game';
 import * as Mcp from '#/integrations/mcp';
 import * as WebSearch from '#/integrations/search';
-import * as TheWoWDB from '#/integrations/thewowdb';
 import * as Models from '#/models';
 import * as AppVersion from '#/platform/app-version';
 import * as AppConfig from '#/platform/config';
@@ -110,7 +109,6 @@ const services = Layer.mergeAll(
     Layer.provide(NodeChildProcessSpawner.layer.pipe(Layer.provide(wowPlatform))),
     Layer.provide([AppConfig.layer, wowPlatform, NodeCrypto.layerDigest]),
   ),
-  TheWoWDB.layer.pipe(Layer.provide(HttpClient.layer)),
   chatGPTAuth,
   WebSearch.layer.pipe(
     Layer.provide([
@@ -177,7 +175,6 @@ const agentPorts = Layer.mergeAll(
   Panels.agentLayer,
   Routines.agentLayer,
   Chats.titleLayer,
-  TheWoWDB.agentLayer,
   WebSearch.agentLayer,
   SimulationAccess.layer.pipe(Layer.provide(simulationCharacter)),
   Models.agentLayer.pipe(Layer.provide(Models.modelFailuresLayer)),

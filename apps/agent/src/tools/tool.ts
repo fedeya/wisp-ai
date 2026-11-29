@@ -4,6 +4,7 @@ import { Duration, Effect, JsonSchema, Predicate, Schema, SchemaIssue } from 'ef
 import type { SchemaAST } from 'effect';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from 'effect/StandardSchema';
 import type * as Game from '../contract/game.ts';
+import type * as TheWoWDB from '../integrations/thewowdb/thewowdb.ts';
 import type * as WebFetch from '../integrations/web/web-fetch.ts';
 import type { ToolPorts } from '../contract/tool-ports.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';
@@ -24,7 +25,7 @@ export interface ToolContext {
  * The services an authored tool may use. The toolbox provides them, so a tool
  * reads them from its Effect's context and never checks whether they are there.
  */
-export type ToolServices = Game.Service | WebFetch.Service | ToolPorts;
+export type ToolServices = Game.Service | WebFetch.Service | TheWoWDB.Service | ToolPorts;
 
 /**
  * A tool call that failed. The model reads `message` as the call's error, and

@@ -15,7 +15,6 @@ import * as Agent from '@wisp/agent/engine';
 import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
 import type * as AgentModels from '@wisp/agent/contract/agent-rpc';
 import type * as AgentTitle from '@wisp/agent/contract/conversation-title';
-import type * as AgentDatabase from '@wisp/agent/contract/database';
 import type * as Game from '@wisp/agent/contract/game';
 import type * as Memory from '@wisp/agent/contract/memory';
 import type * as AgentPanels from '@wisp/agent/contract/panels';
@@ -58,7 +57,6 @@ type AgentPorts =
   | AgentModels.ModelHost
   | AgentRoutines.Service
   | AgentTitle.Service
-  | AgentDatabase.Service
   | AgentWebSearch.Service
   | AgentSimulation.Service;
 

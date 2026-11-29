@@ -35,7 +35,6 @@
     "./session": "./src/session/index.ts",
     "./sessions": "./src/chat/sessions.ts",
     "./simulation": "./src/integrations/simulation/simulator.ts",
-    "./thewowdb": "./src/integrations/thewowdb/index.ts",
     "./chat-repo": "./src/chat/repo.ts",
     "./chat-lifecycle": "./src/chat/chat-lifecycle.ts",
     "./chat-projection": "./src/chat/chat-projection.ts",

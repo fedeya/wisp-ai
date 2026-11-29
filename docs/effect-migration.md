@@ -170,7 +170,7 @@ turns/            agent engine wiring, turn runner, turn context, agent history 
 auth/             ChatGPT sign-in and its callback page, account operations
 models/           connections, catalog, failures, timing, proxy handler, response stream
 capabilities/     capability switches and integration availability
-integrations/     one domain per external service: everloot/, mcp/, search/, simulation/, thewowdb/
+integrations/     one domain per external service: everloot/, mcp/, search/, simulation/
 memory/  panels/  features/  telemetry/  settings/  migrations/  evals/
 ```
 
@@ -237,7 +237,7 @@ contract/      what the agent needs from its host: each port, the data it carrie
 config/        the agent's own settings: AgentConfig, environment variables, capability switches
 session/       the session log, with its HistoryStore port
 models/        providers, reasoning, context windows, tool support, session models, ModelError
-integrations/  mcp/ (connections, manager, MCP tools, Everloot) and web/ (fetch, tunnel, impit)
+integrations/  mcp/ (connections, manager, MCP tools, Everloot), thewowdb/ (the catalog client) and web/ (fetch, tunnel, impit)
 tools/         the API for writing a tool: defineTool, enabledTool, runGame
 wisp/          the catalog: instructions, skills, authored tools and registry, memory, dungeon loot
 execution/     the turn: loop, events, input, compaction, usage, toolbox, tool_search and tool_call
