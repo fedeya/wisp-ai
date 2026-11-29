@@ -27,8 +27,9 @@ export const layer = Layer.effectDiscard(
       ),
       Effect.forkScoped({ startImmediately: true }),
     );
+    // A reload running when they change read them before, so another follows it.
     yield* connections.changes.pipe(
-      Stream.runForEach(() => refresh),
+      Stream.runForEach(() => Effect.asVoid(Effect.forkScoped(catalog.reload))),
       Effect.forkScoped({ startImmediately: true }),
     );
     if (yield* connections.hasProvider) {

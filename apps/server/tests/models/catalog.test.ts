@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import { Context, Deferred, Effect, Fiber, Layer, Option, Stream } from 'effect';
+import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Stream } from 'effect';
 import * as ModelCatalog from '../../src/models/catalog.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import { ChatGPTAuthError } from '#/auth';
@@ -110,4 +110,38 @@ describe('ModelCatalog', () => {
       ),
     );
   });
+  it.effect('a reload asked while a reload runs loads again once it ends', () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const offered = yield* Ref.make<readonly AccountModel[]>([model]);
+      const loads = yield* Ref.make(0);
+      yield* Effect.gen(function* () {
+        const catalog = yield* ModelCatalog.ModelCatalog;
+        const running = yield* Effect.forkChild(catalog.refresh, { startImmediately: true });
+        // The connections change while the first load reads them.
+        yield* Ref.set(offered, []);
+        const reload = yield* Effect.forkChild(catalog.reload, { startImmediately: true });
+        const joined = yield* Effect.forkChild(catalog.refresh, { startImmediately: true });
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(running);
+        yield* Fiber.join(reload);
+        yield* Fiber.join(joined);
+        expect(yield* Ref.get(loads)).toBe(2);
+        expect((yield* catalog.current).models).toEqual([]);
+        // With nothing running, a reload loads once.
+        yield* catalog.reload;
+        expect(yield* Ref.get(loads)).toBe(3);
+      }).pipe(
+        Effect.provide(
+          catalogWith(
+            Ref.update(loads, (count) => count + 1).pipe(
+              Effect.andThen(Ref.get(offered)),
+              Effect.tap(() => Deferred.await(release)),
+              Effect.map((models) => [...models]),
+            ),
+          ),
+        ),
+      );
+    }),
+  );
 });

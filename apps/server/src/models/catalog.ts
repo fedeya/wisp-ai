@@ -39,6 +39,12 @@ export class ModelCatalog extends Context.Service<
      * shares it. Never fails: a failure empties the catalog and records why.
      */
     readonly refresh: Effect.Effect<void>;
+    /**
+     * Reloads the catalog from the connections as they are now, as after they
+     * changed, and waits for it: a reload already running read them before,
+     * so another one follows it. Calls made meanwhile share that one.
+     */
+    readonly reload: Effect.Effect<void>;
   }
 >()('@wisp/server/models/ModelCatalog') {}
 
@@ -50,45 +56,60 @@ const make = Effect.gen(function* () {
   const running = yield* Ref.make(Option.none<Deferred.Deferred<void>>());
   // Finding the reload in progress and starting one happen together.
   const starting = yield* Semaphore.make(1);
+  // Whether the reload in progress has to run again once it ends.
+  const again = yield* Ref.make(false);
 
-  const reload = connections.models.pipe(
+  const load = connections.models.pipe(
     Effect.map((models): CatalogState => ({ models, error: Option.none() })),
     Effect.catch((error) =>
       Effect.succeed<CatalogState>({ models: [], error: Option.some(errorMessage(error)) }),
     ),
     Effect.flatMap((next) => SubscriptionRef.set(ref, next)),
-    Effect.withSpan('ModelCatalog.reload'),
+    Effect.withSpan('ModelCatalog.load'),
+  );
+
+  // Loads until no change asked for another load meanwhile.
+  const reloads: Effect.Effect<void> = Ref.set(again, false).pipe(
+    Effect.andThen(load),
+    Effect.andThen(Ref.get(again)),
+    Effect.flatMap((more) => (more ? reloads : Effect.void)),
   );
 
   // The reload in progress, or a new one this call runs and the calls made meanwhile join.
-  const claim = starting.withPermit(
-    Effect.gen(function* () {
-      const current = yield* Ref.get(running);
-      if (Option.isSome(current)) {
-        return { runs: false, done: current.value };
-      }
-      const done = yield* Deferred.make<void>();
-      yield* Ref.set(running, Option.some(done));
-      return { runs: true, done };
-    }),
-  );
-
-  const refresh = Effect.gen(function* () {
-    const { runs, done } = yield* claim;
-    if (!runs) {
-      return yield* Deferred.await(done);
-    }
-    yield* reload.pipe(
-      Effect.ensuring(
-        Ref.set(running, Option.none()).pipe(Effect.andThen(Deferred.succeed(done, undefined))),
-      ),
+  const claim = (fresh: boolean) =>
+    starting.withPermit(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(running);
+        if (Option.isSome(current)) {
+          if (fresh) {
+            yield* Ref.set(again, true);
+          }
+          return { runs: false, done: current.value };
+        }
+        const done = yield* Deferred.make<void>();
+        yield* Ref.set(running, Option.some(done));
+        return { runs: true, done };
+      }),
     );
-  }).pipe(Effect.withSpan('ModelCatalog.refresh'));
+
+  const start = (fresh: boolean) =>
+    Effect.gen(function* () {
+      const { runs, done } = yield* claim(fresh);
+      if (!runs) {
+        return yield* Deferred.await(done);
+      }
+      yield* reloads.pipe(
+        Effect.ensuring(
+          Ref.set(running, Option.none()).pipe(Effect.andThen(Deferred.succeed(done, undefined))),
+        ),
+      );
+    });
 
   return ModelCatalog.of({
     current: SubscriptionRef.get(ref),
     changes: SubscriptionRef.changes(ref).pipe(Stream.drop(1)),
-    refresh,
+    refresh: start(false).pipe(Effect.withSpan('ModelCatalog.refresh')),
+    reload: start(true).pipe(Effect.withSpan('ModelCatalog.reload')),
   });
 });
 
