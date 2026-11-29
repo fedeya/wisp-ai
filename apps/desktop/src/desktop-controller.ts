@@ -142,6 +142,7 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     const statusReadLock = yield* Semaphore.make(1);
     const appUpdateSyncs = yield* FiberHandle.make<void, never>();
     const background = yield* FiberSet.make<void, never>();
+    const detached = yield* FiberSet.make();
 
     const loadModels = Effect.gen(function* () {
       yield* set({ models: [] });
@@ -221,25 +222,32 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     // A read started before the write completed may still contain the old values.
     const refreshAfterWrite = FiberHandle.awaitEmpty(statusReads).pipe(Effect.andThen(refresh));
 
-    const work = Effect.fn('DesktopSession.work')(function* (
+    /**
+     * Runs a write while the store shows it as busy (`label`, on `target`), then
+     * refreshes the status. Shows `success` (or the action's own feedback, or
+     * "Done.") when it succeeds, nothing when `success` is null, and the failure
+     * when it fails. Succeeds with the action's result, or none when another
+     * write was busy or the action failed.
+     */
+    const work = Effect.fn('DesktopSession.work')(function* <A, R>(
       label: string,
-      action: Effect.Effect<unknown, DesktopCallError>,
+      action: Effect.Effect<A, DesktopCallError, R>,
       success?: string | null,
       target?: string,
     ) {
-      if ((yield* current).busy) return false;
+      if ((yield* current).busy) return Option.none<A>();
       yield* set({ busy: label, busyTarget: target ?? '', failed: false, feedback: '' });
       const done = yield* action.pipe(
-        Effect.andThen(
+        Effect.tap(
           success === null
             ? Effect.void
             : Effect.flatMap(current, ({ feedback }) =>
                 set({ feedback: success || feedback || 'Done.' }),
               ),
         ),
-        Effect.as(true),
+        Effect.map(Option.some),
         Effect.catch((error) =>
-          set({ failed: true, feedback: failureMessage(error) }).pipe(Effect.as(false)),
+          set({ failed: true, feedback: failureMessage(error) }).pipe(Effect.as(Option.none<A>())),
         ),
         Effect.ensuring(set({ busy: '', busyTarget: '' })),
       );
@@ -330,7 +338,14 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       refreshAfterWrite,
       work,
       loadModels,
-      /** Succeeds with false when the sign-in page could not be opened. */
+      /** A typed server request, such as `call((client) => client.auth.cancel())`. */
+      call: serverCall,
+      /**
+       * Runs an operation for as long as the session lives, whatever started it:
+       * a write a dialog started still finishes after the dialog closes.
+       */
+      detach: <A, E, R>(operation: Effect.Effect<A, E, R>) => FiberSet.run(detached, operation),
+      /** Succeeds with none when the sign-in page could not be opened. */
       signIn: (profileId?: string, add = false) =>
         work(
           'Opening sign-in',
@@ -437,9 +452,15 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
   });
 };
 
-class Session extends Context.Service<Session, Effect.Success<ReturnType<typeof makeSession>>>()(
-  '@wisp/desktop/DesktopSession',
-) {}
+/**
+ * The desktop session's operations as Effects: the store's writes (`work`),
+ * its server requests (`call`), the status refresh and the rest. Components
+ * hand an Effect that uses it to the store's `run`, which provides it.
+ */
+export class DesktopSession extends Context.Service<
+  DesktopSession,
+  Effect.Success<ReturnType<typeof makeSession>>
+>()('@wisp/desktop/DesktopSession') {}
 
 function createDesktopSession() {
   let disposed = false;
@@ -452,16 +473,19 @@ function createDesktopSession() {
   // disposing it interrupts them, which stops the status poll and removes the
   // host listeners.
   const runtime = ManagedRuntime.make(
-    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(serverLayer)),
+    Layer.effect(DesktopSession, makeSession(update)).pipe(Layer.provide(serverLayer)),
   );
-  const operations = runtime.runSync(Effect.service(Session));
+  const operations = runtime.runSync(Effect.service(DesktopSession));
 
   /**
    * Runs a session operation for a component. It settles as the store's
    * Promise API always has: a failed call rejects with what the call rejected
    * with, and an operation the disposed session stopped settles with `stopped`.
    */
-  function run<A>(operation: Effect.Effect<A, DesktopCallError>, stopped: A): Promise<A> {
+  function settle<A>(
+    operation: Effect.Effect<A, DesktopCallError, DesktopSession>,
+    stopped: A,
+  ): Promise<A> {
     if (disposed) return Promise.resolve(stopped);
     return runtime
       .runPromiseExit(Effect.mapError(operation, rejection))
@@ -480,23 +504,37 @@ function createDesktopSession() {
       void runtime.dispose();
     },
     mount() {
-      void run(operations.mount, undefined);
+      void settle(operations.mount, undefined);
     },
     actions: {
-      refresh: () => run(operations.refresh, undefined),
-      refreshAfterWrite: () => run(operations.refreshAfterWrite, undefined),
+      /**
+       * Runs an Effect a component hands the store, with `DesktopSession`
+       * provided. It lives as long as the session, not the component: a write
+       * started in a dialog still finishes, and refreshes, after the dialog
+       * closes; disposing the session interrupts it. The Promise settles when
+       * it ends, for callers such as a form that track a submission.
+       */
+      run: (effect: Effect.Effect<unknown, never, DesktopSession>) =>
+        settle(Effect.asVoid(Effect.flatMap(operations.detach(effect), Fiber.join)), undefined),
+      refresh: () => settle(operations.refresh, undefined),
+      refreshAfterWrite: () => settle(operations.refreshAfterWrite, undefined),
       work: (
         label: string,
         action: () => Promise<unknown>,
         success?: string | null,
         target?: string,
-      ) => run(operations.work(label, promised(action), success, target), false),
-      loadModels: () => run(operations.loadModels, undefined),
+      ) =>
+        settle(
+          Effect.map(operations.work(label, promised(action), success, target), Option.isSome),
+          false,
+        ),
+      loadModels: () => settle(operations.loadModels, undefined),
       /** Resolves false when the sign-in page could not be opened. */
-      signIn: (profileId?: string, add?: boolean) => run(operations.signIn(profileId, add), false),
-      searchInstallations: () => run(operations.searchInstallations, undefined),
-      install: () => run(operations.install, undefined),
-      importPrevious: () => run(operations.importPrevious, undefined),
+      signIn: (profileId?: string, add?: boolean) =>
+        settle(Effect.map(operations.signIn(profileId, add), Option.isSome), false),
+      searchInstallations: () => settle(operations.searchInstallations, undefined),
+      install: () => settle(operations.install, undefined),
+      importPrevious: () => settle(operations.importPrevious, undefined),
       /** Remember setup as done while the wizard still shows its last screen. */
       markOnboardingComplete() {
         completeOnboarding();
@@ -505,23 +543,23 @@ function createDesktopSession() {
         completeOnboarding();
         update({ onboarding: false });
       },
-      showLogs: () => run(Effect.asVoid(operations.showLogs), undefined),
+      showLogs: () => settle(Effect.asVoid(operations.showLogs), undefined),
       setIntegration: (id: string, enabled: boolean) =>
-        run(Effect.asVoid(operations.setIntegration(id, enabled)), undefined),
+        settle(Effect.asVoid(operations.setIntegration(id, enabled)), undefined),
       setFeature: (id: string, enabled: boolean | null) =>
-        run(Effect.asVoid(operations.setFeature(id, enabled)), undefined),
+        settle(Effect.asVoid(operations.setFeature(id, enabled)), undefined),
       panelAction: (panel: Panel, action: 'show' | 'hide' | 'remove') =>
-        run(Effect.asVoid(operations.panelAction(panel, action)), undefined),
+        settle(Effect.asVoid(operations.panelAction(panel, action)), undefined),
       removeMcp(server: Mcp) {
         update({
           confirm: {
             label: `Remove “${server.name}”?`,
-            run: () => run(operations.removeMcp(server), false),
+            run: () => settle(Effect.map(operations.removeMcp(server), Option.isSome), false),
           },
         });
       },
-      testMcp: (server: Mcp) => run(Effect.asVoid(operations.testMcp(server)), undefined),
-      chooseFolder: () => run(operations.chooseFolder, false),
+      testMcp: (server: Mcp) => settle(Effect.asVoid(operations.testMcp(server)), undefined),
+      chooseFolder: () => settle(Effect.map(operations.chooseFolder, Option.isSome), false),
       selectFolder: (wow: string) => update({ wow }),
       dismissAddonReload: () => {
         const { info } = desktopStore.getState();
@@ -533,11 +571,11 @@ function createDesktopSession() {
       setBusy: (busy: string) => update({ busy }),
       /** The app update the updater found (null when none), announced in game. */
       setAppUpdate: (version: string | null) => {
-        void run(operations.setAppUpdate(version), undefined);
+        void settle(operations.setAppUpdate(version), undefined);
       },
       /** Reports the page on screen to telemetry. */
       reportScreen: (screen: string) => {
-        void run(operations.reportScreen(screen), undefined);
+        void settle(operations.reportScreen(screen), undefined);
       },
       clearFeedback: () => update({ feedback: '' }),
     },
