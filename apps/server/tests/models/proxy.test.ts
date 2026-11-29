@@ -12,7 +12,8 @@ import { initialSession, SessionState } from '#/session';
 import * as ModelsAccess from '../../src/models/agent-access.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import { ModelRequestError } from '../../src/models/errors.ts';
-import { ModelFailures } from '../../src/models/model-failures.ts';
+import { make as makeModelFailures } from '../../src/models/model-failures.ts';
+import type { ModelFailuresService } from '../../src/models/model-failures.ts';
 import * as ModelTiming from '../../src/models/model-timing.ts';
 import { sessionState } from '../session-fixture.ts';
 
@@ -25,7 +26,10 @@ const answer = (request: HttpClientRequest.HttpClientRequest, response: Response
   HttpClientResponse.fromWeb(request, response);
 
 /** The agent's model host as the server builds it, over the given ChatGPT and connections. */
-const host = (failures: ModelFailures, services: Layer.Layer<ChatGPTAuth | ModelConnections>) =>
+const host = (
+  failures: ModelFailuresService,
+  services: Layer.Layer<ChatGPTAuth | ModelConnections>,
+) =>
   ModelsAccess.make(failures).pipe(
     Effect.provide([
       services,
@@ -88,7 +92,7 @@ it.effect(
             );
           }),
       });
-      const failures = new ModelFailures();
+      const failures = yield* makeModelFailures;
       const models = yield* host(failures, Layer.merge(auth, unusedConnections));
       const provider = createOpenAI({
         apiKey: 'wisp-host',
@@ -146,9 +150,9 @@ it.effect(
         (yield* refuse(new Headers())).cause,
         Error('Choose an available model in Wisp > ChatGPT.'),
       );
-      assert.strictEqual(failures.since('chatgpt', 0), undefined);
+      assert.strictEqual(yield* failures.since('chatgpt', 0n), undefined);
       yield* refuse(new Headers({ 'x-wisp-session': 'eve-1' }));
-      assert.strictEqual(failures.since('eve-1', 0), 'wisp_rejected');
+      assert.strictEqual(yield* failures.since('eve-1', 0n), 'wisp_rejected');
       assert.deepStrictEqual(
         (yield* Effect.flip(
           models.send({ path: '/model/responses', headers: new Headers(), body: '[]' }),
@@ -177,7 +181,7 @@ const unusedAuth = Layer.mock(ChatGPTAuth, {});
 it.effect('connection requests record the provider status of failures by session', () =>
   Effect.gen(function* () {
     const status = yield* Ref.make(404);
-    const failures = new ModelFailures();
+    const failures = yield* makeModelFailures;
     const models = yield* host(
       failures,
       Layer.merge(
@@ -202,17 +206,17 @@ it.effect('connection requests record the provider status of failures by session
     const refused = yield* models.send(connectionRequest);
     assert.strictEqual(refused.status, 404);
     assert.strictEqual(refused.headers.get('retry-after'), '3');
-    assert.strictEqual(failures.since('eve-1', 0), 'not_found');
+    assert.strictEqual(yield* failures.since('eve-1', 0n), 'not_found');
     yield* Ref.set(status, 429);
     yield* models.send(connectionRequest);
-    assert.strictEqual(failures.since('eve-1', 0), 'rate_limited');
+    assert.strictEqual(yield* failures.since('eve-1', 0n), 'rate_limited');
     yield* Ref.set(status, 0);
     assert.deepStrictEqual(
       (yield* Effect.flip(models.send(connectionRequest))).cause,
       Error('fetch failed'),
     );
-    assert.strictEqual(failures.since('eve-1', 0), 'network');
-    assert.strictEqual(failures.since('eve-2', 0), undefined);
+    assert.strictEqual(yield* failures.since('eve-1', 0n), 'network');
+    assert.strictEqual(yield* failures.since('eve-2', 0n), undefined);
     assert.deepStrictEqual(
       (yield* Effect.flip(models.send({ ...connectionRequest, path: '/model/connections/x' })))
         .cause,
@@ -225,7 +229,7 @@ it.effect(
   'a connection stream that breaks after a 200 is recorded and fails the agent’s read',
   () =>
     Effect.gen(function* () {
-      const failures = new ModelFailures();
+      const failures = yield* makeModelFailures;
       const models = yield* host(
         failures,
         Layer.merge(
@@ -252,14 +256,14 @@ it.effect(
       assert.strictEqual(response.headers.get('content-type'), 'text/event-stream');
       const read = yield* Effect.flip(Effect.tryPromise(() => response.text()));
       assert.instanceOf(read.cause, TypeError);
-      assert.strictEqual(failures.since('eve-1', 0), 'network');
+      assert.strictEqual(yield* failures.since('eve-1', 0n), 'network');
     }),
 );
 
 it.effect('cancelling a connection stream releases it and records nothing', () =>
   Effect.gen(function* () {
     const released = yield* Ref.make(false);
-    const failures = new ModelFailures();
+    const failures = yield* makeModelFailures;
     const models = yield* host(
       failures,
       Layer.merge(
@@ -295,6 +299,6 @@ it.effect('cancelling a connection stream releases it and records nothing', () =
     assert.isTrue(
       yield* Ref.get(released).pipe(Effect.repeat({ until: (done) => done, times: 100 })),
     );
-    assert.strictEqual(failures.since('eve-1', 0), undefined);
+    assert.strictEqual(yield* failures.since('eve-1', 0n), undefined);
   }),
 );

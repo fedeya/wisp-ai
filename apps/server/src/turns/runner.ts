@@ -53,7 +53,7 @@ import type { TurnAlreadyRunning } from '#/chat';
 import { errorMessage } from '#/platform/errors';
 import { ReplyPublisher } from './reply-publisher.ts';
 import { ModelConnections } from '#/models';
-import type { ModelFailures } from '#/models';
+import type { ModelFailuresService } from '#/models';
 
 /**
  * How long an admitted turn may receive nothing from the engine before it
@@ -245,7 +245,7 @@ export interface TurnRunnerOptions {
   /** Whether an account operation is running, which a turn must not start during. */
   readonly accountBusy: Effect.Effect<boolean>;
   /** Why this turn's proxied model requests failed, as fixed categories. */
-  readonly modelFailures: Pick<ModelFailures, 'since'>;
+  readonly modelFailures: Pick<ModelFailuresService, 'since'>;
   /** The MCP connections the player added, whose tools telemetry keeps generic. */
   readonly isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>;
   /** How long an admitted turn may go without engine activity; defaults to `TURN_IDLE_TIMEOUT`. */
@@ -362,8 +362,6 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         const { edit, projection: parts } = reply;
         const chatNow = reply.chat;
         const started = yield* Clock.monotonicTimeNanos;
-        // `ModelFailures` stamps failures with `performance.now()`.
-        const failuresSince = performance.now();
         const observeTool = yield* telemetry.toolObserver(options.isCustomMcpConnection);
         const turnUsage = yield* telemetry.usageObserver;
         // The engine and the reply projection take an AbortSignal: this one aborts
@@ -719,7 +717,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
                   provider: yield* models.provider(model),
                   failureKind:
                     outcome === 'failed' || outcome === 'timeout'
-                      ? modelFailures.since(agentSession, failuresSince)
+                      ? yield* modelFailures.since(agentSession, started)
                       : undefined,
                 }
               : {}),

@@ -10,7 +10,7 @@ import type { GameCall } from '@wisp/wow-bridge';
 import { testLogs } from '../capture-logs.ts';
 import { createPacketReceiver } from '../../src/game/packet-receiver.ts';
 import { serverLogging } from '#/platform/logger';
-import { ModelConnections, ModelFailures } from '#/models';
+import { makeModelFailures, ModelConnections } from '#/models';
 import { newChat } from '#/chat';
 import type { AccountModel, Chat, Session } from '#/session';
 import { CapabilitySettings, IntegrationState, UnknownCapability } from '#/capabilities';
@@ -161,7 +161,7 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
       stopping: yield* Latch.make(),
       defaultModel: Effect.succeed('model'),
       accountBusy: Effect.succeed(false),
-      modelFailures: new ModelFailures(),
+      modelFailures: yield* makeModelFailures,
       isCustomMcpConnection: () => Effect.succeed(false),
     }).pipe(
       Effect.provide(
