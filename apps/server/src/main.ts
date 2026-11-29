@@ -2,8 +2,8 @@ import { runMain } from '@effect/platform-node/NodeRuntime';
 import { Cause, Deferred, Effect, Exit, Layer, Runtime, Scope } from 'effect';
 import { makeServer, ServerLayer } from './runtime.ts';
 import { closeRuntimeScope } from './runtime-resources.ts';
-import { errorMessage } from './errors.ts';
-import { serverLogging } from './logger.ts';
+import { errorMessage } from '#/platform/errors';
+import { serverLogging } from '#/platform/logger';
 
 /** How long a crashing server may spend releasing SQLite and the agent before it exits. */
 const CRASH_SHUTDOWN_MS = 5000;

@@ -1,7 +1,7 @@
 import { Effect, Exit, FileSystem, Path, Scope, Semaphore, Stream } from 'effect';
 import type { Connection, GameCall, GameEvent, WowBridge } from '@wisp/wow-bridge';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { SessionState } from '#/session';
 
 export interface TransportConnectionDependencies {

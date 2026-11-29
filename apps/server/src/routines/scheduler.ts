@@ -5,7 +5,7 @@ import { SessionState } from '#/session';
 import type { RoutinePresence } from '#/session';
 import { TurnRunner } from '#/turns';
 import { newChat } from '#/chat';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { createRoutineGate, routineFingerprint } from './routine-gate.ts';
 import { RoutineRepository } from './repo.ts';
 

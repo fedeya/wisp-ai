@@ -18,8 +18,6 @@ const sourceFolder = 'apps/server/src';
 /** Today's files at the `src/` root. A file may leave this list, never join it. */
 const rootFiles = new Set([
   'account-operations.ts',
-  'errors.ts',
-  'logger.ts',
   'main.ts',
   'runtime-resources.ts',
   'runtime.ts',

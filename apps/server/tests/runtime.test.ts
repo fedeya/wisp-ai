@@ -9,7 +9,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { ServerServices, startServerEffect, type ServerOptions } from '../src/runtime.ts';
 import { withChats } from './storage-fixture.ts';
 import { SecretVault } from '../src/platform/secret-vault.ts';
-import { serverLogging } from '../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';

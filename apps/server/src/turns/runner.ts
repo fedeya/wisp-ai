@@ -44,7 +44,7 @@ import {
   ReplyProjection,
 } from '#/chat';
 import type { Chat } from '#/session';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { ReplyPublisher } from './reply-publisher.ts';
 import { ModelConnections } from '#/models';
 import type { ModelFailures } from '#/models';

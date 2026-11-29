@@ -27,7 +27,7 @@ import {
 import { chatSchema, type Chat, type Message } from '#/session';
 import { cancelRunningCalls } from './chat-lifecycle.ts';
 import { isEmptyDraft } from './sessions.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 
 type ChatRow = typeof chatTable.$inferSelect;
 type MessageRow = typeof messageTable.$inferSelect;

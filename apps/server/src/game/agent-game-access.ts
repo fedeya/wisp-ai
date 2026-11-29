@@ -25,7 +25,7 @@ import type { Chat } from '#/session';
 import { searchGear } from '../integrations/gear-search.ts';
 import { itemSources } from '../integrations/item-sources.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 
 const inspectionTools = {
   settings: 'get_settings',

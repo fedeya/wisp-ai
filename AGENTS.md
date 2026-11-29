@@ -178,10 +178,10 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
   tests use package exports.
 - **Logging:** use `Effect.log*` with `Effect.annotateLogs` for structured fields,
   including a dotted `event` key. The server and agent share the JSON logging
-  layer in `apps/server/src/logger.ts`; capture an Effect runner where Node
+  layer in `apps/server/src/platform/logger.ts`; capture an Effect runner where Node
   callbacks are created and use `Effect.log*` directly inside Effect operations.
 - **Errors:** convert unknown errors with `errorMessage` from
-  `apps/server/src/errors.ts`, which sanitizes via `safeErrorMessage`.
+  `apps/server/src/platform/errors.ts`, which sanitizes via `safeErrorMessage`.
 - **Addon Lua:** follow [docs/lua-guidelines.md](docs/lua-guidelines.md) and
   [addon/AGENTS.md](addon/AGENTS.md).
 - **Commits:** history uses Conventional Commits with scopes, e.g.

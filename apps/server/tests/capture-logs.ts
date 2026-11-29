@@ -1,7 +1,7 @@
 import { onTestFinished, vi } from 'vitest';
 import { Effect } from 'effect';
 import { z } from 'zod';
-import { serverLogging } from '../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 
 export function runServerEffect<A, E>(effect: Effect.Effect<A, E>) {
   return Effect.runSync(effect.pipe(Effect.provide(serverLogging)));

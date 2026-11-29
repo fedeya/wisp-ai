@@ -13,7 +13,7 @@ import {
   type Session,
 } from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
-import { serverLogging } from '../../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 import { RoutineRepository } from '../../src/routines/repo.ts';
 import { start } from '../../src/routines/scheduler.ts';
 import { logged } from '../logged.ts';

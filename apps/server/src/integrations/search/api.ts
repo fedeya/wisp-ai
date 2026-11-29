@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
 import { AccountOperations } from '#/auth';
-import { refused } from '../../errors.ts';
+import { refused } from '#/platform/errors';
 import { WebSearch } from './index.ts';
 
 /** The Desktop API's web search settings; each runs as an account change. */

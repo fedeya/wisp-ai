@@ -2,8 +2,8 @@
 import { Context, Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
-import { refused } from '../../errors.ts';
-import type { HostOperationError } from '../../errors.ts';
+import { refused } from '#/platform/errors';
+import type { HostOperationError } from '#/platform/errors';
 
 /**
  * Reads the logged-in character for the simulator, as the composition root
