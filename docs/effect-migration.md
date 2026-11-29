@@ -138,9 +138,8 @@ and `auth/`; and `integrations/` holds settings that every domain reads.
    can be just its `index.ts`. `tests/domain-boundaries.test.ts` enforces this
    in `apps/server/src` for each domain with a door (an `index.ts`, or
    `platform/`): files marked `// @effect-migrated` reach it through `#/`, no
-   file outside it imports its private files (`runtime.ts` and `main.ts` aside
-   until phase 5), such domains don't import each other in a cycle, and no file
-   joins today's `src/` root.
+   file outside it imports its private files, such domains don't import each
+   other in a cycle, and the `src/` root holds only `main.ts` and `server.ts`.
 
 5. **One direction.** `platform/` ← domains ← `http/` ← `server.ts`, and
    folders never import each other in a cycle.
