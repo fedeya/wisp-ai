@@ -2,7 +2,6 @@ import { expect, it } from '@effect/vitest';
 import { Exit, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { simulationInput, simulationNeedsLiveState } from '../../src/contract/simulation.ts';
-import { rpcRequests } from '../../src/contract/agent-rpc.ts';
 
 const simulate = (input: unknown) =>
   Schema.decodeUnknownExit(simulationInput)(input, rejectUnknownKeys);
@@ -61,16 +60,6 @@ it('simulation requests give the refinement messages zod gave', () => {
   expect(rejection({ plans: [plan], includeCurrentEquipment: false })).toContain(
     'Provide at least one equipment set when excluding current equipment.',
   );
-});
-
-it('the RPC request adds the agent session and keeps the simulation’s checks', () => {
-  const request = rpcRequests.simulate.parse({ agentSession: 'session', plans: [plan] });
-  expect(Object.keys(request).at(-1)).toBe('agentSession');
-  expect(() => rpcRequests.simulate.parse({ agentSession: 'session' })).toThrow(
-    'Provide at least one plan for simulation.',
-  );
-  expect(() => rpcRequests.simulate.parse({ plans: [plan] })).toThrow();
-  expect(() => rpcRequests.simulate.parse({ agentSession: 's', plans: [plan], x: 1 })).toThrow();
 });
 
 it('only hypothetical, native and catalog requests skip the live character', () => {

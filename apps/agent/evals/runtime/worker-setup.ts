@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, inject } from 'vitest';
-import { setAgentHost } from '../../src/host/agent-host.ts';
+import { useEvalBridge } from './harness.ts';
 
-beforeEach(() => setAgentHost(inject('evalBridge')));
-afterEach(() => setAgentHost(undefined));
+beforeEach(() => useEvalBridge(inject('evalBridge')));
+afterEach(() => useEvalBridge(undefined));

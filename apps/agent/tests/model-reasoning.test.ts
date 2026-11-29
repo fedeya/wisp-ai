@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { connectionModel } from '../src/models/connection-model.ts';
+import { fetchSend } from './model-send.ts';
 import { modelReasoningEfforts } from '../src/models/reasoning.ts';
 
 import type { ProviderId } from '@wisp/protocol/providers';
@@ -22,8 +23,7 @@ async function request(provider: ProviderId, modelId: string, effort: string, st
       connectionId: '35302f8c-128a-48fb-98a1-9eb03bb71f72',
       effort,
     },
-    'http://127.0.0.1:43187',
-    'local',
+    fetchSend('http://127.0.0.1:43187'),
     async () => false,
   );
   const options = {
@@ -186,8 +186,7 @@ test.each([
           effort: 'provider-default',
         }
       : { model: 'gpt-5.4', effort: 'provider-default' },
-    'http://127.0.0.1:43187',
-    'local',
+    fetchSend('http://127.0.0.1:43187'),
     async () => false,
     'wisp-conversation',
   );
@@ -216,8 +215,7 @@ test('model requests name their agent session for the bridge, not the provider',
         connectionId: '35302f8c-128a-48fb-98a1-9eb03bb71f72',
         effort: 'provider-default',
       },
-      'http://127.0.0.1:43187',
-      'local',
+      fetchSend('http://127.0.0.1:43187'),
       async () => false,
       undefined,
       sessionId,

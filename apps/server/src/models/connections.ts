@@ -191,21 +191,6 @@ export class ModelConnections extends Context.Service<
   }
 >()('@wisp/server/models/ModelConnections') {}
 
-/** What the consumers that are not migrated call; `runtime.ts` adapts `ModelConnections` to it. */
-export interface PromiseModelConnections {
-  models(): Promise<AccountModel[]>;
-  prepare(model: string): Promise<void>;
-  complete(model: string, instructions: string, text: string, signal: AbortSignal): Promise<string>;
-  selection(model: string): Promise<Partial<ConnectionSelection>>;
-  forward(
-    id: string,
-    suffix: string,
-    body: string,
-    headers: globalThis.Headers,
-    signal: AbortSignal,
-  ): Promise<Response>;
-}
-
 interface State {
   readonly connections: readonly ConnectionConfig[];
   /** The connections the vault holds a key for. */

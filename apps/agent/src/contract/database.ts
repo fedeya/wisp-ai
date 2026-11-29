@@ -1,5 +1,8 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Context, Schema } from 'effect';
+import type { Effect } from 'effect';
+import type { HostError } from '../execution/engine-errors.ts';
+import type { HostReading } from './host-reading.ts';
 import { TrimmedString } from '@wisp/protocol/checks';
 import { IntBetween, PositiveInt, withDefault } from './tool-inputs.ts';
 
@@ -22,3 +25,15 @@ export const databaseRequest = Schema.Union([
 ]);
 export type DatabaseRequestInput = typeof databaseRequest.Encoded;
 export type DatabaseRequest = typeof databaseRequest.Type;
+
+/** The Forever game database, which the host queries for the session's tools. */
+export class Service extends Context.Service<
+  Service,
+  {
+    /** Searches the database or reads one entity; the result is what the model reads. */
+    readonly query: (
+      session: string,
+      request: DatabaseRequest,
+    ) => Effect.Effect<HostReading, HostError>;
+  }
+>()('@wisp/agent/Database') {}
