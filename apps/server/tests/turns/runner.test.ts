@@ -659,7 +659,7 @@ describe('TurnRunner', () => {
         // A tool of the turn reads the quests while the turn runs.
         let sections: unknown;
         f.send.mockResolvedValueOnce({
-          stream: async function* () {
+          async *stream() {
             sections = await f.runPromise(queryCharacterSections(f.chat, ['quests'], live));
             yield text('Hello');
           },
