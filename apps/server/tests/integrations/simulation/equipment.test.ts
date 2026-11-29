@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest';
 import { Effect, Result } from 'effect';
+import { first } from '../../support.ts';
 import {
   EquipmentError,
   replaceEquipment,
@@ -65,7 +66,8 @@ describe('replaceEquipment', () => {
   });
 
   it('fails on duplicate slots in the gear reading', () => {
-    const result = replace([equipped[0], equipped[0]], []);
+    const item = first(equipped);
+    const result = replace([item, item], []);
     assert.strictEqual(messageOf(result), 'The gear reading contains duplicate slots.');
   });
 

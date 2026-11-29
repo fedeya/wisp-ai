@@ -160,8 +160,8 @@ and `auth/`; and `integrations/` holds settings that every domain reads.
 ```text
 main.ts           process entry: Layer.launch(ServerLayer) with NodeRuntime.runMain
 server.ts         ServerLayer, the layer graph (was runtime.ts)
-platform/         config, http-client, json-file, logger, errors, secret-vault
-http/             desktop (Desktop HttpApi server), loopback (its listener)
+platform/         config, http-client, json-file, logger, errors, secret-vault, loopback
+http/             desktop (Desktop HttpApi server)
 routines/         index (Routines service), repo, scheduler, gate, api
 chat/             index, repo, lifecycle, projection, history, titles, references, replies, api
 session/          index: SessionState on SubscriptionRef and its change stream
@@ -555,8 +555,8 @@ merges.
       `Effect.tryPromise` ([#414](https://github.com/fedeya/wisp-ai/pull/414), [#460](https://github.com/fedeya/wisp-ai/pull/460)); the unused root `json-file.ts` is deleted
       ([#448](https://github.com/fedeya/wisp-ai/pull/448)); and `errors.ts` and `logger.ts` moved to `platform/` ([#458](https://github.com/fedeya/wisp-ai/pull/458)). The
       record helpers (`routines/routine-record.ts`, `panels/panel-record.ts`) go
-      with row validation in phase 9. `auth/callback-server.ts` keeps its Node
-      HTTP server, an allowed edge.
+      with row validation in phase 9. The Node HTTP server of the callback, the Desktop API
+      and the eval bridge are made in `platform/loopback.ts`, the one allowed edge.
 
 ### 4. HTTP
 
@@ -564,7 +564,7 @@ merges.
       replacing `desktop-routes.ts`): `HttpApiBuilder` handlers in each domain's
       `api.ts`, and `http/desktop.ts` for the listener, the bearer, `Origin` and
       body-limit middleware and `desktop.json`, on the port fallback of
-      `http/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
+      `platform/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
       (`desktop.json`, the bearer token, `/addon/transport`). Replies are encoded
       with their schema, so keys follow its order and fields it does not declare
       are no longer sent (in `/status`, each panel's `ui`, `references` and
