@@ -6,7 +6,7 @@ import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect';
 import { Digest } from 'effect/crypto';
 import { HttpClient, HttpClientRequest } from 'effect/http';
 import * as Reactivity from 'effect/reactivity/Reactivity';
-import * as Chats from '../chat/repo.ts';
+import { ChatRepository, chatRepositoryLayer, conversationInstanceId } from '#/chat';
 import * as ProductImport from './product-json.ts';
 
 /** The import stopped; the message says why, and nothing was overwritten. */
@@ -257,16 +257,14 @@ const prepareDatabase = Effect.fn('DesktopMigration.prepareDatabase')(function* 
   copiedFrom: string | undefined,
 ) {
   const storage = Layer.mergeAll(
-    Chats.layer(
-      copiedFrom === undefined
-        ? {}
-        : { inheritInstanceId: Chats.conversationInstanceId(copiedFrom) },
+    chatRepositoryLayer(
+      copiedFrom === undefined ? {} : { inheritInstanceId: conversationInstanceId(copiedFrom) },
     ),
     ProductImport.layer,
   ).pipe(Layer.provide(Sql.layer(file)));
   yield* Effect.gen(function* () {
     if (copiedFrom !== undefined) {
-      const chats = yield* Chats.ChatRepository;
+      const chats = yield* ChatRepository;
       const loaded = yield* chats.load;
       // Model histories start over; the visible conversations carry over.
       yield* chats.save(loaded.map(({ agentSession: _, ...chat }) => chat));

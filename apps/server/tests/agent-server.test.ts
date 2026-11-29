@@ -8,7 +8,7 @@ import { sessionState } from './session-fixture.ts';
 import { makeAgentGameAccess as makeGameAccess } from '#/game';
 import { make as makeMemoryAccess } from '../src/memory/agent-access.ts';
 import { runBridgeEffect } from './capture-logs.ts';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 
 async function serve(deps: Partial<Parameters<typeof createAgentHandler>[0]>) {
   const server = createServer(

@@ -4,9 +4,8 @@ import { createServer } from 'node:http';
 import { createAgentHandler } from '../src/agent/agent-server.ts';
 import { layer as SessionStateLayer } from '#/session';
 import { runBridgeEffect } from './capture-logs.ts';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
-import { ReplyProjection } from '../src/chat/replies/projection.ts';
-import type { Chat } from '../src/chat/events.ts';
+import { newChat, ReplyProjection } from '#/chat';
+import type { Chat } from '#/session';
 import { PresentationFailed } from '#/turns';
 
 test('presentation RPC authenticates, scopes the active character and reports bridge acceptance errors', async () => {

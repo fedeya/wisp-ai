@@ -1,5 +1,5 @@
 import { integrationContext, type CapabilityView } from '@wisp/protocol/capabilities';
-import type { Chat, Message } from './events.ts';
+import type { Chat, Message } from '#/session';
 import { linkedReferences } from './references.ts';
 import { z } from 'zod';
 import type { TurnInput } from '@wisp/agent/engine';

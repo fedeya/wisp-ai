@@ -12,7 +12,7 @@ import { migrate } from 'drizzle-orm/node-sqlite/migrator';
 import { Effect, FileSystem } from 'effect';
 import { migrationsFolder } from '@wisp/db/migrate';
 import * as Sql from '@wisp/db/sql-database';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { temporaryDatabase, withChats } from './storage-fixture.ts';
 
 const migrations = (await readdir(migrationsFolder)).length;

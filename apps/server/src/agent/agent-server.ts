@@ -12,7 +12,8 @@ import { simulationNeedsLiveState } from '@wisp/agent/contract/simulation';
 import { databaseRequest } from '@wisp/agent/contract/database';
 import { KeyedRecord } from '@wisp/agent/contract/tool-inputs';
 import { wowheadQuery, type WebSearchQuery } from '@wisp/protocol/search';
-import type { Chat } from '../chat/events.ts';
+import { chooseChatModel, characterIdentity, conversationTitle } from '#/chat';
+import type { Chat } from '#/session';
 import type { TurnRunner } from '#/turns';
 import type { PromiseChatGPTAuth } from '../auth/index.ts';
 import type { RoutineRepository } from '../routines/repo.ts';
@@ -25,8 +26,6 @@ import type { SnapshotPublisher } from '#/game';
 import { createModelProxy, proxyConnectionModel } from '#/models';
 import type { WebSearch } from '#/integrations/search';
 import type { WebSearchTelemetry } from '#/telemetry';
-import { chooseChatModel } from '../chat/chat-model.ts';
-import { characterIdentity, conversationTitle } from '../chat/context.ts';
 interface AgentDependencies {
   /** `runtime.ts` adapts `UsageTelemetry` to it; remove it when this server migrates. */
   telemetry?: { webSearch(search: WebSearchTelemetry): void };

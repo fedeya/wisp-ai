@@ -11,7 +11,8 @@ import {
   characterIdentity,
 } from '../src/chat/context.ts';
 import { rebuildHistory } from '../src/chat/history.ts';
-import { applyEvent, type Chat } from '../src/chat/events.ts';
+import { applyEvent } from '../src/chat/events.ts';
+import type { Chat } from '#/session';
 
 test('automatic context contains only fundamental character and location data from this message', () => {
   const input = {

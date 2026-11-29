@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { resumeChat, isAutomaticEmptyChat } from '../src/chat/sessions.ts';
-import type { Chat } from '../src/chat/events.ts';
+import type { Chat } from '#/session';
 const chat = (id: string, populated = true): Chat => ({
   id,
   title: populated ? 'Existing conversation' : 'New conversation',

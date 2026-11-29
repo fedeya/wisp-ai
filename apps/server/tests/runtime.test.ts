@@ -13,7 +13,7 @@ import { bridgeLogging } from '../src/logger.ts';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { agentHost } from '@wisp/agent/agent-host';
 
 const decodeStatus = Schema.decodeUnknownSync(statusSchema);

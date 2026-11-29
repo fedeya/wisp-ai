@@ -6,7 +6,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { createAgentHandler } from '../src/agent/agent-server.ts';
 import { Simulator } from '../src/integrations/simulation/simulator.ts';
 import { bridgeLogging } from '../src/logger.ts';
-import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { layer as SessionStateLayer } from '#/session';
 
 it.live(

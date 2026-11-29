@@ -3,7 +3,7 @@ import { Clock, Effect, Option } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { SessionState } from '#/session';
-import { isWorking, openChat } from '../chat/chat-lifecycle.ts';
+import { isWorking, openChat } from '#/chat';
 import { refused } from '../errors.ts';
 import { RoutineRepository } from './repo.ts';
 

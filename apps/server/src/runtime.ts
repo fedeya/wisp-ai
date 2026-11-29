@@ -23,6 +23,14 @@ import { releaseRuntimeResource, RuntimeResources } from './runtime-resources.ts
 import * as UsageTelemetry from './telemetry/index.ts';
 import * as RoutineScheduler from './routines/scheduler.ts';
 import {
+  CharacterKeys,
+  characterKeysLayer,
+  ChatRepository,
+  chatRepositoryLayer,
+  createCharacterAdoption,
+  resolveDefaultModel,
+} from '#/chat';
+import {
   catalogLayer,
   connectionHandlers,
   connectionsLayer,
@@ -45,8 +53,6 @@ import {
   SnapshotPublisher,
 } from '#/game';
 import type { TransportConnection } from '#/game';
-import { createCharacterAdoption } from './chat/character-adoption.ts';
-import * as CharacterKeys from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
 import type { Status } from '@wisp/protocol/desktop';
 import {
@@ -69,7 +75,6 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import * as Chats from './chat/repo.ts';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import * as Turns from './turns/index.ts';
 import { errorMessage, HostOperationError } from './errors.ts';
@@ -84,7 +89,6 @@ import * as McpManager from '@wisp/agent/mcp-manager';
 import * as SecretVault from './platform/secret-vault.ts';
 import { listenOnLoopback } from './loopback-server.ts';
 import * as Routines from './routines/repo.ts';
-import { resolveDefaultModel } from './chat/chat-model.ts';
 import { createAccountOperations } from './account-operations.ts';
 import * as WebSearch from './integrations/search/index.ts';
 import * as ChatGPTAuth from './auth/index.ts';
@@ -196,11 +200,11 @@ export const ServerServices = Layer.mergeAll(
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
   MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
-  CharacterKeys.layer.pipe(Layer.provide(sqlLayer)),
+  characterKeysLayer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
   Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
-  Chats.layer().pipe(
+  chatRepositoryLayer().pipe(
     Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
   ),
 );
@@ -350,7 +354,7 @@ export const makeServer = Effect.fn('Server.make')(
     yield* mcpCapabilities.refreshCatalog;
     yield* mcpCapabilities.applySavedSettings();
     yield* capabilitySettings.publish;
-    const chatRepository = yield* Chats.ChatRepository;
+    const chatRepository = yield* ChatRepository;
     const loadedChats = yield* chatRepository.load;
     yield* sessionState.update((state) => ({ ...state, chats: loadedChats }));
     // The last save, once the turns have drained; a failure is a cleanup failure.
@@ -644,7 +648,7 @@ export const makeServer = Effect.fn('Server.make')(
           ),
         ),
     );
-    const characterKeys = yield* CharacterKeys.CharacterKeys;
+    const characterKeys = yield* CharacterKeys;
     const desktopStatus = Effect.gen(function* () {
       const characters = yield* characterKeys.names;
       const search = yield* webSearch.state;

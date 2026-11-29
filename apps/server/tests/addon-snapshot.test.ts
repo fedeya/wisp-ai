@@ -9,8 +9,7 @@ import {
   type AddonSnapshotInputs,
 } from '../src/game/addon-snapshot.ts';
 import { initialSession } from '#/session';
-import type { AccountModel } from '#/session';
-import type { Chat } from '../src/chat/events.ts';
+import type { AccountModel, Chat } from '#/session';
 
 function routine(overrides: Partial<Routine> = {}): Routine {
   return {

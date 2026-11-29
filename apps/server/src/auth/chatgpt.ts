@@ -21,7 +21,7 @@ import { Base64Url } from 'effect/encoding';
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServerRequest } from 'effect/http';
 import type { HttpClientResponse } from 'effect/http';
 import { AppConfig } from '#/platform/config';
-import { accountModel } from '../chat/chat-model.ts';
+import { accountModel } from '#/chat';
 import type { AccountModel } from '#/session';
 import { errorMessage } from '../errors.ts';
 import { SecretVault } from '#/platform/secret-vault';

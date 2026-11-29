@@ -1,4 +1,5 @@
-import { applyEvent, type Chat, type Message } from './events.ts';
+import { applyEvent } from './events.ts';
+import type { Chat, Message } from '#/session';
 import { ReplyProjection } from './replies/projection.ts';
 export function rebuildHistory(
   chat: Chat,
