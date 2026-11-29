@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Effect, Option } from 'effect';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { serverRequest } from './api/server-request';
@@ -47,8 +47,9 @@ function CancelButton() {
   );
 }
 
+// The session's runtime exists before the desktop mounts. Only the
+// interruption test mounts it, to dispose it; the others run no status poll.
 beforeEach(() => {
-  vi.useFakeTimers();
   vi.mocked(invoke).mockImplementation(async (command) =>
     command === 'desktop_info' ? desktopInfoFixture() : null,
   );
@@ -59,43 +60,41 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
 test('a write a component started finishes and refreshes after the component unmounts', async () => {
-  const unmount = mountDesktop();
-  await vi.advanceTimersByTimeAsync(0);
   const answer = pendingCancel();
   const view = render(<CancelButton />);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }));
   expect(desktopStore.getState().busy).toBe('Cancelling sign-in');
   view.unmount();
 
-  const reads = statusReads();
+  expect(statusReads()).toBe(0);
   answer(signedOut);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(desktopStore.getState()).toMatchObject({ busy: '', feedback: 'Sign-in cancelled.' });
-  expect(statusReads()).toBe(reads + 1);
-  unmount();
+  await waitFor(() =>
+    expect(desktopStore.getState()).toMatchObject({ busy: '', feedback: 'Sign-in cancelled.' }),
+  );
+  await waitFor(() => expect(statusReads()).toBe(1));
 });
 
 test('unmounting the desktop interrupts a write in flight', async () => {
   const unmount = mountDesktop();
-  await vi.advanceTimersByTimeAsync(0);
+  await waitFor(() => expect(desktopStore.getState().status).not.toBeNull());
   const answer = pendingCancel();
   const done = desktopStore.getState().actions.run(cancelSignIn);
   const reads = statusReads();
   unmount();
   await expect(done).resolves.toBeUndefined();
   answer(signedOut);
-  await vi.advanceTimersByTimeAsync(0);
+  // The answer would refresh the status at once if the write still ran.
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect(statusReads()).toBe(reads);
 });
 
 test('work succeeds with the result, or none when the write failed or another was busy', async () => {
-  const unmount = mountDesktop();
-  await vi.advanceTimersByTimeAsync(0);
   const results: Option.Option<string>[] = [];
   const record = (action: Effect.Effect<Option.Option<string>, never, DesktopSession>) =>
     desktopStore.getState().actions.run(
@@ -127,5 +126,5 @@ test('work succeeds with the result, or none when the write failed or another wa
   desktopStore.getState().actions.setBusy('Installing addon');
   await record(read);
   expect(results).toEqual([Option.some('read'), Option.none(), Option.none()]);
-  unmount();
+  desktopStore.getState().actions.setBusy('');
 });
