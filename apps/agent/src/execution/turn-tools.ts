@@ -157,7 +157,7 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
   if (skills.length) {
     tools[SKILL] = tool({
       description: "Load one of Wisp's authored skills by name and follow its instructions.",
-      inputSchema: effectToolInput(Schema.Struct({ name: NonEmpty }), { layout: 'zod' }),
+      inputSchema: effectToolInput(Schema.Struct({ name: NonEmpty })),
       execute: ({ name }) => {
         const skill = skills.find((entry) => entry.name === name);
         // An answer, not a failure: the model picks another skill from the list.
@@ -178,7 +178,7 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
     tools[TOOL_SEARCH] = tool({
       description:
         'Find deferred tools (local game, catalog and integration tools, and external MCP connections) by keywords. Returns names, descriptions and input schemas. Discovery performs no game action.',
-      inputSchema: effectToolInput(Schema.Struct({ query: NonEmpty }), { layout: 'zod' }),
+      inputSchema: effectToolInput(Schema.Struct({ query: NonEmpty })),
       execute: ({ query }) => {
         const results = searchTools(options.deferred, query);
         return results.length
@@ -189,7 +189,7 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
     tools[TOOL_CALL] = tool({
       description:
         'Run a deferred tool found with tool_search. Pass its exact name and an input object matching its schema.',
-      inputSchema: effectToolInput(callInput, { layout: 'zod' }),
+      inputSchema: effectToolInput(callInput),
       execute: ({ name, input }, context) =>
         run(() => {
           const target = callable.get(name);

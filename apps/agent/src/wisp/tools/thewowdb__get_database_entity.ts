@@ -18,7 +18,6 @@ export default enabledTool(
       'Get a verified Forever item, spell, quest, NPC or zone from the primary TheWoWDB catalog. Use IDs verified by search or user/game references. Returns structured facts, source links, attribution and build. Does not prove the character owns/knows/completed anything. Resolve native map IDs separately with wow__inspect_map.',
     inputSchema: effectToolInput(Database.databaseEntity, {
       parseOptions: rejectUnknownKeys,
-      layout: 'zod',
     }),
     label: {
       start: ({ kind }) => 'Reading Forever ' + kind + ' data',

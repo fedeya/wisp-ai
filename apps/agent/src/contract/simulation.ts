@@ -4,14 +4,7 @@ import type { Effect } from 'effect';
 import type { HostError } from './errors.ts';
 import type { HostReading } from './host-reading.ts';
 import { TrimmedString } from '@wisp/protocol/checks';
-import {
-  IntBetween,
-  NumberBetween,
-  PositiveInt,
-  refine,
-  StringRecord,
-  withDefault,
-} from './tool-inputs.ts';
+import { IntBetween, NumberBetween, PositiveInt, refine, withDefault } from './tool-inputs.ts';
 
 // Every object here is strict: decode it with `rejectUnknownKeys`.
 
@@ -38,7 +31,7 @@ const rotationPlan = Schema.Struct({
   priority: Schema.Array(rotationAction),
 });
 export const simulationInput = Schema.Struct({
-  nativeRequest: Schema.optionalKey(StringRecord(Schema.Unknown)),
+  nativeRequest: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   startIndex: withDefault(NonNegativeInt, () => 0),
   character: Schema.optionalKey(
     Schema.Struct({

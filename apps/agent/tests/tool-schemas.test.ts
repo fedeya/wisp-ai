@@ -32,8 +32,8 @@ const modelInputSchema = Effect.fnUntraced(function* (
   return json;
 });
 
-// Every authored tool. The model must keep seeing the same JSON Schema for each
-// when its input schema changes library.
+// Every authored tool. The model sees Effect's own JSON Schema for each, so a
+// change here changes what the model reads: update the snapshot deliberately.
 for (const [name, tool] of Object.entries(authoredTools)) {
   it.effect(`the model sees the same ${name} input schema`, () =>
     Effect.gen(function* () {
