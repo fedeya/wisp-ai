@@ -23,7 +23,6 @@
     "./tool-support": "./dist/models/tool-support.js",
     "./context-windows": "./dist/models/context-windows.js",
     "./tool": "./src/tools/tool.ts",
-    "./tools": "./src/wisp/tool-registry.ts",
     "./engine": "./src/engine.ts",
     "./session-history": "./src/session/session-history.ts",
     "./session-message": "./src/session/session-message.ts",
