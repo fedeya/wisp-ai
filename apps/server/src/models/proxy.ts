@@ -5,7 +5,7 @@ import type { Headers, HttpClientError, HttpClientResponse } from 'effect/http';
 import { ChatGPTAuth } from '#/auth';
 import { ModelConnections } from './connections.ts';
 import { httpFailureKind, requestSession, thrownFailureKind } from './model-failures.ts';
-import type { ModelFailures } from './model-failures.ts';
+import type { ModelFailuresService } from './model-failures.ts';
 import { ModelTiming } from './model-timing.ts';
 import { completedResponse } from './response-stream.ts';
 
@@ -128,9 +128,9 @@ const owned = <E, R>(open: Effect.Effect<ModelReply, E, R>) =>
 
 /** Records a failure of the session's model request for chat telemetry. */
 const recorder =
-  (failures: ModelFailures | undefined, headers: Headers.Headers) =>
+  (failures: ModelFailuresService | undefined, headers: Headers.Headers) =>
   (kind: ReturnType<typeof thrownFailureKind>) =>
-    Effect.sync(() => failures?.record(requestSession(headers), kind));
+    failures?.record(requestSession(headers), kind) ?? Effect.void;
 
 /**
  * Sends a Responses request to ChatGPT with the player's subscription: the
@@ -139,7 +139,7 @@ const recorder =
  */
 export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
   request: ModelRequest,
-  failures?: ModelFailures,
+  failures?: ModelFailuresService,
 ) {
   const auth = yield* ChatGPTAuth;
   const record = recorder(failures, request.headers);
@@ -219,7 +219,7 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
  */
 export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
   request: ModelRequest,
-  failures?: ModelFailures,
+  failures?: ModelFailuresService,
 ) {
   const connections = yield* ModelConnections;
   const record = recorder(failures, request.headers);
@@ -261,7 +261,7 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
 /** Sends a model request on to the route it names. */
 export const proxyModel = (
   request: ModelRequest,
-  failures?: ModelFailures,
+  failures?: ModelFailuresService,
 ): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections | ModelTiming> =>
   request.path === '/model/responses' || request.path.startsWith('/model/responses?')
     ? proxyChatGPT(request, failures)

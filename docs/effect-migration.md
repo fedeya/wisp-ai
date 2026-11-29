@@ -512,7 +512,7 @@ merges.
       `Headers` and has no Node I/O left ([#479](https://github.com/fedeya/wisp-ai/pull/479)); and `response-stream.ts`'s unused
       `readCompletedResponse` is deleted ([#448](https://github.com/fedeya/wisp-ai/pull/448)). The `#/models` door and its
       consumers are done ([#433](https://github.com/fedeya/wisp-ai/pull/433)), and the proxy is `models/proxy.ts` ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
-      `ModelFailures` stays synchronous (phase 9).
+      `ModelFailures` is a service on `Clock`.
 - [ ] `models/response-stream.ts`: mark it `// @effect-migrated` (the audit
       reports it clean) and share its `completedResponse` with
       `integrations/search/responses.ts`, which has its own copy.
@@ -966,12 +966,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
       harness, `engine.test.ts` and `agent-integration.test.ts` open and close
       the engine's scope with `Effect.runSync` and `runPromise`; they could move
       to `@effect/vitest` with the engine as a scoped layer ([#482](https://github.com/fedeya/wisp-ai/pull/482)).
-- [ ] `ModelFailures`: make it a `Ref`-backed service on `Clock`, instead of
-      synchronous `record` and `since` with `performance.now()` stamps. The
-      turn runner reads it as `Pick<ModelFailures, 'since'>` and passes it a
-      `performance.now()` mark, and `runner.test.ts` and
-      `packet-receiver.test.ts` call `record` directly, so those change with
-      it ([#479](https://github.com/fedeya/wisp-ai/pull/479)).
+- [x] `ModelFailures`: a `Ref`-backed service on `Clock`; `record` and `since`
+      are Effects stamped with `Clock.monotonicTimeNanos`, the turn runner takes
+      its mark from the same clock, and the tests use `TestClock`. It replaces
+      `LatestFailures`, which only wrapped it
+      ([#479](https://github.com/fedeya/wisp-ai/pull/479)).
 - [ ] Session log: `session-message.ts` stores a tool's `content` output as
       `Array(Unknown)`, and `session/replay.ts` checks the parts when it replays
       them ([#471](https://github.com/fedeya/wisp-ai/pull/471)). Giving the log's `ToolOutput` the part schema would
