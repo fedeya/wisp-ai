@@ -958,9 +958,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       35 seconds." instead of Effect's "All fibers interrupted without error"
       ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#462](https://github.com/fedeya/wisp-ai/pull/462)); stopping the turn still interrupts the call and
       the model reads no timeout.
-- [ ] Host port deadlines: a call to a host port past its `hostDeadline` still
+- [x] Host port deadlines: a call to a host port past its `hostDeadline` still
       reads "The operation was aborted due to timeout"; say which port did not
-      answer, as game and memory calls do ([#423](https://github.com/fedeya/wisp-ai/pull/423), [#462](https://github.com/fedeya/wisp-ai/pull/462)).
+      answer, as game and memory calls do ([#423](https://github.com/fedeya/wisp-ai/pull/423), [#462](https://github.com/fedeya/wisp-ai/pull/462), done in [#551](https://github.com/fedeya/wisp-ai/pull/551)): "Web search did not
+      answer within 45 seconds."
 - [ ] Host ports: stopping a turn lets a routine, panel or title change finish
       (`finishing`), as the old routes finished a request after the agent hung
       up; decide whether stopping the turn should interrupt it. The 32 KiB and
