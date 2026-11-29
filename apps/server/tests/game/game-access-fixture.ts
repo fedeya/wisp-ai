@@ -12,25 +12,23 @@ import { make as makeGameAccess } from '../../src/game/agent-game-access.ts';
  * they are asked about. `session` is the session it runs on, for tests that
  * change it meanwhile.
  */
-export const gameAccess = (deps: {
+export const gameAccess = Effect.fnUntraced(function* (deps: {
   readonly chats: readonly Chat[];
-  readonly enabled: (id: string) => boolean;
+  readonly enabled: (id: string) => Effect.Effect<boolean>;
   readonly requestGame: Connection['request'];
   readonly mcpManager: Pick<McpManager.Interface, 'call'>;
   readonly session?: SessionState['Service'];
-}) => {
+}) {
   const session =
     deps.session ??
-    Effect.runSync(makeSession({ ...initialSession([...deps.chats]), activeTransport: 'addon' }));
-  return Effect.runSync(
-    makeGameAccess({ requestGame: deps.requestGame, mcpManager: deps.mcpManager }).pipe(
-      Effect.provideService(SessionState, session),
-      Effect.provide(
-        Layer.mock(CapabilitySettings, {
-          agentFile: 'agent-capabilities.json',
-          enabled: (id) => Effect.sync(() => deps.enabled(id)),
-        }),
-      ),
+    (yield* makeSession({ ...initialSession([...deps.chats]), activeTransport: 'addon' }));
+  return yield* makeGameAccess({ requestGame: deps.requestGame, mcpManager: deps.mcpManager }).pipe(
+    Effect.provideService(SessionState, session),
+    Effect.provide(
+      Layer.mock(CapabilitySettings, {
+        agentFile: 'agent-capabilities.json',
+        enabled: deps.enabled,
+      }),
     ),
   );
-};
+});

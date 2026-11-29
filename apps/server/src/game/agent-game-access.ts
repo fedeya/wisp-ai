@@ -1,3 +1,4 @@
+// @effect-migrated
 import {
   characterSections,
   gearSearchInspectionSchema,
@@ -25,7 +26,6 @@ import { SessionState } from '#/session';
 import { itemSources, searchGear } from '#/integrations/everloot';
 import { GameConnection } from './connection.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
-import { errorMessage } from '#/platform/errors';
 
 const inspectionTools = {
   settings: 'get_settings',
@@ -62,10 +62,17 @@ interface Dependencies {
   mcpManager: Pick<McpManager.Interface, 'call'>;
 }
 
+/** The game port refused a call: the chat may not reach the game, or not with this tool. */
+class GameAccessRefused extends Schema.TaggedError<GameAccessRefused>()('GameAccessRefused', {
+  message: Schema.String,
+}) {}
+
+const noConnection = Effect.fail(
+  new GameAccessRefused({ message: 'No active connection for this character' }),
+);
+
 /** A failure of the game port: the agent reads the message of the error it carries. */
 const hostFailure = Effect.mapError((cause: unknown) => new HostError({ cause }));
-const asError = (cause: unknown) =>
-  cause instanceof Error ? cause : new Error(errorMessage(cause));
 const parseReading = Schema.decodeUnknownEffect(gameReading);
 const decodeInspection = Schema.decodeUnknownEffect(inspectionSchema);
 const decodeGearSearch = Schema.decodeUnknownEffect(gearSearchInspectionSchema);
@@ -82,17 +89,16 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     const { activeTransport: owner, chats } = yield* sessionState.get;
     const chat = chats.find((chat) => chat.agentSession === session && chat.status === 'working');
     if (!owner || !chat || chat.owner !== owner) {
-      return yield* Effect.fail(new Error('No active connection for this character'));
+      return yield* noConnection;
     }
     if (mutates && chat.proactive) {
-      return yield* Effect.fail(
-        new Error(
+      return yield* new GameAccessRefused({
+        message:
           'Automatic suggestions cannot change settings, memory, panels, macros or map markers',
-        ),
-      );
+      });
     }
     if (!(yield* capabilitySettings.enabled('tool:' + tool))) {
-      return yield* Effect.fail(new Error('This tool is disabled in Settings'));
+      return yield* new GameAccessRefused({ message: 'This tool is disabled in Settings' });
     }
     const character = chat.characterKey;
     const request = (operation: GameCall['operation']) =>
@@ -107,7 +113,7 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
           live.agentSession !== session ||
           live.status !== 'working'
         ) {
-          return Effect.fail(new Error('No active connection for this character'));
+          return noConnection;
         }
         return deps.requestGame({ chat: chat.id, session: owner, agent: true, operation });
       });
@@ -147,11 +153,10 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
       const inspection = yield* decodeGearSearch({ kind, args }, rejectUnknownKeys);
       const { request } = yield* authorize(session, inspectionTools[kind]);
       if (!(yield* everlootAllowed('item_categories'))) {
-        return yield* Effect.fail(
-          new Error(
+        return yield* new GameAccessRefused({
+          message:
             'Gear search needs the Everloot integration and its item categories tool, which are off in Settings',
-          ),
-        );
+        });
       }
       return yield* searchGear(
         inspection,
@@ -172,7 +177,7 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
         sections,
         (sections) => request({ kind: 'read', sections }).pipe(Effect.flatMap(parseReading)),
         refresh,
-      ).pipe(Effect.mapError(asError));
+      );
     }, hostFailure),
     itemSources: Effect.fn('GameAccess.itemSources')(function* (session, input) {
       const { itemIds } = yield* decodeItemSources(input, rejectUnknownKeys);
