@@ -15,8 +15,7 @@ import { ChatGPTAuth } from '../../src/auth/chatgpt.ts';
 import { HostOperationError } from '../../src/errors.ts';
 import { featureHandlers } from '../../src/features/api.ts';
 import { Features } from '../../src/features/flags.ts';
-import { addonHandlers, appUpdateHandlers, GameControl } from '../../src/game/api.ts';
-import { SnapshotPublisher } from '../../src/game/snapshot-publisher.ts';
+import { addonHandlers, appUpdateHandlers, GameControl, SnapshotPublisher } from '#/game';
 import {
   DesktopHost,
   desktopMiddlewareLayer,
