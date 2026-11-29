@@ -26,8 +26,7 @@ import { McpCapabilities, mcpHandlers } from '#/integrations/mcp';
 import { searchHandlers } from '../../src/integrations/search/api.ts';
 import { SimulationCharacter, simulatorHandlers } from '../../src/integrations/simulation/api.ts';
 import { connectionHandlers, ModelConnections, modelHandlers } from '#/models';
-import { panelHandlers } from '../../src/panels/api.ts';
-import { PanelRepository } from '../../src/panels/repo.ts';
+import { panelHandlers, PanelRepository } from '#/panels';
 import { routineHandlers } from '../../src/routines/api.ts';
 import { RoutineRepository } from '../../src/routines/repo.ts';
 

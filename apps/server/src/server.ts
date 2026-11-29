@@ -34,9 +34,7 @@ import * as SimulationCharacter from './integrations/simulation/character.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
 import * as Memory from '#/memory';
 import * as ProductImport from './migrations/product-json.ts';
-import * as PanelsAccess from './panels/agent-access.ts';
-import { panelHandlers } from './panels/api.ts';
-import * as Panels from './panels/repo.ts';
+import * as Panels from '#/panels';
 import * as RoutinesAccess from './routines/agent-access.ts';
 import { routineHandlers } from './routines/api.ts';
 import * as Routines from './routines/repo.ts';
@@ -144,7 +142,7 @@ const services = Layer.mergeAll(
   Memory.repositoryLayer.pipe(Layer.provide(sqlLayer)),
   Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
   Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
-  Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
+  Panels.repositoryLayer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
   Chats.chatRepositoryLayer().pipe(
     Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
@@ -177,7 +175,7 @@ const simulationCharacter = SimulationCharacter.layer.pipe(Layer.provide(Game.co
 const agentPorts = Layer.mergeAll(
   Game.agentLayer.pipe(Layer.provide(Game.connectionLayer)),
   Memory.agentLayer,
-  PanelsAccess.layer,
+  Panels.agentLayer,
   RoutinesAccess.layer,
   Chats.titleLayer,
   TheWoWDB.agentLayer,
@@ -222,7 +220,7 @@ const desktop = (port: number) =>
       WebSearch.searchHandlers,
       Models.modelHandlers,
       Mcp.mcpHandlers,
-      panelHandlers,
+      Panels.panelHandlers,
       routineHandlers,
       simulatorHandlers,
       Game.appUpdateHandlers,

@@ -10,7 +10,7 @@ import { CharacterKeys, adoptCharacterKey } from '../src/chat/character-keys.ts'
 import { createCharacterAdoption } from '../src/chat/character-adoption.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { importMemory, MemoryRepository } from '#/memory';
-import { PanelRepository } from '../src/panels/repo.ts';
+import { PanelRepository } from '#/panels';
 import { encodeRoutine, encodeRun } from '../src/routines/routine-record.ts';
 import { initialSession, SessionState } from '#/session';
 import { sessionState } from './session-fixture.ts';

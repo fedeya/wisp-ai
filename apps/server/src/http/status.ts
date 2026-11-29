@@ -15,7 +15,7 @@ import { Lifecycle } from '#/platform/lifecycle';
 import { SessionState } from '#/session';
 import type { Settings } from '#/settings';
 import { EngineReady } from '#/turns';
-import { PanelRepository } from '../panels/repo.ts';
+import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '../routines/repo.ts';
 import { DesktopHost } from './desktop.ts';
 

@@ -8,8 +8,7 @@ import { characterKeysLayer, ChatRepository, chatRepositoryLayer } from '#/chat'
 import type { ChatRepositoryOptions } from '#/chat';
 import * as Memory from '#/memory';
 import * as ProductImport from '../src/migrations/product-json.ts';
-import { decodePanel, encodePanel } from '../src/panels/panel-record.ts';
-import * as Panels from '../src/panels/repo.ts';
+import { decodePanel, encodePanel, repositoryLayer as panelsLayer } from '#/panels';
 import * as Routines from '../src/routines/repo.ts';
 import { AppVersion } from '../src/platform/app-version.ts';
 import * as Turns from '../src/turns/index.ts';
@@ -32,7 +31,7 @@ export const storage = (file: string) =>
   Layer.mergeAll(
     Memory.repositoryLayer,
     Routines.layer,
-    Panels.layer,
+    panelsLayer,
     characterKeysLayer,
     Turns.agentHistoryLayer,
     chatRepositoryLayer(),

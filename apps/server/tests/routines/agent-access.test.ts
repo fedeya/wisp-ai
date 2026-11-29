@@ -4,8 +4,7 @@ import { Effect, Layer } from 'effect';
 import { routineEvents } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
-import * as PanelsAccess from '../../src/panels/agent-access.ts';
-import { PanelRepository } from '../../src/panels/repo.ts';
+import { makeAgentAccess as makePanelsAccess, PanelRepository } from '#/panels';
 import * as RoutinesAccess from '../../src/routines/agent-access.ts';
 import { RoutineRepository } from '../../src/routines/repo.ts';
 import { newChat } from '#/chat';
@@ -74,7 +73,7 @@ it.effect('panels save for the player only and list without their content', () =
   };
   const mutate = vi.fn<PanelRepository['Service']['mutate']>(() => Effect.succeed([panel]));
   return Effect.gen(function* () {
-    const panels = yield* PanelsAccess.make();
+    const panels = yield* makePanelsAccess();
     expect(yield* panels.manage('automatic', { operation: 'list' })).toEqual({
       panels: [{ id: 'goal', title: 'Goal', bindings: [], updatedAt: 1 }],
     });
