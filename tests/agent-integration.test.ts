@@ -288,7 +288,7 @@ test(
         (item) => item.type === 'function_call_output' && item.call_id === callId,
       )?.output;
     try {
-      const chat = newChat('offline', 'test');
+      let chat = newChat('offline', 'test');
       const input = turnInput(
         'What quest should I do next?',
         {
@@ -312,9 +312,9 @@ test(
         if (event.type.startsWith('content.')) {
           trace.push(event);
         }
-        applyEvent(chat, event, projection);
+        chat = applyEvent(chat, event, projection).chat;
       }
-      projection.flush(chat, Date.now(), true);
+      projection.flush(Date.now(), true);
       expect((await first.result).status).toBe('completed');
       expect(chat.messages.map((message) => message.text)).toContain(text);
       expect(requests).toHaveLength(1);
@@ -342,11 +342,11 @@ test(
           titleGenerated: true,
         }),
       );
-      const settingsChat = newChat('settings', 'test');
+      let settingsChat = newChat('settings', 'test');
       const settingsProjection = new ReplyProjection();
       let settingsRunningLabel: string | undefined;
       for await (const event of next.events) {
-        applyEvent(settingsChat, event, settingsProjection);
+        settingsChat = applyEvent(settingsChat, event, settingsProjection).chat;
         const tool = settingsChat.activity.find((entry) => entry.name === 'wow__get_settings');
         if (tool?.status === 'running') {
           settingsRunningLabel = tool.label;
@@ -421,11 +421,13 @@ test(
         ...chat,
         titleGenerated: true,
       });
-      chat.messages.push({
-        id: 'rich-user',
-        role: 'user',
-        text: 'Mostrá una comparación entre dos párrafos',
-      });
+      chat = {
+        ...chat,
+        messages: [
+          ...chat.messages,
+          { id: 'rich-user', role: 'user', text: 'Mostrá una comparación entre dos párrafos' },
+        ],
+      };
       const richProjection = new ReplyProjection();
       activeProjection = richProjection;
       const rich = send(richInput);
@@ -433,10 +435,10 @@ test(
       for await (const event of rich.events) {
         richEvents.push({ type: event.type, data: { ...event.data } });
         trace.push(event);
-        applyEvent(chat, event, richProjection);
+        chat = applyEvent(chat, event, richProjection).chat;
       }
-      richProjection.finish();
-      richProjection.flush(chat, Date.now(), true);
+      chat = richProjection.finish(chat);
+      richProjection.flush(Date.now(), true);
       expect((await rich.result).status).toBe('completed');
       expect(requests).toHaveLength(14);
       const reply = chat.messages.at(-1)!;
@@ -460,7 +462,7 @@ test(
       expect(String(output(12, 'tool-call-12'))).toContain('already identifies something else');
       expect(JSON.parse(String(output(13, 'tool-call-13')))).toEqual({ accepted: true });
 
-      const questChat = newChat('quest', 'test');
+      let questChat = newChat('quest', 'test');
       const questProjection = new ReplyProjection();
       const questLookup = send(
         turnInput('Read the details for quest 166', undefined, {
@@ -470,7 +472,7 @@ test(
       );
       let runningLabel: string | undefined;
       for await (const event of questLookup.events) {
-        applyEvent(questChat, event, questProjection);
+        questChat = applyEvent(questChat, event, questProjection).chat;
         const tool = questChat.activity.find((entry) => entry.name === 'questie__get_quest');
         if (tool?.status === 'running') {
           runningLabel = tool.label;

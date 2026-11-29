@@ -10,6 +10,7 @@ export {
   newChat,
   openChat,
   promoteChat,
+  TurnAlreadyRunning,
   settleTurn,
 } from './chat-lifecycle.ts';
 export { projectChats } from './chat-projection.ts';
@@ -17,6 +18,7 @@ export {
   characterIdentity,
   characterProfile,
   queryCharacterSections,
+  forgetTurnQuests,
   rememberTurnQuests,
   turnInput,
   TurnContextCache,
@@ -27,6 +29,8 @@ export { TITLE_INSTRUCTIONS, titleFromCompletion, titleRequest } from './convers
 export { applyEvent } from './events.ts';
 export { linkedReferences } from './references.ts';
 export { PresentationRejected, ReplyProjection } from './replies/projection.ts';
+export type { Projected } from './replies/projection.ts';
+export { reviseReplyMessage } from './replies/content.ts';
 export { layer as persistenceLayer } from './persistence.ts';
 export { ChatRepository, conversationInstanceId, layer as chatRepositoryLayer } from './repo.ts';
 export type { ChatRepositoryOptions } from './repo.ts';

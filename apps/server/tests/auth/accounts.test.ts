@@ -23,8 +23,10 @@ const savedSettings = Layer.effect(
  * is working when `activeTurn` is set, built in a scope the test closes.
  */
 const open = Effect.fnUntraced(function* (options: { activeTurn?: boolean } = {}) {
-  const chat = newChat('chat', 'live');
-  chat.status = options.activeTurn ? 'working' : 'done';
+  const chat = {
+    ...newChat('chat', 'live'),
+    status: options.activeTurn ? ('working' as const) : ('done' as const),
+  };
   const scope = yield* Scope.make();
   const context = yield* Layer.buildWithScope(
     accountsLayer.pipe(

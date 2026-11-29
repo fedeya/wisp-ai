@@ -13,7 +13,7 @@ import { initialSession, SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import * as Turns from '#/turns';
 import type { TurnRequest } from '#/turns';
-import { current, sessionState } from './session-fixture.ts';
+import { current, currentChat, sessionState } from './session-fixture.ts';
 import { unsavedCapabilities } from './capabilities/fixture.ts';
 import { RoutineRepository } from '#/routines';
 import { PanelRepository } from '#/panels';
@@ -51,9 +51,9 @@ function fixture(
   const end = vi.fn(async (_session: string) => {});
   // The turns the packets start, run, interrupt and cancel.
   const start = vi.fn((_turn: TurnRequest) => Effect.void);
-  const run = vi.fn((_turn: TurnRequest) => Effect.void);
-  const interrupt = vi.fn((_chat: Chat) => Effect.void);
-  const cancel = vi.fn((_chat: Chat) => Effect.void);
+  const run = vi.fn((turn: TurnRequest) => Effect.succeed(turn.chat));
+  const interrupt = vi.fn((_chat: Pick<Chat, 'id'>) => Effect.void);
+  const cancel = vi.fn((_chat: Pick<Chat, 'id'>) => Effect.void);
   const models = vi.fn(async (): Promise<AccountModel[]> => []);
   const receiveEffect = runServerEffect(
     createPacketReceiver({
@@ -83,7 +83,9 @@ function fixture(
   const receive = (packet: Parameters<typeof receiveEffect>[0]) =>
     runServerEffect(receiveEffect(packet));
   const state = () => current(session);
-  return { state, receive, receiveEffect, cancel, end, interrupt, start, run, models };
+  /** Stores what `f` makes of the chat `id`, as another part of Wisp would. */
+  const edit = (id: string, f: (chat: Chat) => Chat) => runServerEffect(session.stageChat(id, f));
+  return { state, receive, receiveEffect, edit, cancel, end, interrupt, start, run, models };
 }
 
 it.effect('Stop during first-turn model preparation prevents engine dispatch', () =>
@@ -161,8 +163,8 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
     );
     yield* Deferred.await(preparing);
     expect(prepare).toHaveBeenCalledWith('model');
-    expect(chat.status).toBe('working');
-    expect(chat.agentSession).toBeUndefined();
+    expect(currentChat(session, chat.id)?.status).toBe('working');
+    expect(currentChat(session, chat.id)?.agentSession).toBeUndefined();
     expect(newSessionId).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
     yield* receiveEffect(
@@ -171,7 +173,7 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
     yield* Deferred.succeed(release, undefined);
     expect(send).not.toHaveBeenCalled();
     expect(newSessionId).not.toHaveBeenCalled();
-    expect(chat.status).toBe('cancelled');
+    expect(currentChat(session, chat.id)?.status).toBe('cancelled');
   }).pipe(Effect.provide(serverLogging)),
 );
 
@@ -198,9 +200,10 @@ test('leaving a new empty conversation discards it while keeping conversations w
   f.receive(gameEvent({ type: 'select', chat: 'old', session: 'one', seq: 21, at: 2 }));
   expect(f.state().chats.map((chat) => chat.id)).toEqual(['old']);
   f.receive(gameEvent({ type: 'new', chat: 'used', session: 'one', seq: 22, at: 3 }));
-  f.state()
-    .chats.find((chat) => chat.id === 'used')!
-    .messages.push({ role: 'user', text: 'Hi' });
+  f.edit('used', (chat) => ({
+    ...chat,
+    messages: [...chat.messages, { role: 'user', text: 'Hi' }],
+  }));
   f.receive(gameEvent({ type: 'new', chat: 'next', session: 'one', seq: 23, at: 4 }));
   expect(f.state().chats.map((chat) => chat.id)).toEqual(['old', 'used', 'next']);
 });
@@ -228,7 +231,7 @@ test('a player message starts a turn with the original chat message ID', () => {
 
 test('quest sync primes turn context but a new addon session cannot reuse its revision', () => {
   const f = fixture();
-  f.state().chats[0]!.status = 'done';
+  f.edit('old', (chat) => ({ ...chat, status: 'done' }));
   const character = { status: 'available', data: { name: 'Mage', realm: 'Realm' } };
   const quests = {
     status: 'available',
@@ -278,10 +281,13 @@ test('quest sync primes turn context but a new addon session cannot reuse its re
 
 test("changing models keeps the chat's agent session and its visible conversation", async () => {
   const f = fixture();
-  const chat = f.state().chats[0]!;
-  chat.status = 'done';
-  chat.modelSettings = { model: 'chatgpt-model', effort: 'medium' };
-  chat.messages.push({ role: 'user', text: 'Keep this conversation' });
+  f.edit('old', (chat) => ({
+    ...chat,
+    status: 'done',
+    modelSettings: { model: 'chatgpt-model', effort: 'medium' },
+    messages: [...chat.messages, { role: 'user', text: 'Keep this conversation' }],
+  }));
+  const chat = () => f.state().chats[0]!;
   const first = 'connection:35302f8c-128a-48fb-98a1-9eb03bb71f72:anthropic/claude';
   const second = 'connection:35302f8c-128a-48fb-98a1-9eb03bb71f72:google/gemini';
   f.models.mockResolvedValue(
@@ -298,10 +304,10 @@ test("changing models keeps the chat's agent session and its visible conversatio
       data: { model: first },
     }),
   );
-  await vi.waitFor(() => expect(chat.modelSettings?.model).toBe(first));
-  const session = chat.agentSession;
+  await vi.waitFor(() => expect(chat().modelSettings?.model).toBe(first));
+  const session = chat().agentSession;
   expect(session).toBeDefined();
-  expect(chat.messages[0]?.text).toBe('Keep this conversation');
+  expect(chat().messages[0]?.text).toBe('Keep this conversation');
   f.receive(
     gameEvent({
       type: 'chat_model_set',
@@ -313,8 +319,8 @@ test("changing models keeps the chat's agent session and its visible conversatio
       data: { model: second },
     }),
   );
-  await vi.waitFor(() => expect(chat.modelSettings?.model).toBe(second));
-  expect(chat.agentSession).toBe(session);
+  await vi.waitFor(() => expect(chat().modelSettings?.model).toBe(second));
+  expect(chat().agentSession).toBe(session);
   expect(f.end).not.toHaveBeenCalled();
 });
 
@@ -342,9 +348,12 @@ test('deleting an active conversation prevents delayed messages from recreating 
 
 test('retry reuses the failed question and ignores retries while working', () => {
   const f = fixture();
+  f.edit('old', (chat) => ({
+    ...chat,
+    messages: [...chat.messages, { role: 'user', id: 'question', text: 'Which quest?' }],
+    status: 'error',
+  }));
   const chat = f.state().chats[0]!;
-  chat.messages.push({ role: 'user', id: 'question', text: 'Which quest?' });
-  chat.status = 'error';
   f.receive(gameEvent({ type: 'retry', chat: 'old', session: 'one', seq: 11, at: 1 }));
   expect(f.start).toHaveBeenCalledWith({
     chat,
@@ -352,7 +361,7 @@ test('retry reuses the failed question and ignores retries while working', () =>
     messageId: 'question',
     context: undefined,
   });
-  chat.status = 'working';
+  f.edit('old', (chat) => ({ ...chat, status: 'working' }));
   f.receive(gameEvent({ type: 'retry', chat: 'old', session: 'one', seq: 12, at: 1 }));
   expect(f.start).toHaveBeenCalledTimes(1);
 });

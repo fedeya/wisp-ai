@@ -36,8 +36,8 @@ const program = Effect.gen(function* () {
     try: () => backup(snapshot, destination),
     catch: (cause) => new BackupFailed({ message: errorMessage(cause), cause }),
   });
-  const result = migrateReplies(chats);
-  yield* store.save(chats);
+  const { chats: migrated, ...result } = migrateReplies(chats);
+  yield* store.save(migrated);
   return { ...result, backup: destination };
 });
 const result = await Effect.runPromise(

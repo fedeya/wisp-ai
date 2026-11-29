@@ -194,7 +194,7 @@ it.effect(
           },
         },
       };
-      const chat = { owner: 'one', characterKey: characterIdentity(context) };
+      const chat = { id: 'chat', owner: 'one', characterKey: characterIdentity(context) };
       rememberTurnQuests(chat, context);
       const calls: string[][] = [];
       const live = (sections: string[]) =>
@@ -234,7 +234,7 @@ it.effect('partial logs and changed characters or sessions cannot supply cached 
         quests: { status: 'available', data: { quests: [], count: 41, truncated: true } },
       },
     };
-    const chat = { owner: 'one', characterKey: characterIdentity(context) };
+    const chat = { id: 'chat', owner: 'one', characterKey: characterIdentity(context) };
     let calls = 0;
     const live = () =>
       Effect.sync(() => {
@@ -298,21 +298,21 @@ test('conversation naming updates stay out of game activity and titles are bound
     messages: [],
   };
   const parts = new ReplyProjection();
-  applyEvent(
+  const requested = applyEvent(
     chat,
     {
       type: 'call.requested',
       data: { callId: 'title', capability: { name: 'wisp__set_conversation_title', kind: 'tool' } },
     },
     parts,
-  );
-  applyEvent(
-    chat,
+  ).chat;
+  const settled = applyEvent(
+    requested,
     { type: 'call.settled', data: { callId: 'title', outcome: 'completed' } },
     parts,
-  );
-  assert.deepEqual(chat.activity, []);
-  assert.deepEqual(chat.messages, []);
+  ).chat;
+  assert.deepEqual(settled.activity, []);
+  assert.deepEqual(settled.messages, []);
   assert.equal(conversationTitle('  Ruta\n por Durotar | '), 'Ruta por Durotar');
   assert.equal(conversationTitle(' '.repeat(100)), undefined);
   assert.equal([...conversationTitle('🧙'.repeat(80))!].length, 60);

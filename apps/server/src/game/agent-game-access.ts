@@ -97,13 +97,15 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     const character = chat.characterKey;
     const request = (operation: GameCall['operation']) =>
       Effect.flatMap(sessionState.get, (current) => {
+        // The chat as the session holds it now: each change stores a new one.
+        const live = current.chats.find((entry) => entry.id === chat.id);
         if (
           current.activeTransport !== owner ||
-          chat.owner !== owner ||
-          chat.characterKey !== character ||
-          chat.agentSession !== session ||
-          chat.status !== 'working' ||
-          !current.chats.includes(chat)
+          !live ||
+          live.owner !== owner ||
+          live.characterKey !== character ||
+          live.agentSession !== session ||
+          live.status !== 'working'
         ) {
           return Effect.fail(new Error('No active connection for this character'));
         }

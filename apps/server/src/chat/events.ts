@@ -1,8 +1,9 @@
 // @effect-migrated
 import { Option, Schema } from 'effect';
 import type { EngineEvent } from '@wisp/agent/engine';
-import type { Chat } from '#/session';
-import { ReplyProjection } from './replies/projection.ts';
+import type { Chat, ChatUsage } from '#/session';
+import type { ReplyProjection } from './replies/projection.ts';
+import type { Projected } from './replies/projection.ts';
 import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { recordContextUsage } from '@wisp/agent/contract/context-usage';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
@@ -28,27 +29,61 @@ function toolPreview(value: unknown, limit: number): string | undefined {
 }
 
 /**
- * Applies one of the engine's events to the chat and its reply projection.
- * Says whether the chat changed visibly.
+ * The chat with the usage `event` reports, if it reports any. The agent's
+ * reader edits the usage it is given, so it reads a copy.
  */
-export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjection): boolean {
+function recordUsage(chat: Chat, event: EngineEvent): Projected {
+  const reading: { usage?: { -readonly [K in keyof ChatUsage]: ChatUsage[K] } } = chat.usage
+    ? { usage: { ...chat.usage } }
+    : {};
+  const changed = recordContextUsage(reading, event);
+  // The reader starts the usage of a chat that has none before it checks what was reported.
+  return reading.usage && (changed || !chat.usage)
+    ? { chat: { ...chat, usage: reading.usage }, changed }
+    : { chat, changed };
+}
+
+/** The chat with the tool call `id` changed by `f`, as its activity row and its message. */
+function reviseCall(
+  chat: Chat,
+  id: unknown,
+  activity: (call: Chat['activity'][number]) => Chat['activity'][number],
+  message: (message: Chat['messages'][number]) => Chat['messages'][number],
+): Chat {
+  const callIndex = chat.activity.findIndex((c) => c.id === id);
+  const messageIndex = chat.messages.findIndex((m) => m.id === 'tool-' + String(id));
+  const call = chat.activity[callIndex];
+  const entry = chat.messages[messageIndex];
+  return {
+    ...chat,
+    activity: call ? chat.activity.with(callIndex, activity(call)) : chat.activity,
+    messages: entry ? chat.messages.with(messageIndex, message(entry)) : chat.messages,
+  };
+}
+
+/**
+ * Applies one of the engine's events to the chat and its reply projection:
+ * the next chat, and whether it changed visibly.
+ */
+export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjection): Projected {
   const data = event.data;
   if (event.type === 'turn.started') {
-    parts.beginTurn();
-    return false;
+    return { chat: parts.beginTurn(chat), changed: false };
   }
-  if (recordContextUsage(chat, event)) {
-    return true;
+  const usage = recordUsage(chat, event);
+  if (usage.changed) {
+    return usage;
   }
+  chat = usage.chat;
   if (event.type === 'call.requested') {
     const cap = Option.getOrUndefined(decodeCapability(data.capability));
     if (cap?.name === PRESENT_UI_TOOL) {
-      parts.requestPresentation(chat, String(data.callId), data.input);
-      return parts.flush(chat);
+      const next = parts.requestPresentation(chat, String(data.callId), data.input);
+      return { chat: next, changed: parts.flush() };
     }
     if (cap?.name === SKIP_TIP_TOOL) {
       parts.requestSkipTip(String(data.callId), chat.proactive === true);
-      return false;
+      return { chat, changed: false };
     }
     if (cap?.kind !== 'control' && cap?.name !== 'wisp__set_conversation_title') {
       const activity = {
@@ -57,37 +92,45 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
         label: cap?.label || cap?.name || 'Working',
         status: 'running',
       };
-      chat.activity.push(activity);
-      chat.messages.push({
-        id: 'tool-' + activity.id,
-        role: 'tool',
-        text: activity.label,
-        tool: { ...activity, inputPreview: toolPreview(data.input, 320) },
-      });
-      return true;
+      return {
+        chat: {
+          ...chat,
+          activity: [...chat.activity, activity],
+          messages: [
+            ...chat.messages,
+            {
+              id: 'tool-' + activity.id,
+              role: 'tool',
+              text: activity.label,
+              tool: { ...activity, inputPreview: toolPreview(data.input, 320) },
+            },
+          ],
+        },
+        changed: true,
+      };
     }
   } else if (event.type === 'call.input') {
-    return typeof data.delta === 'string' &&
-      parts.presentationInput(chat, String(data.callId), data.delta, data.name)
-      ? parts.flush(chat)
-      : false;
-  } else if (event.type === 'call.settled') {
-    parts.settlePresentation(String(data.callId), data.output, data.outcome === 'completed');
-    const call = chat.activity.find((c) => c.id === data.callId);
-    let changed =
-      !!call &&
-      (call.status !== String(data.outcome) || (!!data.label && call.label !== String(data.label)));
-    if (call) {
-      call.status = String(data.outcome);
-      if (data.label) {
-        call.label = String(data.label);
-      }
+    if (typeof data.delta !== 'string') {
+      return { chat, changed: false };
     }
-    const message = chat.messages.find((m) => m.id === 'tool-' + String(data.callId));
-    if (message?.tool) {
-      const tool = message.tool;
-      const status = String(data.outcome);
-      const label = data.label ? String(data.label) : tool.label;
+    const input = parts.presentationInput(chat, String(data.callId), data.delta, data.name);
+    return input.changed ? { chat: input.chat, changed: parts.flush() } : input;
+  } else if (event.type === 'call.settled') {
+    const settled = parts.settlePresentation(
+      chat,
+      String(data.callId),
+      data.output,
+      data.outcome === 'completed',
+    );
+    const status = String(data.outcome);
+    const call = settled.activity.find((c) => c.id === data.callId);
+    let changed =
+      !!call && (call.status !== status || (!!data.label && call.label !== String(data.label)));
+    const message = settled.messages.find((m) => m.id === 'tool-' + String(data.callId));
+    const tool = message?.tool;
+    const label = tool && data.label ? String(data.label) : tool?.label;
+    let resultPreview = tool?.resultPreview;
+    if (tool) {
       const error = decodeCallError(data.error);
       const result =
         data.output !== undefined
@@ -95,25 +138,34 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
           : Option.isSome(error)
             ? safeErrorMessage(error.value.message)
             : data.reason;
-      const resultPreview = toolPreview(result, 720) ?? tool.resultPreview;
+      resultPreview = toolPreview(result, 720) ?? tool.resultPreview;
       changed ||=
         tool.status !== status || tool.label !== label || tool.resultPreview !== resultPreview;
-      tool.status = status;
-      tool.label = label;
-      tool.resultPreview = resultPreview;
-      message.text = label;
     }
-    return parts.flush(chat) || changed;
+    const next = reviseCall(
+      settled,
+      data.callId,
+      (call) => (data.label ? { ...call, status, label: String(data.label) } : { ...call, status }),
+      (message) =>
+        message.tool && label !== undefined
+          ? { ...message, text: label, tool: { ...message.tool, status, label, resultPreview } }
+          : message,
+    );
+    return { chat: next, changed: parts.flush() || changed };
   } else if (event.type === 'call.progress') {
     const call = chat.activity.find((c) => c.id === data.callId);
     if (call && data.label && call.label !== String(data.label)) {
-      call.label = String(data.label);
-      const message = chat.messages.find((m) => m.id === 'tool-' + String(data.callId));
-      if (message?.tool) {
-        message.tool.label = call.label;
-        message.text = call.label;
-      }
-      return true;
+      const label = String(data.label);
+      return {
+        chat: reviseCall(
+          chat,
+          data.callId,
+          (call) => ({ ...call, label }),
+          (message) =>
+            message.tool ? { ...message, text: label, tool: { ...message.tool, label } } : message,
+        ),
+        changed: true,
+      };
     }
   } else if (event.type === 'content.delta') {
     const id = String(data.partId);
@@ -121,21 +173,21 @@ export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjectio
       parts.kinds.set(id, data.kind);
     }
     if (parts.kinds.get(id) === 'text' && typeof data.delta === 'string') {
-      parts.text(chat, id, data.delta, true);
-      return parts.flush(chat);
+      const next = parts.text(chat, id, data.delta, true);
+      return { chat: next, changed: parts.flush() };
     }
   } else if (event.type === 'content.completed' && data.kind === 'text') {
-    parts.text(
+    const next = parts.text(
       chat,
       String(data.partId),
       typeof data.value === 'string' ? data.value : undefined,
       false,
     );
-    return parts.flush(chat);
+    return { chat: next, changed: parts.flush() };
   } else if (event.type === 'interaction.opened') {
-    const changed = chat.status !== 'needs_input';
-    chat.status = 'needs_input';
-    return changed;
+    return chat.status === 'needs_input'
+      ? { chat, changed: false }
+      : { chat: { ...chat, status: 'needs_input' }, changed: true };
   }
-  return false;
+  return { chat, changed: false };
 }

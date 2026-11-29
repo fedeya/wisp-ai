@@ -18,8 +18,7 @@ const chat = (): Chat => ({
   activity: [],
 });
 function display(reply: ReplyStream) {
-  const c = chat();
-  c.messages.push({ role: 'assistant', ...reply.view() });
+  const c: Chat = { ...chat(), messages: [{ role: 'assistant', ...reply.view() }] };
   const state = { ...initialSession([c]), activeChat: c.id };
   return projectChats(state).chats[0].messages![0];
 }
@@ -128,16 +127,15 @@ test('plain-text recovery never exposes malformed protocol or reasoning and stay
     assert.equal(reply.recoveredPlainText, false, raw);
     assert.equal(reply.view().text, '', raw);
   }
-  const c = chat(),
-    projection = new ReplyProjection();
-  applyEvent(
-    c,
+  const projection = new ReplyProjection();
+  const c = applyEvent(
+    chat(),
     {
       type: 'content.completed',
       data: { partId: 'secret', kind: 'reasoning', value: 'private prose' },
     },
     projection,
-  );
+  ).chat;
   assert.equal(c.messages.length, 0);
   const reply = new ReplyStream();
   reply.feed('x'.repeat(19999) + '😀more');
@@ -168,16 +166,16 @@ test('Markdown tables remain source text in live and completed addon messages', 
 });
 
 test('unfinished Markdown cells reach the addon after many partial updates without rewriting history', () => {
-  const c = chat(),
-    projection = new ReplyProjection(),
-    state = { ...initialSession([c]), activeChat: c.id };
+  let c = chat();
+  const projection = new ReplyProjection(),
+    state = () => ({ ...initialSession([c]), activeChat: c.id });
   let now = 0;
   const feed = (chunk: string) => {
-    projection.text(c, 'answer', chunk, true);
-    assert.equal(projection.flush(c, now), true);
+    c = projection.text(c, 'answer', chunk, true);
+    assert.equal(projection.flush(now), true);
     now += 600;
     const stored = JSON.stringify(c);
-    const view = projectChats(state).chats[0].messages![0];
+    const view = projectChats(state()).chats[0].messages![0];
     assert.equal(JSON.stringify(c), stored);
     assert.equal(c.messages[0].ui?.length, 0);
     assert.equal(view.streaming, true);
@@ -200,9 +198,9 @@ test('unfinished Markdown cells reach the addon after many partial updates witho
     assert.equal(view.text, 'Antes. '.repeat(9) + markdown);
     assert.deepEqual(view.parts, [{ type: 'text', text: view.text }]);
   }
-  projection.text(c, 'answer', undefined, false);
-  assert.equal(projection.flush(c, now), true);
-  const view = projectChats(state).chats[0].messages![0];
+  c = projection.text(c, 'answer', undefined, false);
+  assert.equal(projection.flush(now), true);
+  const view = projectChats(state()).chats[0].messages![0];
   assert.equal(view.streaming, false);
   assert.equal(view.text, 'Antes. '.repeat(9) + markdown);
   assert.deepEqual(view.parts, [{ type: 'text', text: view.text }]);
@@ -238,17 +236,22 @@ test('Markdown interpretation belongs to the addon while explicit UI keeps its s
   }
 });
 test('migration preserves user links and tools, converts verified references, and is idempotent', () => {
-  const c = chat();
-  c.messages = [
-    { role: 'user', text: '|Hspell:11070:0|h[Descarga de Escarcha mejorada]|h' },
-    { role: 'tool', text: 'Reading' },
-    {
-      role: 'assistant',
-      text: '**Descarga de Escarcha mejorada** y [Zona](map:1411:45:62.5). [Nova](macro:4e6f7661) `Descarga de Escarcha mejorada`. Unknown Quest.',
-    },
-  ];
-  const originalUser = c.messages[0].text;
-  assert.deepEqual(migrateReplies([c]), { messages: 1, references: 3 });
+  const legacy: Chat = {
+    ...chat(),
+    messages: [
+      { role: 'user', text: '|Hspell:11070:0|h[Descarga de Escarcha mejorada]|h' },
+      { role: 'tool', text: 'Reading' },
+      {
+        role: 'assistant',
+        text: '**Descarga de Escarcha mejorada** y [Zona](map:1411:45:62.5). [Nova](macro:4e6f7661) `Descarga de Escarcha mejorada`. Unknown Quest.',
+      },
+    ],
+  };
+  const originalUser = legacy.messages[0].text;
+  const { chats: migrated, ...counts } = migrateReplies([legacy]);
+  assert.deepEqual(counts, { messages: 1, references: 3 });
+  const [c] = migrated;
+  assert.ok(c);
   const message = c.messages[2];
   assert.equal(c.messages[0].text, originalUser);
   assert.equal(c.messages[1].text, 'Reading');
@@ -258,13 +261,19 @@ test('migration preserves user links and tools, converts verified references, an
     message.references?.ref3.kind === 'spell' && message.references.ref3.payload,
     'spell:11070:0',
   );
-  const saved = JSON.stringify(c);
-  assert.deepEqual(migrateReplies([c]), { messages: 0, references: 0 });
-  assert.equal(JSON.stringify(c), saved);
+  const again = migrateReplies([c]);
+  assert.deepEqual(
+    { messages: again.messages, references: again.references },
+    {
+      messages: 0,
+      references: 0,
+    },
+  );
+  assert.equal(JSON.stringify(again.chats), JSON.stringify([c]));
 });
 
 test('separate text parts of one reply stay separate paragraphs in its text', () => {
-  const chat: Chat = {
+  let chat: Chat = {
     id: 'chat',
     owner: 'game',
     title: 'Test',
@@ -273,13 +282,13 @@ test('separate text parts of one reply stay separate paragraphs in its text', ()
     messages: [],
   };
   const projection = new ReplyProjection();
-  projection.beginTurn();
-  projection.text(chat, 'first', 'One target for 15 seconds.', true);
-  projection.text(chat, 'first', undefined, false);
-  projection.text(chat, 'second', '### What I’d use\n- Frostbolt', true);
-  projection.text(chat, 'second', undefined, false);
-  projection.text(chat, 'third', '\nAlready on its own line.', true);
-  projection.text(chat, 'third', undefined, false);
+  chat = projection.beginTurn(chat);
+  chat = projection.text(chat, 'first', 'One target for 15 seconds.', true);
+  chat = projection.text(chat, 'first', undefined, false);
+  chat = projection.text(chat, 'second', '### What I’d use\n- Frostbolt', true);
+  chat = projection.text(chat, 'second', undefined, false);
+  chat = projection.text(chat, 'third', '\nAlready on its own line.', true);
+  chat = projection.text(chat, 'third', undefined, false);
   assert.equal(
     chat.messages.at(-1)?.text,
     'One target for 15 seconds.\n\n### What I’d use\n- Frostbolt\nAlready on its own line.',

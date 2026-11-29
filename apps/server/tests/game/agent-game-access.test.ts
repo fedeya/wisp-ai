@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import type { GameCall } from '@wisp/wow-bridge';
 import { gameAccess } from './game-access-fixture.ts';
 import { newChat } from '#/chat';
+import { initialSession, make as makeSession } from '#/session';
 import { failureText } from '../failure-text.ts';
 
 const workingChat = (proactive = false) => ({
@@ -14,7 +15,7 @@ const workingChat = (proactive = false) => ({
 });
 
 test('actions run without a character identity and add the expected character when known', async () => {
-  const unknown = { ...workingChat(), characterKey: undefined };
+  const unknown = { ...workingChat(), id: 'unknown', characterKey: undefined };
   const known = {
     ...workingChat(),
     agentSession: 'known',
@@ -44,6 +45,50 @@ test('actions run without a character identity and add the expected character wh
       input.operation.kind === 'act' ? input.operation.action : undefined,
     ),
   ).toEqual([waypoint, { ...waypoint, expectedCharacter: { realm: '', name: 'Fedrath' } }]);
+});
+
+test('a game call reaches the game after its turn changed the chat meanwhile', async () => {
+  const chat = workingChat();
+  const session = Effect.runSync(
+    makeSession({ ...initialSession([chat]), activeTransport: 'addon' }),
+  );
+  const request = vi.fn<(input: GameCall) => Effect.Effect<{ status: string }>>(() =>
+    Effect.succeed({ status: 'completed' }),
+  );
+  const waypoint = {
+    kind: 'set_waypoint' as const,
+    args: { mapId: 1, x: 50, y: 50, label: 'NPC', source: 'user', navigate: true },
+  };
+  const game = gameAccess({
+    chats: [chat],
+    session,
+    requestGame: request,
+    // The turn stores a new chat (a streamed reply, say) while the call is authorized.
+    enabled: () => {
+      Effect.runSync(session.updateChat(chat.id, (chat) => ({ ...chat, title: 'Renamed' })));
+      return true;
+    },
+    mcpManager: { call: () => Effect.die('No MCP call in this test') },
+  });
+  await expect(Effect.runPromise(game.runGameAction('eve', waypoint))).resolves.toEqual({
+    status: 'completed',
+  });
+  expect(request).toHaveBeenCalledOnce();
+  // A chat whose turn settled meanwhile is not working anymore.
+  const settled = gameAccess({
+    chats: [chat],
+    session,
+    requestGame: request,
+    enabled: () => {
+      Effect.runSync(session.updateChat(chat.id, (chat) => ({ ...chat, status: 'done' })));
+      return true;
+    },
+    mcpManager: { call: () => Effect.die('No MCP call in this test') },
+  });
+  await expect(failureText(settled.runGameAction('eve', waypoint))).resolves.toBe(
+    'No active connection for this character',
+  );
+  expect(request).toHaveBeenCalledOnce();
 });
 
 test('raw loot reads require the dungeon loot capability', async () => {

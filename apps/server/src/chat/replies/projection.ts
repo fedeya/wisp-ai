@@ -4,7 +4,7 @@ import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation'
 import type { ReferenceCatalog } from '@wisp/agent/contract/rich-reference';
 import { Deferred, Duration, Effect, Exit, Option, Result, Schema } from 'effect';
 import type { Chat, Message, ReplyPart } from '#/session';
-import { hideReplyPreview, showReplyPreview } from './content.ts';
+import { carryReplyPreview, hideReplyPreview, showReplyPreview } from './content.ts';
 import type { PresentationProgress } from './content.ts';
 
 const MAX_PRESENTATION_PREFIX = 32_768;
@@ -55,10 +55,17 @@ class ReplyStream {
   }
 }
 
-type TextPart = Extract<ReplyPart, { type: 'text' }>;
+/** A text part of a reply as the projection builds it; the message gets a copy. */
+interface TextPart {
+  readonly type: 'text';
+  text: string;
+}
 type Segment = TextPart | { type: 'presentation'; callId: string };
 interface Group {
+  /** The message as the projection last built it. */
   message: Message;
+  /** The message as the chat holds it: `message` once the chat has caught up. */
+  shown: Message;
   segments: Segment[];
   lastAt: number;
   signature: string;
@@ -77,8 +84,15 @@ interface Component {
   node: NonNullable<Message['ui']>[number];
 }
 
+/** The next chat, and whether its reply changed visibly. */
+export interface Projected {
+  readonly chat: Chat;
+  readonly changed: boolean;
+}
+
 // Project the agent's ordered text/tool events into native message parts. Presentation
-// calls occupy a stable position but never become visible tool/activity rows.
+// calls occupy a stable position but never become visible tool/activity rows. Each
+// method that takes a chat returns the next one, with this projection's messages in it.
 export class ReplyProjection {
   sourceRevision = 0;
   presentationProgressRevision = 0;
@@ -98,11 +112,12 @@ export class ReplyProjection {
   /** Presentation calls waiting for the event that requests them, by call ID. */
   private requests = new Map<string, Deferred.Deferred<void>>();
 
-  beginTurn() {
+  beginTurn(chat: Chat): Chat {
     // Execution can reach the RPC before the first turn.started event is read.
     // Keep those waiters alive; subsequent turns must invalidate the old ones.
+    let next = chat;
     if (this.started) {
-      this.finish();
+      next = this.finish(next);
       this.turnEnded = Deferred.makeUnsafe();
       this.requests.clear();
     }
@@ -120,6 +135,7 @@ export class ReplyProjection {
     this.skipCalls.clear();
     this.references = {};
     this.noTip = false;
+    return next;
   }
 
   requestSkipTip(callId: string, automatic: boolean) {
@@ -128,11 +144,32 @@ export class ReplyProjection {
     }
   }
 
-  private group(chat: Chat, id: string): Group {
+  /** The chat with each of this projection's messages as it last built them. */
+  private sync(chat: Chat): Chat {
+    const replaced = new Map<Message, Message>();
+    for (const group of this.groups) {
+      if (group.shown !== group.message) {
+        replaced.set(group.shown, group.message);
+        group.shown = group.message;
+      }
+    }
+    return replaced.size
+      ? { ...chat, messages: chat.messages.map((message) => replaced.get(message) ?? message) }
+      : chat;
+  }
+
+  /** Builds the group's message anew with `fields`; its preview carries over. */
+  private revise(group: Group, fields: Partial<Message>) {
+    const message = { ...group.message, ...fields };
+    carryReplyPreview(group.message, message);
+    group.message = message;
+  }
+
+  private group(chat: Chat, id: string): readonly [Group, Chat] {
     this.started = true;
     const current = this.groups.at(-1);
-    if (current && chat.messages.at(-1) === current.message) {
-      return current;
+    if (current && chat.messages.at(-1) === current.shown) {
+      return [current, chat];
     }
     const message: Message = {
       id,
@@ -147,21 +184,23 @@ export class ReplyProjection {
     };
     const group: Group = {
       message,
+      shown: message,
       segments: [],
       lastAt: -Infinity,
       signature: '',
       force: false,
     };
     this.groups.push(group);
-    chat.messages.push(message);
     hideReplyPreview(message);
-    return group;
+    return [group, { ...chat, messages: [...chat.messages, message] }];
   }
 
-  text(chat: Chat, partId: string, value: string | undefined, append: boolean) {
+  text(chat: Chat, partId: string, value: string | undefined, append: boolean): Chat {
+    let next = chat;
     let state = this.streams.get(partId);
     if (!state) {
-      const group = this.group(chat, 'text-' + partId);
+      const [group, grouped] = this.group(next, 'text-' + partId);
+      next = grouped;
       const part: TextPart = { type: 'text', text: '' };
       state = { reply: new ReplyStream(), group, part };
       group.segments.push(part);
@@ -178,12 +217,14 @@ export class ReplyProjection {
     }
     state.part.text = state.reply.text;
     this.update(state.group);
+    return this.sync(next);
   }
 
-  presentationInput(chat: Chat, callId: string, delta: string, name: unknown) {
+  presentationInput(chat: Chat, callId: string, delta: string, name: unknown): Projected {
+    const unchanged = { chat, changed: false };
     const buffered = this.presentationInputs.get(callId);
     if (name !== PRESENT_UI_TOOL && (name !== undefined || buffered === undefined)) {
-      return false;
+      return unchanged;
     }
     const previous = buffered ?? '';
     const existing = this.presentations.get(callId);
@@ -192,7 +233,7 @@ export class ReplyProjection {
       existing?.label === 'Creating comparison' ||
       previous.length >= MAX_PRESENTATION_PREFIX
     ) {
-      return false;
+      return unchanged;
     }
     // References can precede nodes and occupy most of the presentation input.
     const prefix = previous + delta.slice(0, MAX_PRESENTATION_PREFIX - previous.length);
@@ -202,18 +243,18 @@ export class ReplyProjection {
         ? 'Creating comparison'
         : 'Creating panel';
       if (label !== existing?.label) {
-        this.setPresentation(chat, callId, label);
-        return true;
+        const [, next] = this.setPresentation(chat, callId, label);
+        return { chat: this.sync(next), changed: true };
       }
     }
-    return false;
+    return unchanged;
   }
 
-  requestPresentation(chat: Chat, callId: string, input?: unknown) {
+  requestPresentation(chat: Chat, callId: string, input?: unknown): Chat {
     this.presentationInputs.delete(callId);
     const existing = this.presentations.get(callId);
     if (existing && (existing.requested || !existing.pending)) {
-      return;
+      return chat;
     }
     const nodes = Option.getOrUndefined(decodeInputNodes(input))?.nodes;
     const label =
@@ -224,16 +265,21 @@ export class ReplyProjection {
         : input === undefined
           ? existing?.label
           : undefined;
-    const presentation = this.setPresentation(chat, callId, label);
+    const [presentation, next] = this.setPresentation(chat, callId, label);
     presentation.requested = true;
     const request = this.requests.get(callId);
     if (request) {
       this.requests.delete(callId);
       Deferred.doneUnsafe(request, Exit.void);
     }
+    return this.sync(next);
   }
 
-  private setPresentation(chat: Chat, callId: string, label?: string) {
+  private setPresentation(
+    chat: Chat,
+    callId: string,
+    label?: string,
+  ): readonly [Presentation, Chat] {
     const existing = this.presentations.get(callId);
     if (existing) {
       if (existing.pending && existing.label !== label) {
@@ -243,9 +289,9 @@ export class ReplyProjection {
           this.presentationProgressRevision++;
         }
       }
-      return existing;
+      return [existing, chat];
     }
-    const group = this.group(chat, 'presentation-' + callId);
+    const [group, next] = this.group(chat, 'presentation-' + callId);
     const presentation = { group, pending: true, requested: false, label };
     this.presentations.set(callId, presentation);
     if (label) {
@@ -254,7 +300,7 @@ export class ReplyProjection {
     }
     group.segments.push({ type: 'presentation', callId });
     this.update(group);
-    return presentation;
+    return [presentation, next];
   }
 
   /**
@@ -389,14 +435,14 @@ export class ReplyProjection {
     return Result.succeed(value);
   }
 
-  settlePresentation(callId: string, output: unknown, success: boolean) {
+  settlePresentation(chat: Chat, callId: string, output: unknown, success: boolean): Chat {
     this.presentationInputs.delete(callId);
     if (this.skipCalls.delete(callId) && success) {
       this.noTip = true;
     }
     const presentation = this.presentations.get(callId);
     if (!presentation || !presentation.pending) {
-      return;
+      return chat;
     }
     if (success) {
       // Old or malformed history can lack the live RPC acceptance step; such
@@ -416,6 +462,7 @@ export class ReplyProjection {
       group.force = true;
       this.update(group);
     }
+    return this.sync(chat);
   }
 
   private rebuildComponents() {
@@ -439,10 +486,10 @@ export class ReplyProjection {
       }
     }
     for (const group of this.groups) {
-      group.message.ui = [];
-    }
-    for (const component of this.components.values()) {
-      (component.group.message.ui ??= []).push(component.node);
+      const ui = [...this.components.values()].flatMap((component) =>
+        component.group === group ? [component.node] : [],
+      );
+      this.revise(group, { ui });
     }
   }
 
@@ -462,16 +509,20 @@ export class ReplyProjection {
     // Separate text parts (around a UI block, or two streamed texts) are
     // separate paragraphs: joined bare, a heading or list after the first
     // would run into its last sentence ("15 seconds.### What I'd use").
-    group.message.text = parts.reduce((text, part) => {
-      if (part.type !== 'text' || !part.text) return text;
-      const gap = text && !/\s$/.test(text) && !/^\s/.test(part.text) ? '\n\n' : '';
-      return text + gap + part.text;
-    }, '');
-    group.message.parts = parts;
-    group.message.references = { ...this.references };
-    group.message.streaming =
-      [...this.streams.values()].some((state) => state.group === group && !state.reply.finished) ||
-      [...this.presentations.values()].some((entry) => entry.group === group && entry.pending);
+    this.revise(group, {
+      text: parts.reduce((text, part) => {
+        if (part.type !== 'text' || !part.text) return text;
+        const gap = text && !/\s$/.test(text) && !/^\s/.test(part.text) ? '\n\n' : '';
+        return text + gap + part.text;
+      }, ''),
+      parts,
+      references: { ...this.references },
+      streaming:
+        [...this.streams.values()].some(
+          (state) => state.group === group && !state.reply.finished,
+        ) ||
+        [...this.presentations.values()].some((entry) => entry.group === group && entry.pending),
+    });
     this.sourceRevision++;
   }
 
@@ -479,7 +530,7 @@ export class ReplyProjection {
     return this.groups.some(({ message }) => message.text.trim() || message.ui?.length);
   }
 
-  finish() {
+  finish(chat: Chat): Chat {
     this.started = true;
     Deferred.doneUnsafe(this.turnEnded, Exit.fail(turnFinished));
     for (const state of this.streams.values()) {
@@ -493,13 +544,14 @@ export class ReplyProjection {
     for (const group of this.groups) {
       this.update(group);
     }
+    return this.sync(chat);
   }
 
   /**
    * Publishes the previews of messages that changed: a streaming message at
    * most every 600 ms of `now`, unless `force`. Says whether any did.
    */
-  flush(_chat: Chat, now = Date.now(), force = false) {
+  flush(now = Date.now(), force = false) {
     let changed = false;
     for (const group of this.groups) {
       if (

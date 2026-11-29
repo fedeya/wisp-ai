@@ -13,6 +13,7 @@ import { rebuildHistory } from '../../../src/chat/history.ts';
 import { replyContent } from '../../../src/chat/replies/content.ts';
 import { projectChats } from '../../../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';
+import type { Chat, Message } from '#/session';
 
 // Whether the presentation tool accepts `input`.
 const presents = (input: unknown) =>
@@ -37,12 +38,19 @@ const rejection = <A>(accept: Effect.Effect<A, { readonly message: string }>) =>
   Effect.map(Effect.flip(accept), ({ message }) => message);
 
 function fixture() {
-  const chat = newChat('inline', 'game');
+  let chat: Chat = newChat('inline', 'game');
   const projection = new ReplyProjection();
   const events: { type: string; data: Record<string, unknown> }[] = [];
+  /** Stores what `f` makes of the chat, as the session does. */
+  const edit = (f: (chat: Chat) => Chat) => {
+    chat = f(chat);
+  };
+  /** Adds a message to the chat. */
+  const push = (message: Message) =>
+    edit((chat) => ({ ...chat, messages: [...chat.messages, message] }));
   const emit = (type: string, data: Record<string, unknown>) => {
     events.push({ type, data });
-    applyEvent(chat, { type, data }, projection);
+    edit((chat) => applyEvent(chat, { type, data }, projection).chat);
   };
   const text = (partId: string, value: string) =>
     emit('content.completed', { partId, kind: 'text', value });
@@ -59,7 +67,22 @@ function fixture() {
     request(callId, 'wow__query_character');
     settle(callId, {});
   };
-  return { chat, projection, events, emit, text, request, settle, accept, read };
+  return {
+    /** The chat as the events left it. */
+    get chat() {
+      return chat;
+    },
+    edit,
+    push,
+    projection,
+    events,
+    emit,
+    text,
+    request,
+    settle,
+    accept,
+    read,
+  };
 }
 
 it('plain text streams directly, including Markdown and JSON examples, without an output protocol', () => {
@@ -122,9 +145,9 @@ it('text, a validated presentation and subsequent text form one ordered assistan
 it.effect('a comparison has live progress after prose without persisting a tool row', () =>
   Effect.gen(function* () {
     const f = fixture();
-    f.chat.status = 'working';
-    const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
-    const rows = () => projectChats(state).chats[0].messages!;
+    f.edit((chat) => ({ ...chat, status: 'working' }));
+    const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
+    const rows = () => projectChats(state()).chats[0].messages!;
     f.text('before', 'I will compare the two setups.');
     f.emit('call.input', { callId: 'comparison', name: PRESENT_UI_TOOL, delta: '{"no' });
     expect(rows().map((m) => m.role)).toEqual(['assistant']);
@@ -158,8 +181,8 @@ it.effect('a comparison has live progress after prose without persisting a tool 
 
 it('reference registration stays out of presentation progress', () => {
   const f = fixture();
-  f.chat.status = 'working';
-  const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
+  f.edit((chat) => ({ ...chat, status: 'working' }));
+  const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
   f.text('before', 'Preparing the reply.');
   f.emit('call.input', { callId: 'refs', name: PRESENT_UI_TOOL, delta: '{"nodes":[],' });
   f.emit('call.requested', {
@@ -167,13 +190,13 @@ it('reference registration stays out of presentation progress', () => {
     capability: { name: PRESENT_UI_TOOL, kind: 'tool' },
     input: { nodes: [], references: { spell: { kind: 'spell', id: 122, label: 'Nova' } } },
   });
-  expect(projectChats(state).chats[0].messages?.map((m) => m.role)).toEqual(['assistant']);
+  expect(projectChats(state()).chats[0].messages?.map((m) => m.role)).toEqual(['assistant']);
 });
 
 it('a comparison starts showing progress after a streamed references field', () => {
   const f = fixture();
-  f.chat.status = 'working';
-  const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
+  f.edit((chat) => ({ ...chat, status: 'working' }));
+  const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
   f.text('before', 'I will compare the two setups.');
   const references = Object.fromEntries(
     Array.from({ length: 45 }, (_, index) => [
@@ -186,9 +209,9 @@ it('a comparison starts showing progress after a streamed references field', () 
     name: PRESENT_UI_TOOL,
     delta: '{"references":' + JSON.stringify(references) + ',"no',
   });
-  expect(projectChats(state).chats[0].messages?.map((m) => m.role)).toEqual(['assistant']);
+  expect(projectChats(state()).chats[0].messages?.map((m) => m.role)).toEqual(['assistant']);
   f.emit('call.input', { callId: 'comparison', delta: 'des":[{"kind":"comparison"' });
-  expect(projectChats(state).chats[0].messages?.at(-1)?.text).toBe('Creating comparison');
+  expect(projectChats(state()).chats[0].messages?.at(-1)?.text).toBe('Creating comparison');
 });
 
 it('panels keep call order under out-of-order settlement and duplicate replay', () => {
@@ -394,7 +417,7 @@ it.effect(
 it.effect('late cross-message updates preserve ownership, newest values and replay', () =>
   Effect.gen(function* () {
     const f = fixture();
-    f.chat.messages.push({ id: 'user', role: 'user', text: 'Compará' });
+    f.push({ id: 'user', role: 'user', text: 'Compará' });
     f.events.push({
       type: 'delivery.consumed',
       data: { parts: [{ kind: 'text', text: 'Compará' }] },
@@ -432,11 +455,12 @@ it.effect('component ownership resets on a new turn without changing the previou
     f.settle('one', yield* f.accept('one'));
     const original = f.chat.messages[0];
     f.emit('turn.started', { turnId: 'next' });
-    f.chat.messages.push({ role: 'user', text: 'Next question' });
+    f.push({ role: 'user', text: 'Next question' });
     f.request('new');
     const next = { nodes: [{ id: 'comparison', kind: 'text', text: 'A new component' }] };
     f.settle('new', yield* f.accept('new', next));
     expect(original.ui).toEqual(panel.nodes);
+    expect(f.chat.messages[0]?.ui).toEqual(panel.nodes);
     expect(f.chat.messages.at(-1)?.ui).toEqual(next.nodes);
     expect(f.chat.messages.at(-1)?.parts).toEqual([{ type: 'ui', id: 'comparison' }]);
   }),
@@ -457,7 +481,7 @@ it('verified references register silently, resolve prose and cannot change meani
 it.effect('acceptance waits for ordered events and publishes only a successful settlement', () =>
   Effect.gen(function* () {
     const f = fixture();
-    f.chat.messages.push({ id: 'user', role: 'user', text: 'Compará' });
+    f.push({ id: 'user', role: 'user', text: 'Compará' });
     f.events.push({
       type: 'delivery.consumed',
       data: { parts: [{ kind: 'text', text: 'Compará' }] },
@@ -649,7 +673,7 @@ it.effect('waiting acceptance stops when its caller is interrupted or the turn f
     const late = yield* rejection(f.accept('late')).pipe(
       Effect.forkChild({ startImmediately: true }),
     );
-    f.projection.finish();
+    f.edit((chat) => f.projection.finish(chat));
     expect(yield* Fiber.join(late)).toBe('The presentation turn has finished.');
     expect(yield* rejection(f.accept('after'))).toBe('The presentation turn has finished.');
     f.emit('turn.started', { turnId: 'next' });
@@ -707,7 +731,7 @@ it('ordinary tool calls remain chronological and visible between response segmen
 
 it('the shared projection replays interleaved content, resetting reference keys on new turns', () => {
   const f = fixture();
-  f.chat.messages.push({ id: 'inline-user-1', role: 'user', text: 'Compará' });
+  f.push({ id: 'inline-user-1', role: 'user', text: 'Compará' });
   f.events.push({
     type: 'delivery.consumed',
     data: { parts: [{ kind: 'text', text: 'Compará' }] },
@@ -720,7 +744,7 @@ it('the shared projection replays interleaved content, resetting reference keys 
   expect(replayed).not.toBeNull();
   expect(replayed.map(replyContent)).toEqual(f.chat.messages.map(replyContent));
   f.emit('turn.started', { turnId: 'next' });
-  f.chat.messages.push({ role: 'user', text: 'Otra pregunta' });
+  f.push({ role: 'user', text: 'Otra pregunta' });
   f.request('next-refs');
   f.settle('next-refs', { references: { nova: { kind: 'spell', id: 999, label: 'Other' } } });
   f.text('next-answer', '[[ref:nova]]');
@@ -731,7 +755,7 @@ it('the shared projection replays interleaved content, resetting reference keys 
 it('the silent no-tip tool only suppresses automatic suggestions and stays hidden', () => {
   for (const automatic of [true, false]) {
     const f = fixture();
-    f.chat.proactive = automatic;
+    f.edit((chat) => ({ ...chat, proactive: automatic }));
     f.request('skip', SKIP_TIP_TOOL);
     f.settle('skip', { skipped: true });
     expect(f.projection.noTip).toBe(automatic);
