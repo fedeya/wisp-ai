@@ -4,6 +4,7 @@ import { Effect, FileSystem, Layer, Path, Result, Stream } from 'effect';
 import { systemError } from 'effect/PlatformError';
 import type { PlatformError } from 'effect/PlatformError';
 import { TestClock } from 'effect/testing';
+import * as AddonFiles from '../src/addon-files.ts';
 import { DiskConnection } from '../src/connection.ts';
 import {
   DOWNLINK_HELPERS,
@@ -115,48 +116,89 @@ const open = Effect.fnUntraced(function* (initial: string) {
   };
 });
 
+const REPAIRED_EVENT = 'transport.addons_repaired';
+const HELPER_NAME = DOWNLINK_HELPERS[0];
+
+const linesOf = (text: string) => text.split('\r\n');
+const listing = (text: string) =>
+  linesOf(text).filter((line) => line.startsWith(`${HELPER_NAME}:`));
+
 describe('an AddOns.txt that lists a Wisp helper twice', () => {
-  it.effect('keeps the loops polling and writes the pending reply once the file is fixed', () =>
+  it.effect(
+    'drops the later copy when it writes the pending reply and keeps every other line',
+    () =>
+      Effect.gen(function* () {
+        const game = yield* open(validFile);
+        yield* game.bridge.publish({ rev: 1, session: 'v2', connected: true, text: 'reply' });
+        const reply = downlinkOf(game.files.read());
+
+        // The game saves the file again: the reply is gone, the first helper is listed a
+        // second time with another state, and two lines of other addons repeat as well.
+        game.files.write(
+          [validFile, `${HELPER_NAME}: disabled`, 'Other: disabled', 'Tail: enabled'].join('\r\n'),
+        );
+        yield* game.run(3000);
+
+        const written = game.files.read();
+        expect(downlinkOf(written).equals(reply)).toBe(true);
+        // The first copy stays where it was, so it keeps the position WoW wrote it in.
+        expect(listing(written)).toHaveLength(1);
+        expect(linesOf(written)[1]).toMatch(`${HELPER_NAME}:`);
+        // Repeated lines that are not Wisp's helpers are untouched.
+        expect(linesOf(written).slice(-2)).toStrictEqual(['Other: disabled', 'Tail: enabled']);
+        expect(linesOf(written).filter((line) => line === 'Other: disabled')).toHaveLength(2);
+        // Nothing is left to warn about, and the repair is reported once.
+        expect(game.duplicates()).toStrictEqual([]);
+        expect(game.logs.entries(REPAIRED_EVENT)).toStrictEqual([
+          { file: game.files.file, removed: [HELPER_NAME] },
+        ]);
+        expect(game.logs.entries('transport.failed')).toStrictEqual([]);
+      }),
+  );
+
+  it.effect('repairs the file when a publish finds it duplicated', () =>
     Effect.gen(function* () {
       const game = yield* open(validFile);
+      game.files.write(duplicated(validFile));
+
       yield* game.bridge.publish({ rev: 1, session: 'v2', connected: true, text: 'reply' });
-      const reply = downlinkOf(game.files.read());
-
-      // The game saves the file again: the reply is gone and a helper is listed twice.
-      const saved = duplicated(validFile);
-      game.files.write(saved);
-      yield* game.run(3000);
-
-      expect(game.files.read(), 'a file Wisp cannot read is left alone').toBe(saved);
-      expect(game.duplicates(), 'the duplicate is reported once, not on every tick').toHaveLength(
-        1,
-      );
-      expect(game.duplicates()[0]).toMatchObject({ error: 'Duplicate Wisp mailbox helper' });
-      expect(game.logs.entries('transport.failed')).toStrictEqual([]);
-
-      // The player removes the second line. Nothing restarts: the loops repair it.
-      game.files.write(validFile);
       yield* game.run(1000);
 
-      expect(downlinkOf(game.files.read()).equals(reply)).toBe(true);
-      expect(game.duplicates()).toHaveLength(1);
+      const written = game.files.read();
+      expect(frameOf(downlinkOf(written)).kind).toBe(COMPACT_DOWNLINK_KIND);
+      expect(listing(written)).toHaveLength(1);
+      expect(game.duplicates()).toStrictEqual([]);
     }),
   );
 
-  it.effect('does not fail a publish that finds the file duplicated', () =>
+  it.effect('reports nothing when the file lists no helper twice', () =>
     Effect.gen(function* () {
       const game = yield* open(validFile);
-      const saved = duplicated(validFile);
-      game.files.write(saved);
-
       yield* game.bridge.publish({ rev: 1, session: 'v2', connected: true, text: 'reply' });
       yield* game.run(1000);
-      expect(game.files.read()).toBe(saved);
-      expect(game.duplicates()).toHaveLength(1);
 
-      game.files.write(validFile);
-      yield* game.run(1000);
       expect(frameOf(downlinkOf(game.files.read())).kind).toBe(COMPACT_DOWNLINK_KIND);
+      expect(game.logs.entries(REPAIRED_EVENT)).toStrictEqual([]);
+      expect(game.duplicates()).toStrictEqual([]);
+    }),
+  );
+});
+
+describe('AddonFiles.writeControl', () => {
+  it.effect('still fails with a MailboxError for a frame of the wrong size', () =>
+    Effect.gen(function* () {
+      const files = yield* memoryFiles('wow', 'AddOns.txt', validFile);
+      const addonFiles = yield* AddonFiles.make('wow').pipe(
+        Effect.provide(Layer.mergeAll(files.layer, NodePath.layer)),
+      );
+      const error = yield* addonFiles
+        .writeControl(files.file, Buffer.alloc(47), () => true)
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: 'MailboxError',
+        message: 'Wrong Wisp mailbox frame size',
+      });
+      expect(files.read()).toBe(validFile);
     }),
   );
 });

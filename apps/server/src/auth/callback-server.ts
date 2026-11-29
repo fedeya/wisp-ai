@@ -1,10 +1,8 @@
-// @effect-migrated allow=nodeIoImports: NodeHttpServer listens with the node:http server it is given
-// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer takes a node:http server
-import { createServer } from 'node:http';
-import { make as makeHttpServer } from '@effect/platform-node/NodeHttpServer';
+// @effect-migrated
 import { Effect, Layer } from 'effect';
 import { HttpRouter, HttpServerResponse } from 'effect/http';
 import type { HttpServerRequest } from 'effect/http';
+import * as Loopback from '#/platform/loopback';
 
 /** Headers on every response from the callback server. */
 const responseHeaders = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
@@ -27,12 +25,12 @@ export const serveCallback = Effect.fnUntraced(function* (
     HttpServerRequest.HttpServerRequest
   >,
 ) {
-  const node = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 });
-  node.maxConnections = 10;
-  const server = yield* makeHttpServer(() => node, { host: '127.0.0.1', port: 0 });
-  // Added after the server's own finalizer, so it runs first: a closed sign-in
-  // drops its connections instead of waiting for them to finish.
-  yield* Effect.addFinalizer(() => Effect.sync(() => node.closeAllConnections()));
+  // A closed sign-in drops its connections instead of waiting for them to finish.
+  const server = yield* Loopback.make({
+    port: 0,
+    timeouts: { headersTimeout: 10_000, requestTimeout: 15_000, maxConnections: 10 },
+    shutdown: 'drop',
+  });
   const app = yield* HttpRouter.toHttpEffect(
     Layer.mergeAll(
       HttpRouter.add('GET', '/auth/callback', callback),
