@@ -55,8 +55,10 @@ export const layer = Layer.effect(
       ),
     );
 
-    const run = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
-      Effect.uninterruptibleMask((restore) =>
+    const run = Effect.fn('AccountOperations.run')(function* <A, E, R>(
+      operation: Effect.Effect<A, E, R>,
+    ) {
+      return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           // Claimed last: the claim is the only check that changes anything.
           if (
@@ -71,26 +73,28 @@ export const layer = Layer.effect(
           return yield* restore(Fiber.join(fiber));
         }),
       );
+    });
+
+    const saveModel = Effect.fn('AccountOperations.saveModel')(function* (model: string) {
+      if (stopping.isOpen()) {
+        return yield* refusal('Wisp is stopping.');
+      }
+      yield* settings.update({ model }).pipe(
+        Effect.mapError(
+          (error) =>
+            new HostOperationError({
+              // What Node's file system failed with, as it was.
+              cause: error._tag === 'PlatformError' ? (error.cause ?? error) : error,
+            }),
+        ),
+      );
+    });
 
     return AccountOperations.of({
       busy: Ref.get(running),
       run,
       completed: Stream.fromPubSub(finished),
-      saveModel: (model) =>
-        Effect.suspend(() =>
-          stopping.isOpen()
-            ? Effect.fail(refusal('Wisp is stopping.'))
-            : settings.update({ model }).pipe(
-                Effect.asVoid,
-                Effect.mapError(
-                  (error) =>
-                    new HostOperationError({
-                      // What Node's file system failed with, as it was.
-                      cause: error._tag === 'PlatformError' ? (error.cause ?? error) : error,
-                    }),
-                ),
-              ),
-        ),
+      saveModel,
     });
   }),
 );
