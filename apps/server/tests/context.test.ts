@@ -285,7 +285,7 @@ test('a turn keeps the message as written apart from its context, and history ma
       chat,
       [{ type: 'delivery.consumed', data: { parts: [{ kind: 'text', text: packed.text }] } }],
       0,
-    )?.[0].text,
+    )?.[0]?.text,
     text,
   );
 });
