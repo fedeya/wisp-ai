@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest';
 import { vi } from 'vitest';
 import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from 'effect';
 import type { Duration } from 'effect';
+import { SecureRandom } from 'effect/crypto';
 import { TestClock } from 'effect/testing';
 import { TurnFailed } from '@wisp/agent/engine';
 import type { EngineEvent, TurnInput } from '@wisp/agent/engine';
@@ -137,6 +138,11 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const ready = yield* Latch.make(true);
   const stopping = yield* Latch.make();
   const services = Layer.mergeAll(
+    // Random bytes of zeros, so a message without an id gets a known one.
+    Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size)),
+    ),
     Layer.succeed(SessionState, session),
     Layer.mock(ModelConnections, {
       models: Effect.suspend(() => models()),
@@ -250,6 +256,16 @@ describe('TurnRunner', () => {
       const [timing] = yield* logged('chat.turn_timing');
       expect(timing?.firstTextMs).toBeGreaterThanOrEqual(0);
       yield* f.drain;
+    }).pipe(Effect.provide(serverLogging)),
+  );
+
+  it.effect('a message sent without an id gets a random one', () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ titlesEnabled: false });
+      yield* f.run('Question');
+      expect(f.chat.messages.find((message) => message.role === 'user')?.id).toBe(
+        '00000000-0000-4000-8000-000000000000',
+      );
     }).pipe(Effect.provide(serverLogging)),
   );
 

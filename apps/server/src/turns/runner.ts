@@ -1,5 +1,4 @@
 // @effect-migrated
-import { randomUUID } from 'node:crypto';
 import {
   Cause,
   Clock,
@@ -21,6 +20,7 @@ import {
   Schema,
   Stream,
 } from 'effect';
+import { SecureRandom } from 'effect/crypto';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
@@ -279,6 +279,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const capabilities = yield* CapabilitySettings;
   const telemetry = yield* UsageTelemetry;
   const publisher = yield* ReplyPublisher;
+  const random = yield* SecureRandom.SecureRandom;
   const { engine, ready, stopping, defaultModel, accountBusy } = options;
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? TURN_IDLE_TIMEOUT);
   const idleMinutes = Math.round(Duration.toMillis(idleTimeout) / 60_000) || 1;
@@ -388,7 +389,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           owner,
           characterKey: characterIdentity(context),
           text,
-          messageId: messageId ?? randomUUID(),
+          messageId: messageId ?? (yield* random.uuidV4()),
           now: yield* Clock.currentTimeMillis,
         };
         let running: TurnAlreadyRunning | undefined;
