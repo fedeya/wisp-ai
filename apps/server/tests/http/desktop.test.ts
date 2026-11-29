@@ -23,8 +23,7 @@ import {
   desktopServerLayer,
   desktopTokenLayer,
 } from '../../src/http/desktop.ts';
-import { mcpHandlers } from '../../src/integrations/mcp/api.ts';
-import { McpCapabilities } from '../../src/integrations/mcp/mcp-capabilities.ts';
+import { McpCapabilities, mcpHandlers } from '#/integrations/mcp';
 import { searchHandlers } from '../../src/integrations/search/api.ts';
 import { SimulationCharacter, simulatorHandlers } from '../../src/integrations/simulation/api.ts';
 import { connectionHandlers, modelHandlers } from '../../src/models/api.ts';

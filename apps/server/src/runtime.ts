@@ -38,7 +38,7 @@ import { authHandlers } from './auth/api.ts';
 import { AccountOperations } from './auth/accounts.ts';
 import { connectionHandlers, modelHandlers } from './models/api.ts';
 import { searchHandlers } from './integrations/search/api.ts';
-import { mcpHandlers } from './integrations/mcp/api.ts';
+import { mcpHandlers, mcpLayer, createMcpCapabilities, McpCapabilities } from '#/integrations/mcp';
 import { panelHandlers } from './panels/api.ts';
 import { routineHandlers } from './routines/api.ts';
 import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
@@ -62,12 +62,10 @@ import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
 import * as ProductImport from './migrations/product-json.ts';
 import * as Capabilities from './capabilities/index.ts';
-import { createMcpCapabilities, McpCapabilities } from './integrations/mcp/mcp-capabilities.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
 import * as SnapshotPublisher from './game/snapshot-publisher.ts';
 import * as Panels from './panels/repo.ts';
 import * as McpManager from '@wisp/agent/mcp-manager';
-import * as ServerMcp from './integrations/mcp/manager.ts';
 import * as SecretVault from './platform/secret-vault.ts';
 import { listenOnLoopback } from './loopback-server.ts';
 import * as Routines from './routines/repo.ts';
@@ -150,7 +148,7 @@ const modelConnectionsLayer = ModelConnections.layer.pipe(
 export const ServerServices = Layer.mergeAll(
   AppConfig.layer,
   AgentConfig.layer,
-  ServerMcp.layer.pipe(
+  mcpLayer.pipe(
     Layer.provide([
       AppConfig.layer,
       AgentConfig.layer,
