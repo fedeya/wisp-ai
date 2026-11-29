@@ -1,7 +1,7 @@
 // @effect-migrated
 import { HostError } from '@wisp/agent/engine';
 import { Effect, Schema } from 'effect';
-import * as Memory from '@wisp/agent/memory';
+import * as Memory from '@wisp/agent/contract/memory';
 import { MemoryEntries } from '@wisp/agent/contract/memory';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
 import type { CapabilitySettings } from '#/capabilities';

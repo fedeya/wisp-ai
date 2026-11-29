@@ -3,7 +3,7 @@ import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilitie
 import { Context, Effect, Result } from 'effect';
 import type { CapabilitySettings } from '#/capabilities';
 import type { McpManager } from '@wisp/agent/mcp';
-import type { SavedServer } from '@wisp/agent/mcp-storage';
+import type { SavedServer } from '@wisp/agent/contract/mcp-storage';
 
 /**
  * The built-in capabilities plus one entry per MCP server and its tools.

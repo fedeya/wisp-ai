@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect';
 import type { Everloot } from '@wisp/agent/mcp';
-import type { ItemSourcesResult } from '@wisp/agent/game-access';
+import type { ItemSourcesResult } from '@wisp/agent/contract/game';
 import type { sourceNamesInput } from '@wisp/agent/contract/game-inspection';
 
 // How an item is obtained, by Everloot relation. Other relations (reagent for,

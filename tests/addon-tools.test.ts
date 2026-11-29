@@ -22,7 +22,7 @@ import {
   inspectionParseOptions,
   inspectionSchema,
 } from '@wisp/agent/contract/game-inspection';
-import type { GameInspection } from '@wisp/agent/game-access';
+import type { GameInspection } from '@wisp/agent/contract/game';
 import { integrationContext } from '@wisp/protocol/capabilities';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
