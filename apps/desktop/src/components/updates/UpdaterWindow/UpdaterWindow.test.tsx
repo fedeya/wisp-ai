@@ -43,10 +43,10 @@ test('unmounting during the readiness handshake prevents a late status request',
   let ready!: () => void;
   vi.mocked(invoke).mockImplementationOnce(
     () =>
-      new Promise<null>((resolve) => {
+      new Promise<unknown>((resolve) => {
         // The host answers a command that returns nothing with null.
         ready = () => resolve(null);
-      }) as Promise<never>,
+      }),
   );
   const view = render(<UpdaterWindow />);
   view.unmount();
