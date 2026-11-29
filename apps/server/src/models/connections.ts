@@ -697,10 +697,20 @@ const make = Effect.fnUntraced(function* (
       return yield* response.json.pipe(Effect.mapError(requestFailed));
     }).pipe(withDeadline(DISCOVERY_TIMEOUT));
     const found = discoveredModels(input.provider, body, officialEndpoint);
-    if (!found.length) {
+    yield* Effect.forEach(found.skipped, ({ index, error }) =>
+      Effect.logWarning('Skipped a model the provider lists in an unexpected shape').pipe(
+        Effect.annotateLogs({
+          event: 'models.discovery_skipped',
+          provider: input.provider,
+          index,
+          error,
+        }),
+      ),
+    );
+    if (!found.models.length) {
       return yield* fail('This provider did not return a model list. Enter model IDs manually.');
     }
-    return { models: found };
+    return { models: found.models };
   });
 
   const forward = Effect.fn('ModelConnections.forward')(function* (request: ForwardRequest) {

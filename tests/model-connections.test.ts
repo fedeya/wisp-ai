@@ -308,7 +308,7 @@ layer(testLayer)('ModelConnections', (it) => {
       ),
   );
 
-  it.effect.each(['openrouter', 'gateway', 'compatible'] as const)(
+  it.effect.each(['openrouter', 'compatible'] as const)(
     '%s discovery preserves catalog capability metadata through the desktop response',
     (provider) =>
       Effect.gen(function* () {
@@ -323,7 +323,7 @@ layer(testLayer)('ModelConnections', (it) => {
         expect(models.map(({ id, supportsTools }) => [id, supportsTools])).toEqual([
           ['lab/tools', true],
           ['lab/text', false],
-          // A local server's models are the player's own choice; aggregators must say.
+          // A local server's models are the player's own choice; OpenRouter must say.
           ['lab/unknown', provider === 'compatible' ? true : undefined],
           ['lab/tagged', provider === 'openrouter' ? undefined : true],
         ]);
@@ -608,7 +608,104 @@ layer(testLayer)('ModelConnections', (it) => {
         expect(found.models).toEqual([
           expect.objectContaining({ id: example, supportsTools: true }),
         ]);
-      }).pipe(withFetch(async () => Response.json({ data: [{ id: example }] }))),
+      }).pipe(
+        withFetch(async () =>
+          Response.json(
+            // Each provider answers in its own format.
+            provider === 'google'
+              ? { models: [{ name: 'models/' + example }] }
+              : provider === 'togetherai'
+                ? [{ id: example, type: 'chat' }]
+                : { data: [{ id: example }] },
+          ),
+        ),
+      ),
+  );
+
+  it.effect('gateway discovery reads the Gateway tags, types and context windows', () =>
+    Effect.gen(function* () {
+      const { manager } = yield* fixture();
+      const found = yield* discover(manager, {
+        provider: 'gateway',
+        name: 'Gateway',
+        apiKey: 'key',
+      });
+      expect(
+        decodeDiscovered(found).models.map(({ id, supportsTools, contextWindow }) => [
+          id,
+          supportsTools,
+          contextWindow,
+        ]),
+      ).toEqual([
+        ['lab/tagged', true, 32000],
+        ['lab/untagged', undefined, 128_000],
+        ['lab/parameters', undefined, 128_000],
+      ]);
+    }).pipe(
+      withFetch(async () =>
+        Response.json({
+          data: [
+            { id: 'lab/tagged', type: 'language', context_window: 32000, tags: ['tool-use'] },
+            { id: 'lab/untagged', type: 'language', context_window: null, tags: null },
+            { id: 'lab/image', type: 'image', tags: ['tool-use'] },
+            // Not a Gateway field, so it is not read: the model makes no claim about tools.
+            { id: 'lab/parameters', supported_parameters: 'tools' },
+          ],
+        }),
+      ),
+    ),
+  );
+
+  it.effect(
+    'discovery skips a listed model with a field of the wrong type, and keeps the others',
+    () =>
+      Effect.gen(function* () {
+        const { manager } = yield* fixture();
+        const found = yield* discover(manager, {
+          provider: 'openrouter',
+          name: 'OpenRouter',
+          apiKey: 'key',
+        });
+        expect(found.models.map(({ id }) => id)).toEqual(['lab/tools', 'lab/nulls']);
+        expect(found.models[1]).toMatchObject({ name: 'lab/nulls', contextWindow: 128_000 });
+      }).pipe(
+        withFetch(async () =>
+          Response.json({
+            data: [
+              { id: 'lab/tools', context_length: 32000, supported_parameters: ['tools'] },
+              // Read field by field before: the size was dropped and the model kept.
+              { id: 'lab/text-size', context_length: '32000', supported_parameters: ['tools'] },
+              { id: 7, supported_parameters: ['tools'] },
+              { name: 'no id', supported_parameters: ['tools'] },
+              {
+                id: 'lab/nulls',
+                name: null,
+                context_length: null,
+                supported_parameters: ['tools'],
+              },
+            ],
+          }),
+        ),
+      ),
+  );
+
+  it.effect.each([
+    { provider: 'openai', body: { models: [{ name: 'gpt-5' }] } },
+    { provider: 'google', body: { data: [{ id: 'gemini-2.5-flash' }] } },
+    { provider: 'togetherai', body: { data: [{ id: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' }] } },
+    { provider: 'cohere', body: [{ name: 'command-a-03-2025', features: ['tools'] }] },
+  ] as const)(
+    '$provider discovery reads no list from a body in another format',
+    ({ provider, body }) =>
+      Effect.gen(function* () {
+        const { manager } = yield* fixture();
+        const error = yield* Effect.flip(
+          discover(manager, { provider, name: provider, apiKey: 'key' }),
+        );
+        expect(error.message).toBe(
+          'This provider did not return a model list. Enter model IDs manually.',
+        );
+      }).pipe(withFetch(async () => Response.json(body))),
   );
 
   it.effect('deepseek discovery through a custom endpoint makes no claim about tools', () =>
