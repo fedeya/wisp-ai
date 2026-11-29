@@ -9,8 +9,6 @@ import { WebSearch } from '#/integrations/search';
 import { SessionState } from '#/session';
 import { chooseChatModel } from '#/chat';
 import { ModelConnections } from './connections.ts';
-import { ModelFailures } from './model-failures.ts';
-import type { ModelFailuresService } from './model-failures.ts';
 import { layer as timingLayer, ModelTiming } from './model-timing.ts';
 import { proxyModel } from './proxy.ts';
 
@@ -26,7 +24,7 @@ const bodiless = new Set([101, 204, 205, 304]);
  * model proxy, which adds the player's credentials. Model requests never leave
  * the process on their way to the proxy.
  */
-export const make = Effect.fnUntraced(function* (failures: ModelFailuresService) {
+export const make = Effect.fnUntraced(function* () {
   const session = yield* SessionState;
   const connections = yield* ModelConnections;
   const capabilities = yield* CapabilitySettings;
@@ -78,12 +76,10 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailuresService)
       );
     }),
     send: Effect.fn('ModelHost.send')(function* ({ path, headers, body }) {
-      const reply = yield* proxyModel(
-        { path, headers: Headers.fromInput(headers), body },
-        failures,
-      ).pipe(
+      const reply = yield* proxyModel({ path, headers: Headers.fromInput(headers), body }).pipe(
         Effect.provideContext(context),
-        Effect.mapError((error) => new HostError({ cause: new Error(error.message) })),
+        // The agent reads the refusal's message; the turn runner reads its kind back from the turn's error.
+        Effect.mapError((error) => new HostError({ cause: error })),
       );
       if (bodiless.has(reply.status)) {
         // Draining the empty body releases the provider's response.
@@ -99,10 +95,5 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailuresService)
   });
 });
 
-/** The in-process agent's models, recording their failures in `ModelFailures`. */
-export const layer = Layer.effect(
-  ModelHost,
-  Effect.gen(function* () {
-    return yield* make(yield* ModelFailures);
-  }),
-).pipe(Layer.provide(timingLayer));
+/** The in-process agent's models. */
+export const layer = Layer.effect(ModelHost, make()).pipe(Layer.provide(timingLayer));
