@@ -911,11 +911,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       loop or a folder watcher). `writeControl` now fails with `MailboxError`,
       and `writeFrame` logs it once and keeps polling ([#395](https://github.com/fedeya/wisp-ai/pull/395),
       [#461](https://github.com/fedeya/wisp-ai/pull/461)).
-- [ ] Transport: when Wisp repairs `AddOns.txt` it leaves a repeated helper
-      line alone and logs `transport.addons_unwritable`, because it cannot know
-      which copy WoW reads or which one the player meant. Decide whether to
-      remove the repeat on repair; that is the owner's call
-      ([#461](https://github.com/fedeya/wisp-ai/pull/461)).
+- [x] Transport: when Wisp repairs `AddOns.txt` it left a repeated helper
+      line alone and logged `transport.addons_unwritable`, because it cannot know
+      which copy WoW reads or which one the player meant
+      ([#461](https://github.com/fedeya/wisp-ai/pull/461), done in [#505](https://github.com/fedeya/wisp-ai/pull/505)). The owner approved the safe
+      version: the rewrite drops the later copies of a downlink helper, keeps the
+      first and touches no other line, and logs `transport.addons_repaired`. The
+      `addons_unwritable` warning stays for a frame the lane cannot hold.
 - [ ] Desktop import: `storageError` picks the storage-layer error tags from a
       fixed list to show the driver's message, so a new tag would show its own
       text; decide whether Desktop should show Wisp's own text for storage
