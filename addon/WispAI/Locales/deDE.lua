@@ -245,7 +245,7 @@ ns.Locales.deDE = {
     ["memory.character"] = "Charakter",
     ["memory.editTitle"] = "Gespeicherte Erinnerung bearbeiten",
     ["integrations.title"] = "Integrationen",
-    ["integrations.waiting"] = "Warte auf die Bridge...",
+    ["integrations.waiting"] = "Warte auf den Server...",
     ["integrations.savingChanges"] = "Änderungen werden gespeichert...",
     ["integrations.hint"] = "Neue Aufrufe nutzen diese Einstellungen. Laufende Aufrufe dürfen fertig werden.",
 
@@ -276,7 +276,7 @@ ns.Locales.deDE = {
     ["link.viewQuest"] = "Klicken, um die Quest anzuzeigen. Umschalt-Klick zum Verlinken.",
 
     -- Message rows
-    ["message.waitingBridge"] = "Warte auf die Bridge",
+    ["message.waitingBridge"] = "Warte auf den Server",
     ["message.retry"] = "Erneut versuchen",
     ["message.toolInput"] = "Eingabe",
     ["message.toolResult"] = "Ergebnis",

@@ -229,7 +229,7 @@ local heardAt, lastRenewAt
 ns.transportStats = { loads = 0, unchanged = 0, version = 2 }
 ns.slot = 1
 local function unavailable(reason, recovery)
-    local message = "Wisp bridge v2 is unavailable: "
+    local message = "Wisp transport v2 is unavailable: "
         .. reason
         .. ". "
         .. (recovery or "Update WoW and restart after installing Wisp.")

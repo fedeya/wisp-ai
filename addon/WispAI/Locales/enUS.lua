@@ -268,7 +268,7 @@ ns.Locales.enUS = {
     ["memory.character"] = "Character",
     ["memory.editTitle"] = "Edit saved memory",
     ["integrations.title"] = "Integrations",
-    ["integrations.waiting"] = "Waiting for bridge...",
+    ["integrations.waiting"] = "Waiting for server...",
     ["integrations.savingChanges"] = "Saving changes...",
     ["integrations.hint"] = "New calls use these settings. Running calls may finish.",
 
@@ -299,7 +299,7 @@ ns.Locales.enUS = {
     ["link.viewQuest"] = "Click to view quest. Shift-click to link.",
 
     -- Message rows
-    ["message.waitingBridge"] = "Waiting for bridge",
+    ["message.waitingBridge"] = "Waiting for server",
     ["message.retry"] = "Retry",
     ["message.toolInput"] = "Input",
     ["message.toolResult"] = "Result",

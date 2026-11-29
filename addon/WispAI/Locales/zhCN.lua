@@ -245,7 +245,7 @@ ns.Locales.zhCN = {
     ["memory.character"] = "角色",
     ["memory.editTitle"] = "编辑已保存的记忆",
     ["integrations.title"] = "集成",
-    ["integrations.waiting"] = "正在等待桥接...",
+    ["integrations.waiting"] = "正在等待服务器...",
     ["integrations.savingChanges"] = "正在保存更改...",
     ["integrations.hint"] = "新的调用会使用这些设置。进行中的调用可以继续完成。",
 
@@ -276,7 +276,7 @@ ns.Locales.zhCN = {
     ["link.viewQuest"] = "点击查看任务。Shift-点击发送链接。",
 
     -- Message rows
-    ["message.waitingBridge"] = "正在等待桥接",
+    ["message.waitingBridge"] = "正在等待服务器",
     ["message.retry"] = "重试",
     ["message.toolInput"] = "输入",
     ["message.toolResult"] = "结果",

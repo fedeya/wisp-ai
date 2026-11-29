@@ -6,6 +6,13 @@ import { EngineConfig } from '../host/engine-config.ts';
 import * as Capabilities from '../host/capabilities.ts';
 import * as Game from '../host/game-access.ts';
 import * as Memory from '../host/memory.ts';
+import * as ConversationTitle from '../contract/conversation-title.ts';
+import * as Database from '../contract/database.ts';
+import * as Panels from '../contract/panels.ts';
+import * as ReplyPresentation from '../contract/reply-presentation.ts';
+import * as Routines from '../contract/routines.ts';
+import * as Simulation from '../contract/simulation.ts';
+import * as WebSearch from '../contract/web-search.ts';
 import type { HostError } from '../execution/engine-errors.ts';
 import { Mcp } from '../integrations/mcp-tools.ts';
 import * as WebFetch from '../integrations/web/web-fetch.ts';
@@ -43,7 +50,16 @@ export class TurnToolbox extends Context.Service<
       const services: Context.Context<ToolServices> = Context.make(
         Game.Service,
         yield* Game.Service,
-      ).pipe(Context.add(WebFetch.Service, yield* WebFetch.Service));
+      ).pipe(
+        Context.add(WebFetch.Service, yield* WebFetch.Service),
+        Context.add(ConversationTitle.Service, yield* ConversationTitle.Service),
+        Context.add(Database.Service, yield* Database.Service),
+        Context.add(Panels.Service, yield* Panels.Service),
+        Context.add(ReplyPresentation.Service, yield* ReplyPresentation.Service),
+        Context.add(Routines.Service, yield* Routines.Service),
+        Context.add(Simulation.Service, yield* Simulation.Service),
+        Context.add(WebSearch.Service, yield* WebSearch.Service),
+      );
 
       const tools = Effect.fn('TurnToolbox.tools')(function* (session: string) {
         const capabilities = yield* settings.read;

@@ -289,3 +289,4 @@ export const layer = Layer.effect(
     return yield* make(path.join(paths.runtime, 'search.json'));
   }),
 );
+export { make as makeAgentAccess } from './agent-access.ts';

@@ -3,7 +3,6 @@ import type { FeatureFlag } from '@wisp/protocol/features';
 import { Context, Effect, FileSystem, Layer, Schema } from 'effect';
 import { HostError } from '../execution/engine-errors.ts';
 import { AgentConfig } from './agent-config.ts';
-import { agentHost } from './agent-host.ts';
 import { readSettings } from './read-settings.ts';
 
 /** Pure queries over the capability switches from one read. */
@@ -70,10 +69,8 @@ export function layerFromFile(file: () => string | undefined) {
   return Layer.effect(Service, make(file));
 }
 
-/** Reads the file the agent's host names, or else the one `AgentConfig` names. */
+/** Reads the file `AgentConfig` names, for a host that names none with `layerFromFile`. */
 export const layer = Layer.effect(
   Service,
-  Effect.flatMap(AgentConfig, ({ capabilitiesFile }) =>
-    make(() => agentHost()?.capabilitiesFile ?? capabilitiesFile),
-  ),
+  Effect.flatMap(AgentConfig, ({ capabilitiesFile }) => make(() => capabilitiesFile)),
 );
