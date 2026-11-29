@@ -7,6 +7,7 @@ import type { Chat } from '#/session';
 import { SnapshotGate } from '@wisp/wow-bridge/snapshots';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';
+import { first } from './support.ts';
 
 /** A working chat whose events apply as the turn runner stores them. */
 function working(id: string, title: string) {
@@ -89,11 +90,14 @@ test.each([
       }
     }
     assert.equal(updates, expectedUpdates);
-    assert.equal(f.chat.messages[0].text, delta.repeat(100));
-    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, delta.repeat(visibleLength));
+    assert.equal(first(f.chat.messages).text, delta.repeat(100));
+    assert.equal(
+      first(projectChats(f.state()).chats).messages?.[0]?.text,
+      delta.repeat(visibleLength),
+    );
     assert.ok(!JSON.stringify(projectChats(f.state())).includes('rawReply'));
     assert.equal(f.parts.flush(100 * interval + 600), true);
-    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, delta.repeat(100));
+    assert.equal(first(projectChats(f.state()).chats).messages?.[0]?.text, delta.repeat(100));
     assert.ok(gate.next(projectChats(f.state())));
     f.apply(
       {
@@ -102,7 +106,7 @@ test.each([
       },
       99 * interval,
     );
-    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, 'a'.repeat(100));
+    assert.equal(first(projectChats(f.state()).chats).messages?.[0]?.text, 'a'.repeat(100));
     assert.ok(gate.next(projectChats(f.state())));
   },
 );
@@ -116,7 +120,7 @@ test('long replies keep publishing partial previews beyond eight updates', () =>
       index * 600,
     );
     assert.ok(gate.next(projectChats(f.state())));
-    assert.equal(projectChats(f.state()).chats[0].messages?.[0].text, 'a'.repeat(index + 1));
-    assert.equal(f.chat.messages[0].streaming, true);
+    assert.equal(first(projectChats(f.state()).chats).messages?.[0]?.text, 'a'.repeat(index + 1));
+    assert.equal(first(f.chat.messages).streaming, true);
   }
 });
