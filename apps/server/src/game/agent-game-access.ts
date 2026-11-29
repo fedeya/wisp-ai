@@ -12,8 +12,8 @@ import {
   gameReading,
   itemSourcesResult,
   type GameInspection,
-} from '@wisp/agent/game-access';
-import * as Game from '@wisp/agent/game-access';
+} from '@wisp/agent/contract/game';
+import * as Game from '@wisp/agent/contract/game';
 import { actionParseOptions, actionSchema, actionTools } from '@wisp/agent/contract/game-actions';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { expectedCharacter } from '@wisp/protocol/character-key';

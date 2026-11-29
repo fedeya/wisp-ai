@@ -3,7 +3,7 @@ import {
   type gearSearchInspectionSchema,
 } from '@wisp/agent/contract/game-inspection';
 import type { Everloot } from '@wisp/agent/mcp';
-import type { GameInspection, InspectionResult } from '@wisp/agent/game-access';
+import type { GameInspection, InspectionResult } from '@wisp/agent/contract/game';
 
 // Everloot lists at most 100 items per call; one call per quality keeps every
 // slot/type listing checked so far (all under 100 per quality) complete.

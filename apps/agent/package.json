@@ -10,14 +10,11 @@
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
-    "./game-access": "./src/contract/game.ts",
-    "./memory": "./src/contract/memory.ts",
     "./config": "./src/config/index.ts",
     "./models": "./dist/models/index.js",
     "./tool": "./src/tools/index.ts",
     "./engine": "./src/engine.ts",
     "./content": "./src/wisp/index.ts",
-    "./mcp-storage": "./src/contract/mcp-storage.ts",
     "./mcp": "./src/integrations/mcp/index.ts",
     "./contract/*": "./src/contract/*.ts"
   },

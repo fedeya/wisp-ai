@@ -1,7 +1,7 @@
 import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
-import type { CharacterSections } from '@wisp/agent/game-access';
+import type { CharacterSections } from '@wisp/agent/contract/game';
 import { newChat, characterIdentity, rememberTurnQuests } from '#/chat';
 import { failureText } from './failure-text.ts';
 

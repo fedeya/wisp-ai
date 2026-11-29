@@ -1,8 +1,8 @@
 import { test, expect } from 'vitest';
 import { ConfigProvider, Effect, Layer, Logger } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import * as Game from '@wisp/agent/game-access';
-import * as Memory from '@wisp/agent/memory';
+import * as Game from '@wisp/agent/contract/game';
+import * as Memory from '@wisp/agent/contract/memory';
 import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
 import { Everloot, McpTools } from '@wisp/agent/mcp';
 import { createServer } from 'node:http';

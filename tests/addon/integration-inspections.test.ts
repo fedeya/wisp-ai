@@ -1,6 +1,6 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
-import { inspectionResults } from '@wisp/agent/game-access';
+import { inspectionResults } from '@wisp/agent/contract/game';
 import { createLuaRuntime } from './lua-runtime.ts';
 import type { LuaValue } from './lua-runtime.ts';
 
