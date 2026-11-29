@@ -29,7 +29,7 @@ test('UI stream upserts stable components and rejects cycles, invalid inputs and
   node({ id: 'stat', parent: 'card', kind: 'stat', label: 'Armor', value: '12' });
   node({ id: 'stat', parent: 'card', kind: 'stat', label: 'Armor', value: '15' });
   assert.equal(r.ui.length, 2);
-  assert.equal(r.ui[1].kind === 'stat' && r.ui[1].value, '15');
+  assert.equal(r.ui[1]?.kind === 'stat' && r.ui[1].value, '15');
   node({ id: 'card', parent: 'stat', kind: 'card' });
   node({ id: 'bad', kind: 'button', label: 'Bad', action: { kind: 'lua', code: 'x=1' } });
   node({ id: 'slider', kind: 'slider', min: 5, max: 1, step: 1, value: 2, label: 'Bad' });
