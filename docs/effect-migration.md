@@ -871,8 +871,8 @@ its description; it is added here, with a link to that PR, after the PR merges.
         transaction already does, and the read stays deferred.
   - [ ] Rows are validated against their schemas when read, and a damaged row
         fails with `CorruptRecord`.
-  - [ ] The legacy JSON import (`importProductData`) runs once as a startup step
-        instead of lazily in every store method.
+  - [x] The legacy JSON import (`importProductData`) runs once as a startup step
+        instead of lazily in every store method (done in [#526](https://github.com/fedeya/wisp-ai/pull/526)).
   - [ ] Panels are read from SQLite on every call instead of an in-memory copy.
   - [ ] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
         `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383)).
