@@ -5,7 +5,7 @@ import { KeyedRecord, withDefault } from '../contract/tool-inputs.ts';
 import type { ToolStub, ToolStubOutcome } from '../contract/engine-config.ts';
 import type { AuthoredSkill } from '../wisp/content.ts';
 import { effectToolInput, SKILL, ToolError } from '../tools/tool.ts';
-import type { ToolInput, ToolLabels, TurnTool } from '../tools/tool.ts';
+import type { ToolDefinition, ToolInput, ToolLabels, TurnTool } from '../tools/tool.ts';
 
 /** A fixture's answer as the tool's: its response, or its failure for the model to read. */
 export const stubbed = (outcome: ToolStubOutcome): Effect.Effect<unknown, ToolError> =>
@@ -140,21 +140,27 @@ export const assembleTools = Effect.fnUntraced(function* (options: {
   const tools: ToolSet = {};
   for (const [name, entry] of Object.entries(direct)) {
     labels.set(name, entry.labels);
-    tools[name] = entry.use((definition) => {
-      const toModelOutput = definition.toModelOutput;
-      return tool({
-        description: definition.description,
-        inputSchema: definition.inputSchema,
-        execute: (input, context) =>
-          run((): Effect.Effect<unknown, ToolError> => {
-            const fixture = stub?.(name, input);
-            return fixture
-              ? stubbed(fixture)
-              : definition.execute(input, { session: { id: session }, callId: context.toolCallId });
-          }, context.abortSignal),
-        ...(toModelOutput ? { toModelOutput: ({ output }) => toModelOutput(output) } : {}),
-      });
-    });
+    // The input is the one the AI SDK decoded with the tool's own schema.
+    tools[name] = entry.use(
+      <Input>(definition: ToolDefinition<Input, unknown, never>): ToolSet[string] => {
+        const toModelOutput = definition.toModelOutput;
+        return tool({
+          description: definition.description,
+          inputSchema: definition.inputSchema,
+          execute: (input: Input, context) =>
+            run((): Effect.Effect<unknown, ToolError> => {
+              const fixture = stub?.(name, input);
+              return fixture
+                ? stubbed(fixture)
+                : definition.execute(input, {
+                    session: { id: session },
+                    callId: context.toolCallId,
+                  });
+            }, context.abortSignal),
+          ...(toModelOutput ? { toModelOutput: ({ output }) => toModelOutput(output) } : {}),
+        });
+      },
+    );
   }
   if (skills.length) {
     tools[SKILL] = tool({
