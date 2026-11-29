@@ -21,7 +21,7 @@ import { errorMessage } from '#/platform/errors';
 import { SessionState, type Session } from '#/session';
 import type { Settings } from '#/settings';
 import { EngineReady, ReplyPublisher } from '#/turns';
-import { PanelRepository } from '../panels/repo.ts';
+import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '../routines/repo.ts';
 import { buildAddonSnapshot, type AddonSnapshotInputs } from './addon-snapshot.ts';
 import { addonVersionFromToc } from './addon-version.ts';

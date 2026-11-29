@@ -15,7 +15,7 @@ import * as Sql from '@wisp/db/sql-database';
 import { ChatRepository, newChat } from '#/chat';
 import * as Memory from '#/memory';
 import * as ProductImport from '../src/migrations/product-json.ts';
-import { PanelRepository } from '../src/panels/repo.ts';
+import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '../src/routines/repo.ts';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
 

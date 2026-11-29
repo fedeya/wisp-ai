@@ -10,7 +10,7 @@ import { SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { Engine, TurnRunner } from '#/turns';
 import { MemoryRepository, memoryView } from '#/memory';
-import { PanelRepository } from '../panels/repo.ts';
+import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '../routines/repo.ts';
 import { GameConnection } from './connection.ts';
 import { createPacketReceiver } from './packet-receiver.ts';
