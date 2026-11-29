@@ -29,7 +29,8 @@ import type {
   ProviderId,
 } from '@wisp/protocol/providers';
 import { modelReasoningEfforts, modelContextWindow } from '@wisp/agent/models';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
+import { safeErrorMessage } from '#/platform/errors';
+import { refusalReason } from './model-errors.ts';
 import { ChatGPTAuth } from '#/auth';
 import type { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { AppConfig } from '#/platform/config';
@@ -278,11 +279,6 @@ const CompletedText = Schema.Struct({
 });
 const decodeCompletedText = Schema.decodeUnknownOption(CompletedText);
 /** ChatGPT's reason for refusing a request: `{ error: { message } }` or a subscription's `{ detail }`. */
-const ChatGPTRefusal = Schema.Struct({
-  error: lenient(Schema.Struct({ message: Schema.optional(Schema.Unknown) })),
-  detail: Schema.optional(Schema.Unknown),
-});
-const decodeChatGPTRefusal = Schema.decodeUnknownOption(Schema.fromJsonString(ChatGPTRefusal));
 
 /** Fails as reading a ChatGPT stream failed before: no body, or what the transport failed with. */
 const streamFailed = (error: HttpClientError.HttpClientError) =>
@@ -574,13 +570,8 @@ const make = Effect.fnUntraced(function* (
     );
     const response = yield* chatgpt.authorized(request);
     if (!isOk(response)) {
-      const refusal = Option.getOrUndefined(
-        Option.flatMap(yield* Effect.option(response.text), decodeChatGPTRefusal),
-      );
-      const reason = refusal?.error?.message ?? refusal?.detail;
-      return yield* fail(
-        safeErrorMessage(Predicate.isString(reason) ? reason : 'The model is unavailable.'),
-      );
+      const reason = Option.flatMap(yield* Effect.option(response.text), refusalReason);
+      return yield* fail(Option.getOrElse(reason, () => 'The model is unavailable.'));
     }
     const completed = yield* completedResponse(response.stream.pipe(Stream.mapError(streamFailed)));
     const output = Option.match(decodeCompletedText(completed), {
