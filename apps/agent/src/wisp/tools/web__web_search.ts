@@ -1,7 +1,12 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import { defineTool, effectToolInput, hostDeadline, hostToolError } from '@wisp/agent/tool';
-import { enabledTool } from '@wisp/agent/enabled-tool';
+import {
+  defineTool,
+  effectToolInput,
+  hostDeadline,
+  hostToolError,
+  enabledTool,
+} from '@wisp/agent/tool';
 import * as WebSearch from '../../contract/web-search.ts';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { wowheadQuery, searchBudget } from '@wisp/protocol/search';

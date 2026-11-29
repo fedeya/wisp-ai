@@ -177,7 +177,7 @@ layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))((it) => {
   it.effect('the check reads relative, type and package imports', () =>
     Effect.sync(() => {
       const exports = {
-        './tool': './src/tools/tool.ts',
+        './tool': './src/tools/index.ts',
         './reasoning': './dist/models/reasoning.js',
         './contract/*': './src/contract/*.ts',
       };

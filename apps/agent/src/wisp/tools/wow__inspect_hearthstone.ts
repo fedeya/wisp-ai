@@ -1,9 +1,7 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, enabledTool, runGame } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { NoArgsStrict } from '../../contract/tool-inputs.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGame } from '../../tools/game-tool.ts';
 
 export default enabledTool(
   'inspect_hearthstone',

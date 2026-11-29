@@ -8,8 +8,7 @@ import {
   defaultCapabilities,
   type ToolName,
 } from '@wisp/protocol/capabilities';
-import { enabledTool, toolOffered } from '@wisp/agent/enabled-tool';
-import { effectToolInput } from '@wisp/agent/tool';
+import { enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 

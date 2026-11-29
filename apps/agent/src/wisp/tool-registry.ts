@@ -1,7 +1,7 @@
 // @effect-migrated
 // Every authored tool, imported statically so the packaged bridge bundles them.
 // apps/agent/tests/tool-registry.test.ts checks this list against ./tools/.
-import type { ToolDefinition } from '../tools/tool.ts';
+import type { ToolDefinition } from '@wisp/agent/tool';
 import auctionator__get_item_prices from './tools/auctionator__get_item_prices.ts';
 import polestar__create_guide from './tools/polestar__create_guide.ts';
 import polestar__get_guide_step from './tools/polestar__get_guide_step.ts';

@@ -1,8 +1,6 @@
 // @effect-migrated
 import { Predicate } from 'effect';
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGameAction } from '../../tools/game-tool.ts';
+import { defineTool, effectToolInput, enabledTool, runGameAction } from '@wisp/agent/tool';
 import { macroInput } from '../../contract/game-actions.ts';
 export default enabledTool(
   'create_macro',

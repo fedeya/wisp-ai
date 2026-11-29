@@ -9,7 +9,7 @@ import { IntBetween } from '../../src/contract/tool-inputs.ts';
 import { connectionModel } from '../../src/models/connection-model.ts';
 import { hostSend } from '../../src/models/session-models.ts';
 import { evalModelHost } from '../runtime/model-host.ts';
-import { effectToolInput } from '../../src/tools/tool.ts';
+import { effectToolInput } from '@wisp/agent/tool';
 import type { WispInput } from '../runtime/harness.ts';
 import { criteria, scenarios } from './quality-rubric.ts';
 

@@ -1,8 +1,13 @@
 // @effect-migrated
 import { Effect, Predicate } from 'effect';
-import { defineTool, effectToolInput, hostDeadline, hostToolError } from '@wisp/agent/tool';
+import {
+  defineTool,
+  effectToolInput,
+  hostDeadline,
+  hostToolError,
+  enabledTool,
+} from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { enabledTool } from '@wisp/agent/enabled-tool';
 import * as Simulation from '../../contract/simulation.ts';
 export default enabledTool(
   'simulate_dps',

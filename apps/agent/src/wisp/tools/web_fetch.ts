@@ -1,7 +1,6 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import { defineTool, effectToolInput, toolError } from '@wisp/agent/tool';
-import { enabledTool } from '@wisp/agent/enabled-tool';
+import { defineTool, effectToolInput, toolError, enabledTool } from '@wisp/agent/tool';
 import * as WebFetch from '../../integrations/web/web-fetch.ts';
 import { Page } from '../../integrations/web/web-fetch-pages.ts';
 

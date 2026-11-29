@@ -9,7 +9,7 @@ import {
   hostToolError,
   type ToolContext,
   type TurnTool,
-} from '../tools/tool.ts';
+} from '@wisp/agent/tool';
 import { MemorySlot, RemoveMemoryInput, SaveMemoryInput } from '../contract/memory.ts';
 import type { MemoryEdit } from '../contract/memory.ts';
 
