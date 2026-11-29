@@ -333,16 +333,18 @@ export class ReplyProjection {
         : [],
     );
     staged.push({ group: presentation.group, value });
-    const references = { ...this.references };
+    // A Map, so a key named like an `Object.prototype` member is not found in it.
+    const references = new Map(Object.entries(this.references));
     for (const entry of staged) {
       for (const [key, reference] of Object.entries(entry.value.references)) {
-        if (references[key] && JSON.stringify(references[key]) !== JSON.stringify(reference)) {
+        const known = references.get(key);
+        if (known && JSON.stringify(known) !== JSON.stringify(reference)) {
           return reject(`Reference "${key}" already identifies something else. Use a new key.`);
         }
-        references[key] = reference;
+        references.set(key, reference);
       }
     }
-    if (Object.keys(references).length > MAX_REFERENCES) {
+    if (references.size > MAX_REFERENCES) {
       return reject('The reply cannot contain more than 64 references. Reuse existing keys.');
     }
     const components = new Map(this.components);
@@ -375,7 +377,10 @@ export class ReplyProjection {
       if (nodes.length > MAX_COMPONENTS) {
         return reject('The message cannot contain more than 48 components. Reuse existing IDs.');
       }
-      if (JSON.stringify({ nodes, references }).length > MAX_PRESENTATION_JSON) {
+      if (
+        JSON.stringify({ nodes, references: Object.fromEntries(references) }).length >
+        MAX_PRESENTATION_JSON
+      ) {
         return reject(
           'The combined presentation is too large. Use less content or fewer references.',
         );

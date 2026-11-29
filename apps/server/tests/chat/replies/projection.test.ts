@@ -511,6 +511,47 @@ it.effect(
     }),
 );
 
+const spell = (id: number, label: string) => ({ kind: 'spell', id, label });
+
+it.effect('references named like Object members are accepted and kept apart from each other', () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const references = {
+      toString: spell(100, 'toString'),
+      valueOf: spell(101, 'valueOf'),
+      hasOwnProperty: spell(102, 'hasOwnProperty'),
+      isPrototypeOf: spell(103, 'isPrototypeOf'),
+    };
+    f.request('one');
+    const first = yield* f.accept('one', { references });
+    f.settle('one', first);
+    // The same reference again is not a conflict; a different one is.
+    f.request('again');
+    f.settle(
+      'again',
+      yield* f.accept('again', { references: { toString: spell(100, 'toString') } }),
+    );
+    f.request('conflict');
+    expect(
+      yield* rejection(
+        f.accept('conflict', {
+          references: { valueOf: spell(999, 'Other') },
+        }),
+      ),
+    ).toBe('Reference "valueOf" already identifies something else. Use a new key.');
+    expect(f.chat.messages[0].references).toEqual(references);
+    expect(Object.keys(f.chat.messages[0].references ?? {})).toEqual(Object.keys(references));
+  }),
+);
+
+it('keeps rejecting reference keys that are reserved or would reach the prototype', () => {
+  for (const key of ['constructor', 'prototype', '__proto__']) {
+    // `fromEntries` makes `__proto__` an own key, as JSON parsing does.
+    const references = Object.fromEntries([[key, { kind: 'spell', id: 1, label: 'A' }]]);
+    expect(presents({ references })).toBe(false);
+  }
+});
+
 it.effect('failed calls release reservations and never publish accepted content', () =>
   Effect.gen(function* () {
     const f = fixture();
