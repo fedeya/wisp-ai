@@ -1,10 +1,8 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, runGame, enabledTool } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { dungeonLootInput } from '../../contract/game-inspection.ts';
-import { runGame } from '../../tools/game-tool.ts';
 import { dungeonLoot } from '../dungeon-loot.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
 export default enabledTool(
   'dungeon_loot',
   defineTool({

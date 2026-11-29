@@ -1,10 +1,9 @@
 import { assert, it, layer } from '@effect/vitest';
 import { Effect, FileSystem } from 'effect';
 import { HostError } from '@wisp/agent/engine';
-import { enabledTool, toolOffered } from '@wisp/agent/enabled-tool';
+import { enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
 import { localMemory } from '@wisp/agent/agent-memory';
 import * as Memory from '@wisp/agent/memory';
-import { effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { filterWebSearch } from '@wisp/agent/model-tools';
 import * as Everloot from '@wisp/agent/everloot';

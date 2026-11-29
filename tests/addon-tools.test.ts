@@ -2,7 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { layer } from '@effect/vitest';
 import { Effect, Exit, Schema } from 'effect';
-import { toolOffered } from '@wisp/agent/enabled-tool';
+import { toolOffered } from '@wisp/agent/tool';
 import flightPaths from '../apps/agent/src/wisp/tools/wow__inspect_flight_paths.ts';
 import quest from '../apps/agent/src/wisp/tools/questie__get_quest.ts';
 import chain from '../apps/agent/src/wisp/tools/questie__get_quest_chain.ts';

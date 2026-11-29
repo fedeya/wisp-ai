@@ -1,8 +1,6 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, enabledTool, runGame } from '@wisp/agent/tool';
 import { mapInput } from '../../contract/game-inspection.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGame } from '../../tools/game-tool.ts';
 export default enabledTool(
   'inspect_map',
   defineTool({

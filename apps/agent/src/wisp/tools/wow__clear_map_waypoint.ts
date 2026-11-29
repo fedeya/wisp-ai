@@ -1,9 +1,7 @@
 // @effect-migrated
 import { Predicate } from 'effect';
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, enabledTool, runGameAction } from '@wisp/agent/tool';
 import { NoArgs } from '../../contract/tool-inputs.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGameAction } from '../../tools/game-tool.ts';
 export default enabledTool(
   'clear_map_waypoint',
   defineTool({

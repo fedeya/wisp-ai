@@ -1,9 +1,14 @@
 // @effect-migrated
 import { Effect, Schema } from 'effect';
-import { defineTool, effectToolInput, hostDeadline, hostToolError } from '@wisp/agent/tool';
+import {
+  defineTool,
+  effectToolInput,
+  hostDeadline,
+  hostToolError,
+  enabledTool,
+} from '@wisp/agent/tool';
 import * as ConversationTitle from '../../contract/conversation-title.ts';
 import { Described } from '../../contract/tool-inputs.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
 export default enabledTool(
   'set_conversation_title',
   defineTool({

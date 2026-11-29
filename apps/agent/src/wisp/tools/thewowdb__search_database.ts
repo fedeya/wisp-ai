@@ -1,9 +1,14 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import { defineTool, effectToolInput, hostDeadline, hostToolError } from '@wisp/agent/tool';
+import {
+  defineTool,
+  effectToolInput,
+  hostDeadline,
+  hostToolError,
+  enabledTool,
+} from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import * as Database from '../../contract/database.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
 
 export default enabledTool(
   'search_database',

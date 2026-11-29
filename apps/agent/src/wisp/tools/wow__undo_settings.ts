@@ -1,8 +1,6 @@
 // @effect-migrated
 import { Predicate } from 'effect';
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGameAction } from '../../tools/game-tool.ts';
+import { defineTool, effectToolInput, enabledTool, runGameAction } from '@wisp/agent/tool';
 import { settingsUndo } from '../../contract/settings.ts';
 export default enabledTool(
   'undo_settings',

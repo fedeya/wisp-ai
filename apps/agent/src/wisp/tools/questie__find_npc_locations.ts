@@ -1,8 +1,6 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, enabledTool, runGame } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { enabledTool } from '@wisp/agent/enabled-tool';
-import { runGame } from '../../tools/game-tool.ts';
 import { npcLocationsInput } from '../../contract/game-inspection.ts';
 export default enabledTool(
   'find_npc_locations',

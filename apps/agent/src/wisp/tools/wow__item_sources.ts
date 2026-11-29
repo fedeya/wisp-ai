@@ -1,9 +1,7 @@
 // @effect-migrated
-import { defineTool, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, readItemSources, enabledTool } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { itemSourcesInput } from '../../contract/game-inspection.ts';
-import { readItemSources } from '../../tools/game-tool.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
 export default enabledTool(
   'item_sources',
   defineTool({
