@@ -1,3 +1,4 @@
+// @effect-migrated
 export function Spinner({ className = '' }: { className?: string }) {
   return (
     <span

@@ -51,8 +51,8 @@ const callError = (failure: ServerFailure): DesktopCallError =>
     : failure;
 
 /**
- * What a Promise API rejects with for a failed call, as it always has: the
- * host's message as it came, or the typed error itself.
+ * What the store's Promise actions reject with for a failed call, as they
+ * always have: the host's message as it came, or the typed error itself.
  */
 export const rejection = (error: DesktopCallError) =>
   error._tag === 'HostCallFailed' ? error.message : error;
@@ -91,9 +91,6 @@ export const entered = <S extends Schema.Codec<unknown, unknown>>(schema: S, inp
 /** A native host command, with its reply decoded by `desktop`. */
 export const nativeCall = <C extends NativeCommand>(...command: Parameters<typeof desktop<C>>) =>
   attempt(() => desktop(...command));
-
-/** A Promise a component hands the store, such as the action it runs while busy. */
-export const promised = (action: () => PromiseLike<unknown>) => Effect.asVoid(attempt(action));
 
 /**
  * Listens to a host event for as long as the scope is open and streams its

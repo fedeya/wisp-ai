@@ -30,7 +30,6 @@ import {
   entered,
   failureMessage,
   nativeCall,
-  promised,
   rejection,
   type DesktopCallError,
 } from './api/calls';
@@ -670,18 +669,6 @@ function createDesktopSession() {
       run: (effect: Effect.Effect<unknown, never, DesktopSession>) =>
         settle(Effect.asVoid(Effect.flatMap(operations.detach(effect), Fiber.join)), undefined),
       refresh: () => settle(operations.refresh, undefined),
-      refreshAfterWrite: () => settle(operations.refreshAfterWrite, undefined),
-      work: (
-        label: string,
-        action: () => Promise<unknown>,
-        success?: string | null,
-        target?: string,
-      ) =>
-        settle(
-          Effect.map(operations.work(label, promised(action), success, target), Option.isSome),
-          false,
-        ),
-      loadModels: () => settle(operations.loadModels, undefined),
       /** Resolves false when the sign-in page could not be opened. */
       signIn: (profileId?: string, add?: boolean) =>
         settle(Effect.map(operations.signIn(profileId, add), Option.isSome), false),
