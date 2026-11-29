@@ -267,9 +267,8 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
   own files. `tool-inputs.ts` stays in it, because most contract schemas are
   built from it.
 - **Only the contract lives in `contract/`.** What only the server uses moves to
-  the server, as `contract/model-errors.ts` will once the server's proxy
-  normalizes failed model responses (phase 9; it stays in the agent while
-  `normalizeModelError` runs in `models/connection-model.ts`).
+  the server, as `contract/model-errors.ts` did once the server's proxy
+  normalized failed model responses ([#549](https://github.com/fedeya/wisp-ai/pull/549)).
   `recordContextUsage` stays: the server and the evals both read the agent's
   usage events with it.
 - **One door per area.** The package exports `./engine`, `./contract/*`,
@@ -290,7 +289,7 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 | `TurnError`, `turnCause` and `CompactionFailed` in it                                          | `execution/errors.ts`                                                      |
 | `integrations/mcp-*.ts`, `integrations/everloot.ts`                                            | `integrations/mcp/`                                                        |
 | `contract/agent-rpc.ts`                                                                        | Keeps `ModelHost`, `selectedModel` and `MODEL_SESSION_HEADER`              |
-| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 9's normalization           |
+| `contract/model-errors.ts`                                                                     | The server: `platform/errors.ts` and `models/model-errors.ts`              |
 | 24 single-file exports besides `./contract/*`                                                  | The doors above                                                            |
 
 `errorText` goes with `HostError` rather than to `tools/`, because
@@ -300,8 +299,8 @@ moved: the turn's tool assembly to `execution/`, `host/` to `contract/` and
 them [#438](https://github.com/fedeya/wisp-ai/pull/438), and the MCP files to `integrations/mcp/`
 [#441](https://github.com/fedeya/wisp-ai/pull/441), and `Game` and `Memory` fail with `HostError`
 [#444](https://github.com/fedeya/wisp-ai/pull/444), and the 24 single-file exports became the doors
-([#449](https://github.com/fedeya/wisp-ai/pull/449) to [#456](https://github.com/fedeya/wisp-ai/pull/456)). Only the `contract/model-errors.ts` row is still ahead;
-[phase 6](#6-agent) lists the PRs.
+([#449](https://github.com/fedeya/wisp-ai/pull/449) to [#456](https://github.com/fedeya/wisp-ai/pull/456)), and `contract/model-errors.ts` to the server
+[#549](https://github.com/fedeya/wisp-ai/pull/549); [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
 
@@ -902,9 +901,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       shared with the message. `reviseReplyMessage` adds it to the shown preview
       explicitly now; when the last preview was taken from an equal but different
       array, the button shows where it did not before ([#487](https://github.com/fedeya/wisp-ai/pull/487)).
-- [ ] The turn runner's default message id comes from `node:crypto`'s
+- [x] The turn runner's default message id comes from `node:crypto`'s
       `randomUUID`; `SecureRandom.uuidV4` needs the runner's layer to provide it,
-      as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495)).
+      as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495), done in
+      [#543](https://github.com/fedeya/wisp-ai/pull/543)).
 - [x] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
       Nothing reaches it today, because WoWSims requests have no such field
       ([#356](https://github.com/fedeya/wisp-ai/pull/356), done in [#515](https://github.com/fedeya/wisp-ai/pull/515)). It drops the key under any parse
@@ -940,7 +940,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
       `Effect.runPromise`; move it onto `effect/cli` like the other scripts
       ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
-- [ ] Model errors: `normalizeModelError` rebuilds a failed model response with
+- [x] Model errors: `normalizeModelError` rebuilds a failed model response with
       its `retry-after`, but the server's own reading of ChatGPT's error bodies
       (title completions in `models/connections.ts`, web search in
       `integrations/search/responses.ts`) redacts the message and rebuilds no
@@ -949,7 +949,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `contract/model-errors.ts` then moves to the server, once the eval bridge
       may send the normalized body: today the AI SDK `fetch` callback in
       `models/connection-model.ts` runs `normalizeModelError`, and moving it
-      changes what the eval bridge sends for a failed status ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
+      changes what the eval bridge sends for a failed status ([#427](https://github.com/fedeya/wisp-ai/pull/427), done in [#549](https://github.com/fedeya/wisp-ai/pull/549)).
+      The proxy answers a failed ChatGPT response as `{error: {message}}` with
+      its status and `retry-after`, which now reaches the AI SDK; titles and web
+      search make one attempt each, so neither backs off on it.
 - [x] Typed failures for the `Game` and `Memory` ports instead of `Error`
       ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#444](https://github.com/fedeya/wisp-ai/pull/444)). The text the model reads is unchanged, and
       `errorText` now reads a `HostError` as the error it carries.
@@ -965,13 +968,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] Host port deadlines: a call to a host port past its `hostDeadline` still
       reads "The operation was aborted due to timeout"; say which port did not
       answer, as game and memory calls do ([#423](https://github.com/fedeya/wisp-ai/pull/423), [#462](https://github.com/fedeya/wisp-ai/pull/462)).
-- [ ] Host ports: stopping a turn lets a routine, panel or title change finish
+- [x] Host ports: stopping a turn lets a routine, panel or title change finish
       (`finishing`), as the old routes finished a request after the agent hung
       up; decide whether stopping the turn should interrupt it. The 32 KiB and
       1 MiB body limits came from the HTTP transport and now only cap what the
       model can send; decide whether to keep them. Each port answers
       `HostReading` (`object`), as `rpcResponses` checked it; type each result
-      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423), done in [#554](https://github.com/fedeya/wisp-ai/pull/554)). A change that started finishes and none starts
+      after the stop; the limits stay; panels and routines answer
+      `PanelReading` and `RoutineReading`, and the read-only ports keep
+      `HostReading` until their integrations settle.
 - [ ] TheWoWDB in the agent: the lookups need no host authority, so they could
       move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
       ask. That drops the check for a live connection every lookup makes today
@@ -985,13 +991,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
       returns a `Tool` that opens its definition with `use`, and a call whose
       input does not decode shows no label; the loot catalog decodes with
       `LootData`.
-- [ ] Model proxy: when a provider's stream breaks after its status, the agent
+- [x] Model proxy: when a provider's stream breaks after its status, the agent
       reads what the transport failed with, or the deadline's `TimeoutError`,
       where the closed loopback socket read "terminated"; a model request that
       is not JSON fails with Schema's message instead of `JSON.parse`'s; and a
       tool or model call that arrives while the turns drain now reaches the host
       until the turn is interrupted, where closing the agent server refused it
-      ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
+      ([#427](https://github.com/fedeya/wisp-ai/pull/427), done in [#550](https://github.com/fedeya/wisp-ai/pull/550)). The deadline reads "The AI did not finish its answer
+      within 180 seconds.", a request that is not JSON "Invalid model request";
+      a broken stream keeps the transport's text, and calls during shutdown still
+      reach the host until their turn is interrupted.
 - [x] Desktop API: three differences from Hono. A request without
       `content-type` has its body parsed as JSON, where Hono ignored it and
       decoded `{}`, and a JSON request with another `content-type` answers 415 as
@@ -1015,7 +1024,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
       fails the request when the server cannot be switched. Reacting to
       `CapabilitySettings.changes` would save first and only log a failed
       switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425)).
-- [ ] The engine's `send` stream: the server's turn runner,
+- [x] The engine's `send` stream: the server's turn runner,
       `agent/agent-session.ts` and the packet receiver read a turn through
       `send`'s `AsyncIterable` and Promise and `end`'s Promise. Reading
       `AgentEngine.send`'s stream directly would drop `make`'s last
@@ -1023,20 +1032,24 @@ its description; it is added here, with a link to that PR, after the PR merges.
       runner waits for a result, so it is its own PR in `turns/`. The evals
       harness, `engine.test.ts` and `agent-integration.test.ts` open and close
       the engine's scope with `Effect.runSync` and `runPromise`; they could move
-      to `@effect/vitest` with the engine as a scoped layer ([#482](https://github.com/fedeya/wisp-ai/pull/482)).
+      to `@effect/vitest` with the engine as a scoped layer ([#482](https://github.com/fedeya/wisp-ai/pull/482), done in
+      [#523](https://github.com/fedeya/wisp-ai/pull/523)). A turn fails its stream with `TurnFailed`, and one
+      the engine interrupted on its own settles as interrupted, not cancelled.
 - [x] `ModelFailures`: a `Ref`-backed service on `Clock`; `record` and `since`
       are Effects stamped with `Clock.monotonicTimeNanos`, the turn runner takes
       its mark from the same clock, and the tests use `TestClock`. It replaces
       `LatestFailures`, which only wrapped it
       ([#479](https://github.com/fedeya/wisp-ai/pull/479), done in [#490](https://github.com/fedeya/wisp-ai/pull/490)).
-- [ ] Model failures: carry the failure kind in the turn's error instead of the
+- [x] Model failures: carry the failure kind in the turn's error instead of the
       `ModelFailures` side store, then delete `ModelFailures`. The proxy records
       a failure's kind per session and the turn runner reads it back with
       `since`, because the AI SDK wraps the proxy's fetch rejection and the kind
       is lost on the way. The runner can recover it from the error's `cause`
       chain. It removes `modelFailuresLayer`, the proxy's recorder and the
       runner's `modelFailures` option; the owner agreed to it on 2026-11-29
-      ([#490](https://github.com/fedeya/wisp-ai/pull/490)).
+      ([#490](https://github.com/fedeya/wisp-ai/pull/490), done in [#536](https://github.com/fedeya/wisp-ai/pull/536)). `turnFailureKind` reads the
+      proxy's `ModelProxyFailure`, a provider's status or a broken model call
+      from `TurnFailed's` causes; a turn that failed for another reason names none.
 - [ ] Session log: `session-message.ts` stores a tool's `content` output as
       `Array(Unknown)`, and `session/replay.ts` checks the parts when it replays
       them ([#471](https://github.com/fedeya/wisp-ai/pull/471)). Giving the log's `ToolOutput` the part schema would
