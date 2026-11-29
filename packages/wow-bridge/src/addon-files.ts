@@ -71,9 +71,9 @@ export const make = Effect.fnUntraced(function* (wow: string) {
 
     const temporary = file + '.wisp-control.tmp';
     return yield* Effect.gen(function* () {
-      // A duplicated downlink helper in the file stays a defect, as when
-      // replaceDownlink threw; logging it instead is a separate change.
-      const replaced = yield* Effect.orDie(Effect.fromResult(replaceDownlink(original, frame)));
+      // A file that lists a downlink helper twice cannot be rewritten safely. The
+      // caller reports it and tries again once the file has changed.
+      const replaced = yield* Effect.fromResult(replaceDownlink(original, frame));
       yield* fs.writeFileString(temporary, replaced);
       // Recheck on every rename attempt: WoW can save while a retry waits.
       return yield* sharedFile(
