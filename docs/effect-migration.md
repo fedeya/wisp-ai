@@ -867,8 +867,8 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `zodLayoutObject`, and the other zod wording there (`StringRecord`,
       `KeyedRecord`, `Described`) ([#346](https://github.com/fedeya/wisp-ai/pull/346), [#352](https://github.com/fedeya/wisp-ai/pull/352), [#356](https://github.com/fedeya/wisp-ai/pull/356), [#363](https://github.com/fedeya/wisp-ai/pull/363)).
 - [ ] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
-  - [ ] The startup read of chats takes `BEGIN IMMEDIATE`; every write
-        transaction already does, and the read stays deferred.
+  - [x] The startup read of chats takes `BEGIN IMMEDIATE`; every write
+        transaction already does, and the read stays deferred (done in [#518](https://github.com/fedeya/wisp-ai/pull/518)).
   - [ ] Rows are validated against their schemas when read, and a damaged row
         fails with `CorruptRecord`.
   - [ ] The legacy JSON import (`importProductData`) runs once as a startup step
