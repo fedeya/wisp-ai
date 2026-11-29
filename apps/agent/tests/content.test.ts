@@ -1,10 +1,9 @@
-import { expect, test } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { ConfigProvider, Effect, FileSystem, Layer, PlatformError } from 'effect';
+import { expect, it } from '@effect/vitest';
+import { ConfigProvider, Effect, FileSystem, Layer, Path, PlatformError } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
+import * as NodePath from '@effect/platform-node/NodePath';
 import * as AgentConfig from '../src/config/agent-config.ts';
+import { errorText } from '../src/contract/errors.ts';
 import { readContent, readSkills } from '../src/wisp/content.ts';
 import * as Wisp from '../src/wisp/wisp-agent.ts';
 
@@ -12,41 +11,71 @@ import * as Wisp from '../src/wisp/wisp-agent.ts';
 const sourceConfig = AgentConfig.layer.pipe(
   Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
 );
+const node = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
-test('skills are the folders with a SKILL.md; other entries are skipped', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'wisp-skills-'));
-  try {
-    await mkdir(path.join(root, 'skills/combat'), { recursive: true });
-    await writeFile(
-      path.join(root, 'skills/combat/SKILL.md'),
-      '---\r\nname: combat\r\ndescription: Read the combat log.\r\n---\r\nUse wow__read_combat.\r\n',
-    );
-    await mkdir(path.join(root, 'skills/empty'));
-    await writeFile(path.join(root, 'skills/README.md'), 'Not a skill.');
-    expect(
-      await Effect.runPromise(readSkills(root).pipe(Effect.provide(NodeFileSystem.layer))),
-    ).toEqual([
+/** A temporary content root with `files` written under it. */
+const contentRoot = Effect.fnUntraced(function* (files: Record<string, string | undefined>) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-skills-' });
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(root, name);
+    if (text === undefined) {
+      yield* fs.makeDirectory(file, { recursive: true });
+      continue;
+    }
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fs.writeFileString(file, text);
+  }
+  return root;
+});
+
+it.effect('skills are the folders with a SKILL.md; other entries are skipped', () =>
+  Effect.gen(function* () {
+    const root = yield* contentRoot({
+      'skills/combat/SKILL.md':
+        '---\r\nname: combat\r\ndescription: Read the combat log.\r\n---\r\nUse wow__read_combat.\r\n',
+      'skills/empty': undefined,
+      'skills/README.md': 'Not a skill.',
+    });
+    expect(yield* readSkills(root)).toEqual([
       {
         name: 'combat',
         description: 'Read the combat log.',
         instructions: 'Use wow__read_combat.',
       },
     ]);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+  }).pipe(Effect.provide(node)),
+);
 
-test("Wisp's own skills all load", async () => {
-  const { skills } = await Effect.runPromise(
-    Effect.flatMap(AgentConfig.AgentConfig, ({ contentRoot }) => readContent(contentRoot)).pipe(
-      Effect.provide([NodeFileSystem.layer, sourceConfig]),
-    ),
-  );
-  expect(skills.length).toBeGreaterThan(0);
-});
+/** How reading the skills of a content root with `files` fails. */
+const failure = (files: Record<string, string>) =>
+  Effect.flatMap(contentRoot(files), (root) => Effect.flip(readSkills(root)));
 
-test('content retries a failed read and shares the successful load across turns', async () => {
+it.effect('a skill whose frontmatter is missing or names another folder fails to load', () =>
+  Effect.gen(function* () {
+    expect(errorText(yield* failure({ 'skills/combat/SKILL.md': 'Use wow__read_combat.' }))).toBe(
+      'Skill without frontmatter: combat',
+    );
+    expect(
+      errorText(
+        yield* failure({
+          'skills/combat/SKILL.md': '---\nname: loot\ndescription: Loot.\n---\nBody',
+        }),
+      ),
+    ).toBe('Skill frontmatter must name its folder and describe it: combat');
+  }).pipe(Effect.provide(node)),
+);
+
+it.effect("Wisp's own skills all load", () =>
+  Effect.gen(function* () {
+    const { contentRoot } = yield* AgentConfig.AgentConfig;
+    const { skills } = yield* readContent(contentRoot);
+    expect(skills.length).toBeGreaterThan(0);
+  }).pipe(Effect.provide([node, sourceConfig])),
+);
+
+it.effect('content retries a failed read and shares the successful load across turns', () => {
   let reads = 0;
   const fs = FileSystem.layerNoop({
     readDirectory: () => Effect.succeed([]),
@@ -65,16 +94,13 @@ test('content retries a failed read and shares the successful load across turns'
           : Effect.yieldNow.pipe(Effect.as('Instructions'));
       }),
   });
-  const program = Effect.gen(function* () {
+  return Effect.gen(function* () {
     const { content } = yield* Wisp.WispAgent;
     expect(yield* Effect.flip(content)).toMatchObject({ _tag: 'HostError' });
     const loaded = yield* Effect.all([content, content], { concurrency: 2 });
     expect(loaded[0]).toEqual({ system: 'Instructions', skills: [] });
     expect(loaded[1]).toBe(loaded[0]);
     expect(yield* content).toBe(loaded[0]);
-  });
-  await Effect.runPromise(
-    program.pipe(Effect.provide(Wisp.layer), Effect.provide([fs, sourceConfig])),
-  );
-  expect(reads).toBe(2);
+    expect(reads).toBe(2);
+  }).pipe(Effect.provide(Wisp.layer), Effect.provide([fs, sourceConfig]));
 });
