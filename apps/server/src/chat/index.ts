@@ -18,6 +18,7 @@ export {
   characterIdentity,
   characterProfile,
   queryCharacterSections,
+  forgetTurnQuests,
   rememberTurnQuests,
   turnInput,
   TurnContextCache,

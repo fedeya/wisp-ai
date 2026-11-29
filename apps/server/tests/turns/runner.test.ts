@@ -655,15 +655,26 @@ describe('TurnRunner', () => {
             },
           },
         };
+        const live = vi.fn(() => Effect.succeed({ sections: {} }));
+        // A tool of the turn reads the quests while the turn runs.
+        let sections: unknown;
+        f.send.mockResolvedValueOnce({
+          stream: async function* () {
+            sections = await f.runPromise(queryCharacterSections(f.chat, ['quests'], live));
+            yield text('Hello');
+          },
+          result: async () => completed,
+        });
         yield* f.run('What next?', 'message', context);
         expect(f.send.mock.calls[0]?.[0]).not.toContain('Private delivery');
-        const live = vi.fn(() => Effect.succeed({ sections: {} }));
-        const sections = yield* queryCharacterSections(f.chat, ['quests'], live);
         expect(JSON.stringify(sections)).toContain('Private delivery');
         expect(live).not.toHaveBeenCalled();
-        yield* f.run('Another question', 'message2', undefined);
+        // The reading goes with the turn it was sent with.
         yield* queryCharacterSections(f.chat, ['quests'], live);
         expect(live).toHaveBeenCalledTimes(1);
+        yield* f.run('Another question', 'message2', undefined);
+        yield* queryCharacterSections(f.chat, ['quests'], live);
+        expect(live).toHaveBeenCalledTimes(2);
       }).pipe(Effect.provide(serverLogging)),
   );
 
