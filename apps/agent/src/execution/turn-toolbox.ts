@@ -16,7 +16,7 @@ import type { HostError } from '../contract/errors.ts';
 import { Mcp } from '../integrations/mcp/tools.ts';
 import * as TheWoWDB from '../integrations/thewowdb/thewowdb.ts';
 import * as WebFetch from '../integrations/web/web-fetch.ts';
-import { hostToolError } from '../tools/tool.ts';
+import { bindTool, hostToolError } from '../tools/tool.ts';
 import type { ToolServices, TurnTool } from '../tools/tool.ts';
 import { authoredTools } from '../wisp/tool-registry.ts';
 import { authored, stubbed } from './turn-tools.ts';
@@ -68,10 +68,7 @@ export class TurnToolbox extends Context.Service<
         const memory: string[] = [];
         for (const [name, tool] of Object.entries(authoredTools)) {
           if (!toolOffered(tool, capabilities)) continue;
-          const bound: TurnTool = {
-            ...tool,
-            execute: (input, ctx) => tool.execute(input, ctx).pipe(Effect.provideContext(services)),
-          };
+          const bound = bindTool(tool, services);
           if (tool.deferred) deferred.push(authored(name, bound, stub));
           else direct[name] = bound;
         }

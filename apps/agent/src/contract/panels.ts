@@ -5,14 +5,7 @@ import type { HostError } from './errors.ts';
 import type { HostReading } from './host-reading.ts';
 import { nodeError, UIKey, uiNode } from './ui-schema.ts';
 import { referenceSchema } from './rich-reference.ts';
-import {
-  Const,
-  DiscriminatedUnion,
-  KeyedRecord,
-  LimitedString,
-  PositiveInt,
-  withDefault,
-} from './tool-inputs.ts';
+import { KeyedRecord, LimitedString, PositiveInt, withDefault } from './tool-inputs.ts';
 
 // Objects here drop unknown keys, as zod's `z.object` did.
 
@@ -76,11 +69,11 @@ function panelError(panel: PanelFields): string | undefined {
 export const panelContent = Schema.Struct(panelFields).check(
   Schema.makeFilter((panel) => panelError(panel) ?? true),
 );
-export const panelInput = DiscriminatedUnion([
-  Schema.Struct({ operation: Const('list') }),
-  Schema.Struct({ operation: Const('get'), id: UIKey }),
-  Schema.Struct({ operation: Const('save'), panel: panelContent }),
-  Schema.Struct({ operation: Const('remove'), id: UIKey }),
+export const panelInput = Schema.Union([
+  Schema.Struct({ operation: Schema.Literal('list') }),
+  Schema.Struct({ operation: Schema.Literal('get'), id: UIKey }),
+  Schema.Struct({ operation: Schema.Literal('save'), panel: panelContent }),
+  Schema.Struct({ operation: Schema.Literal('remove'), id: UIKey }),
 ]);
 export type PanelInput = typeof panelInput.Type;
 export type Panel = typeof panelContent.Type & {
