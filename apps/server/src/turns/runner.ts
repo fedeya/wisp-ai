@@ -794,6 +794,11 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             yield* session.commit;
           }
           yield* Ref.set(left, yield* chatNow);
+          // The ids of chats whose turns ended, deleted ones included, are not kept.
+          if (ownsTurn()) {
+            generations.delete(id);
+            cancelled.delete(id);
+          }
         });
 
         const exit = yield* Effect.exit(
