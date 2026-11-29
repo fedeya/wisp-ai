@@ -48,39 +48,42 @@ it.effect('skills are the folders with a SKILL.md; other entries are skipped', (
   }).pipe(Effect.provide(node)),
 );
 
+/**
+ * The skills of a `skills` folder with a `combat` skill and a `notes.txt` file,
+ * where reading under the file fails as the platform does, with `code`.
+ */
+const skillsBesideFile = (code: string) =>
+  readSkills('root').pipe(
+    Effect.provide([
+      FileSystem.layerNoop({
+        readDirectory: () => Effect.succeed(['combat', 'notes.txt']),
+        readFileString: (file) =>
+          file.includes('combat')
+            ? Effect.succeed('---\nname: combat\ndescription: Read the combat log.\n---\nBody')
+            : Effect.fail(
+                PlatformError.systemError({
+                  _tag: 'BadResource',
+                  module: 'FileSystem',
+                  method: 'readFileString',
+                  pathOrDescriptor: file,
+                  cause: { code },
+                }),
+              ),
+      }),
+      NodePath.layer,
+    ]),
+  );
+
 // Windows answers a read under a file with ENOENT, so the real file system above
 // never reaches the ENOTDIR check that Linux and pkg's snapshot need.
 it.effect(
   'a file is not a skill when reading under it fails with ENOTDIR; other failures fail the load',
-  () => {
-    const underFile = (code: string) => (file: string) =>
-      Effect.fail(
-        PlatformError.systemError({
-          _tag: 'BadResource',
-          module: 'FileSystem',
-          method: 'readFileString',
-          pathOrDescriptor: file,
-          cause: { code },
-        }),
-      );
-    const skills = (code: string) =>
-      readSkills('root').pipe(
-        Effect.provide([
-          FileSystem.layerNoop({
-            readDirectory: () => Effect.succeed(['combat', 'notes.txt']),
-            readFileString: (file) =>
-              file.includes('combat')
-                ? Effect.succeed('---\nname: combat\ndescription: Read the combat log.\n---\nBody')
-                : underFile(code)(file),
-          }),
-          NodePath.layer,
-        ]),
-      );
-    return Effect.gen(function* () {
-      expect((yield* skills('ENOTDIR')).map((skill) => skill.name)).toEqual(['combat']);
-      expect(yield* Effect.flip(skills('EACCES'))).toMatchObject({ _tag: 'HostError' });
-    });
-  },
+  () =>
+    Effect.gen(function* () {
+      const skills = yield* skillsBesideFile('ENOTDIR');
+      expect(skills.map((skill) => skill.name)).toEqual(['combat']);
+      expect(yield* Effect.flip(skillsBesideFile('EACCES'))).toMatchObject({ _tag: 'HostError' });
+    }),
 );
 
 /** How reading the skills of a content root with `files` fails. */
