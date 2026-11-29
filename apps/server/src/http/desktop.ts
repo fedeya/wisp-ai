@@ -27,7 +27,7 @@ import { write as writeJson } from '#/platform/json-file';
 import { isWorking } from '#/chat';
 import { errorMessage, refused } from '#/platform/errors';
 import type { HostOperationError } from '#/platform/errors';
-import { listener } from './loopback.ts';
+import * as Loopback from '#/platform/loopback';
 
 /** What the Desktop API reads across the server: the status the desktop polls, and its stop. */
 export class DesktopHost extends Context.Service<
@@ -306,5 +306,8 @@ export const desktopServerLayer = (options: DesktopServerOptions) =>
         { disableLogger: true, disableListenLog: true },
       ),
     ),
-    Layer.provide([listener(options.port), layerHttpServices]),
+    Layer.provide([
+      Loopback.layer({ port: options.port, fallbackToFreePort: true, shutdown: 'immediate' }),
+      layerHttpServices,
+    ]),
   );
