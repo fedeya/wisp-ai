@@ -83,13 +83,14 @@ const make = Effect.gen(function* () {
   const save = Effect.fnUntraced(function* (tx: SqlOrm, value: readonly Panel[]) {
     const changed: PanelRow[] = [];
     const removed: PanelRow[] = [];
-    syncRows(
+    // A duplicate identity is a bug in the caller's snapshot, as the throw it replaces was.
+    yield* syncRows(
       yield* tx.select().from(panels),
       value.map(encodePanel),
       (row) => JSON.stringify([row.characterKey, row.id]),
       (row) => changed.push(row),
       (row) => removed.push(row),
-    );
+    ).pipe(Effect.orDie);
     for (const row of removed) {
       yield* tx
         .delete(panels)
