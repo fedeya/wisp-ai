@@ -382,7 +382,8 @@ merges.
       failure channel typed `Error` (`packages/wow-bridge/src/game-requests.ts` has
       seven), rises above `tests/effect-diagnostics-baseline.json`. Lower the
       baseline after merging with `pnpm --filter @wisp/tests effect-diagnostics:baseline`,
-      and make a diagnostic an error in `tsconfig.base.json` once it has none.
+      and make a diagnostic an error in `tsconfig.base.json` once it has none
+      ([#501](https://github.com/fedeya/wisp-ai/pull/501)).
 
 ### 1. Schema
 
