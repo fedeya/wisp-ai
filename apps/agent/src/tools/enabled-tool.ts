@@ -1,7 +1,7 @@
 // @effect-migrated
 import type { ToolName } from '@wisp/protocol/capabilities';
 import type { ToolDefinition } from './tool.ts';
-import type { CapabilitySnapshot } from '../host/capabilities.ts';
+import type { CapabilitySnapshot } from '../config/capabilities.ts';
 /**
  * Offers a tool while its capability is on. A tool in `toolFeatures` is also
  * off while its feature flag is, because the bridge publishes it as disabled.

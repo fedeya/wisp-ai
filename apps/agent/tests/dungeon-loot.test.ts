@@ -2,7 +2,7 @@ import { describe, expect, it } from '@effect/vitest';
 import { vi } from 'vitest';
 import { Effect, Schema } from 'effect';
 import { dungeonLootInput } from '../src/contract/game-inspection.ts';
-import { Service as Game, unavailableGameAccess } from '../src/host/game-access.ts';
+import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
 import { dungeonLoot } from '../src/wisp/dungeon-loot.ts';
 import generated from '../src/wisp/dungeon-loot.json' with { type: 'json' };
 import tool from '../src/wisp/tools/wow__dungeon_loot.ts';

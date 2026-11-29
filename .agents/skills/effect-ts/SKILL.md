@@ -19,11 +19,11 @@ description: Use when writing, refactoring, reviewing, or testing Effect v4 code
 
 ## Pick a local example
 
-- **Service and layer:** [`capabilities.ts`](../../../apps/agent/src/host/capabilities.ts)
+- **Service and layer:** [`capabilities.ts`](../../../apps/agent/src/config/capabilities.ts)
   exports the `Service` tag and a separate `layerFromFile`. The
   [server runtime](../../../apps/server/src/runtime.ts) selects that implementation
   and supplies `NodeFileSystem.layer`.
-- **SDK callback:** the [turn toolbox](../../../apps/agent/src/tools/turn-toolbox.ts)
+- **SDK callback:** the [turn toolbox](../../../apps/agent/src/execution/turn-toolbox.ts)
   captures the Effect context before running MCP operations from Promise-based
   tool callbacks.
 - **Resource lifetime:** [`McpConnection.Service.open`](../../../apps/agent/src/integrations/mcp-connection.ts)

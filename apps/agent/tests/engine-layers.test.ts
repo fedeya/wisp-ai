@@ -14,7 +14,7 @@ import { modelError } from '../src/execution/engine-errors.ts';
 import * as MemoryHistory from '../src/session/memory-history.ts';
 import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { defineTool, effectToolInput, type TurnTool } from '../src/tools/tool.ts';
-import type { DeferredTool } from '../src/tools/turn-tools.ts';
+import type { DeferredTool } from '../src/execution/turn-tools.ts';
 
 const decodeText = Schema.decodeUnknownSync(
   Schema.Struct({ partId: Schema.String, value: Schema.String }),

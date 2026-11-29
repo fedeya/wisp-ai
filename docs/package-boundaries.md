@@ -67,7 +67,7 @@ host-managed credentials. The host checks session ownership and permissions and
 provides the operation the tool needs. The tool decides how to use the result.
 
 The agent asks through ports, services its host provides:
-[`Game.Service`](../apps/agent/src/host/game-access.ts) for live game access, and
+[`Game.Service`](../apps/agent/src/contract/game.ts) for live game access, and
 the [tool ports](../apps/agent/src/contract/tool-ports.ts) in `contract/` for
 panels, routines, simulations, the game database, web search, presentations
 and titles. The server implements them in process, and an eval supplies its

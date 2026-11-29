@@ -352,11 +352,12 @@ turn run as an [Effect](https://effect.website) program:
 ```text
 apps/agent/src/
   engine.ts     AgentEngine: service wiring and the in-process entrypoint
-  execution/    Turn execution, stream events, and compaction
+  execution/    Turn execution, the per-turn toolbox, stream events, and compaction
   session/      Session log and replay
   models/       Model selection and provider adapters
-  host/         Agent configuration and host RPC
-  tools/        Per-turn toolbox and AI SDK tool assembly
+  contract/     Ports the host provides and the data they carry
+  config/       Agent configuration and capability switches
+  tools/        The API for writing a tool
   integrations/ MCP and web fetching
   wisp/         Instructions, skills, memory, and authored tools
 ```

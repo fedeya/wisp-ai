@@ -218,7 +218,7 @@ Three spots cause it:
 
 The contract is split as well: the ports are in `host/` and the data they carry
 in `contract/`, and `Game` and `Memory` fail with a plain `Error` while
-`HostError` sits in `execution/`. The package has 26 single-file exports besides
+`HostError` sits in `execution/`. The package has 24 single-file exports besides
 `./contract/*`: `./memory`, `./agent-memory` and `./memory-history` are a port,
 the memory slots the tools use and an in-memory history store, and nothing
 imports `./tools`.
@@ -258,26 +258,24 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
   usage events with it.
 - **One door per area.** The package exports `./engine`, `./contract/*`,
   `./config`, `./models` (built to `dist/`, as today, for the installed
-  bridge), `./mcp`, `./tool` and `./content`, plus `./agent-host` and
-  `./agent-rpc` until phase 4 deletes them. The catalog reaches the tool API
+  bridge), `./mcp`, `./tool` and `./content`. The catalog reaches the tool API
   only through `@wisp/agent/tool`, and integration tests use the same doors.
 
-| Today                                                                                          | Target                                                                            |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `tools/turn-tools.ts`, `tools/turn-toolbox.ts`                                                 | `execution/`; `SKILL` stays in `tools/`                                           |
-| `ToolStub` and `ToolStubOutcome` in `tools/turn-tools.ts`                                      | `contract/engine-config.ts`, with the port that takes them                        |
-| `AgentConfig`'s default `contentRoot`, imported from `wisp/content.ts`                         | Applied by `wisp/content.ts` itself                                               |
-| `host/game-access.ts`, `host/engine-config.ts`, `host/mcp-storage.ts`                          | `contract/game.ts`, `contract/engine-config.ts`, `contract/mcp-storage.ts`        |
-| `host/memory.ts`                                                                               | `contract/memory.ts`, beside the memory schemas                                   |
-| `host/agent-config.ts`, `host/capabilities.ts`, `host/environment.ts`, `host/read-settings.ts` | `config/`                                                                         |
-| `host/agent-rpc.ts`, `host/agent-host.ts`                                                      | Deleted by phase 4                                                                |
-| `HostError`, `hostCall` and `errorText` in `execution/engine-errors.ts`                        | `contract/errors.ts`                                                              |
-| `ModelError`, `modelCall` and `modelError` in it                                               | `models/errors.ts`                                                                |
-| `TurnError`, `turnCause` and `CompactionFailed` in it                                          | `execution/errors.ts`                                                             |
-| `integrations/mcp-*.ts`, `integrations/everloot.ts`                                            | `integrations/mcp/`                                                               |
-| `contract/agent-rpc.ts`                                                                        | Phase 4 removes the RPC messages; `selectedModel` and `MODEL_SESSION_HEADER` stay |
-| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 4                                  |
-| 26 single-file exports besides `./contract/*`                                                  | The doors above                                                                   |
+| Today                                                                                          | Target                                                                     |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `tools/turn-tools.ts`, `tools/turn-toolbox.ts`                                                 | `execution/`; `SKILL` stays in `tools/`                                    |
+| `ToolStub` and `ToolStubOutcome` in `tools/turn-tools.ts`                                      | `contract/engine-config.ts`, with the port that takes them                 |
+| `AgentConfig`'s default `contentRoot`, imported from `wisp/content.ts`                         | Applied by `wisp/content.ts` itself                                        |
+| `host/game-access.ts`, `host/engine-config.ts`, `host/mcp-storage.ts`                          | `contract/game.ts`, `contract/engine-config.ts`, `contract/mcp-storage.ts` |
+| `host/memory.ts`                                                                               | `contract/memory.ts`, beside the memory schemas                            |
+| `host/agent-config.ts`, `host/capabilities.ts`, `host/environment.ts`, `host/read-settings.ts` | `config/`                                                                  |
+| `HostError`, `hostCall` and `errorText` in `execution/engine-errors.ts`                        | `contract/errors.ts`                                                       |
+| `ModelError`, `modelCall` and `modelError` in it                                               | `models/errors.ts`                                                         |
+| `TurnError`, `turnCause` and `CompactionFailed` in it                                          | `execution/errors.ts`                                                      |
+| `integrations/mcp-*.ts`, `integrations/everloot.ts`                                            | `integrations/mcp/`                                                        |
+| `contract/agent-rpc.ts`                                                                        | Keeps `ModelHost`, `selectedModel` and `MODEL_SESSION_HEADER`              |
+| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 4                           |
+| 24 single-file exports besides `./contract/*`                                                  | The doors above                                                            |
 
 `errorText` goes with `HostError` rather than to `tools/`, because
 `integrations/web/` uses it and `tools/` imports `integrations/`. Nothing has
@@ -365,7 +363,7 @@ merges.
 - [ ] The remaining `zod` in `apps/server` and `apps/agent`; drop the
       dependency. Left in `apps/agent`: the zod branch of `ToolDefinition`
       (`tools/tool.ts`) and its handling in `tool_call` and `tool_search`
-      (`tools/turn-tools.ts`), which no authored tool uses anymore. Left in
+      (`execution/turn-tools.ts`), which no authored tool uses anymore. Left in
       `apps/server`: `session/chat.ts`, `chat/context.ts`, `chat/events.ts`,
       `game/packet-receiver.ts` and `agent/agent-server.ts`.
 
@@ -556,9 +554,9 @@ merges.
       `tools/game-tool.ts` has no missing-context branch and its `throw` goes.
       That removes the 20-odd `async execute` and the casts in `wisp/tools/**`,
       and with them the zod branch of `ToolDefinition`; `tools/tool.ts`,
-      `tools/turn-tools.ts` and `tools/turn-toolbox.ts` change with it. The rest
-      of the unmarked agent files follow: `engine.ts`, `session/replay.ts`
-      (casts), `wisp/content.ts` and `wisp/dungeon-loot.ts` ([#377](https://github.com/fedeya/wisp-ai/pull/377)).
+      `execution/turn-tools.ts` and `execution/turn-toolbox.ts` change with it.
+      The rest of the unmarked agent files follow: `engine.ts`,
+      `session/replay.ts` (casts), `wisp/content.ts` and `wisp/dungeon-loot.ts` ([#377](https://github.com/fedeya/wisp-ai/pull/377)).
 - [ ] The agent's [target structure](#appsagentsrc), one PR per item, in this
       order. Each move also updates the paths and links to its files in `docs/`
       and `.agents/skills/`.
@@ -614,7 +612,7 @@ Independent of the other phases; these PRs can run in parallel.
       Effects that fail with a `Schema.TaggedError`. `packages/wow-bridge` has no
       `throw`, `try` or `JSON.parse` left.
 - [ ] One helper for the case-insensitive Windows names: `scripts/environment.ts`
-      and `apps/agent/src/host/environment.ts` each walk the `ConfigProvider`
+      and `apps/agent/src/config/environment.ts` each walk the `ConfigProvider`
       for them.
 
 The scripts' failure output is now Effect's report on stderr (exit 1 as

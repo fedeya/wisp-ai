@@ -8,7 +8,7 @@ import { NoArgs } from '../src/contract/tool-inputs.ts';
 import { defineTool, effectToolInput, SKILL, ToolError } from '../src/tools/tool.ts';
 import { stepUsage } from '../src/execution/usage.ts';
 import { TurnEvents } from '../src/execution/turn-events.ts';
-import { assembleTools, TOOL_CALL, TOOL_SEARCH } from '../src/tools/turn-tools.ts';
+import { assembleTools, TOOL_CALL, TOOL_SEARCH } from '../src/execution/turn-tools.ts';
 
 const assembled = assembleTools({
   session: 'session',

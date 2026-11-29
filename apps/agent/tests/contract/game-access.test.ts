@@ -5,8 +5,8 @@ import {
   unavailableGameAccess,
   type ItemSourcesResult,
   type InspectionResult,
-} from '../../src/host/game-access.ts';
-import * as Game from '../../src/host/game-access.ts';
+} from '../../src/contract/game.ts';
+import * as Game from '../../src/contract/game.ts';
 
 const input = { itemIds: [14149] };
 const decode = Schema.decodeUnknownEffect(itemSourcesResult);

@@ -23,9 +23,9 @@ import {
 } from 'effect';
 import { createServer } from 'node:http';
 import { delimiter, dirname, join } from 'node:path';
-import * as AgentConfig from '../src/host/agent-config.ts';
-import * as Capabilities from '../src/host/capabilities.ts';
-import * as McpStorage from '../src/host/mcp-storage.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
+import * as McpStorage from '../src/contract/mcp-storage.ts';
 import * as Everloot from '../src/integrations/everloot.ts';
 import * as McpConnection from '../src/integrations/mcp-connection.ts';
 import * as McpManager from '../src/integrations/mcp-manager.ts';

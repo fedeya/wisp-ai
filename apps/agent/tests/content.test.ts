@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ConfigProvider, Effect, FileSystem, Layer, PlatformError } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
-import * as AgentConfig from '../src/host/agent-config.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
 import { readContent, readSkills } from '../src/wisp/content.ts';
 import * as Wisp from '../src/wisp/wisp-agent.ts';
 

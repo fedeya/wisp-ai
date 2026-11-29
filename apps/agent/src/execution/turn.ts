@@ -2,15 +2,15 @@
 import { streamText } from 'ai';
 import { Cause, Clock, Deferred, Effect, Exit, Stream, type Scope } from 'effect';
 import { COMPACTION_THRESHOLD } from '../contract/context-usage.ts';
-import type { EngineConfig } from '../host/engine-config.ts';
+import type { EngineConfig } from '../contract/engine-config.ts';
 import type { SessionModels } from '../models/session-models.ts';
 import type { ReplayTarget } from '../session/replay.ts';
 import type { HistoryError } from '../session/session-history.ts';
 import type * as SessionHistory from '../session/session-history.ts';
 import type { Message } from '../session/session-message.ts';
 import { StepDraft, stepMessage } from '../session/session-step.ts';
-import type { TurnToolbox } from '../tools/turn-toolbox.ts';
-import { assembleTools, turnOptions } from '../tools/turn-tools.ts';
+import type { TurnToolbox } from './turn-toolbox.ts';
+import { assembleTools, turnOptions } from './turn-tools.ts';
 import type { WispAgent } from '../wisp/wisp-agent.ts';
 import { compactHistory, estimateTokens } from './compaction.ts';
 import { errorText, modelError, turnCause, type TurnError } from './engine-errors.ts';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Effect, Option, Redacted } from 'effect';
-import * as AgentConfig from '../src/host/agent-config.ts';
-import * as Environment from '../src/host/environment.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
+import * as Environment from '../src/config/environment.ts';
 
 const settingsFrom = (environment: Record<string, string>) =>
   AgentConfig.AgentConfig.pipe(

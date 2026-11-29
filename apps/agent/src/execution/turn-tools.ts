@@ -2,10 +2,10 @@
 import { hasToolCall, isStepCount, tool, type StopCondition, type ToolSet } from 'ai';
 import { Effect, Predicate, Schema } from 'effect';
 import { KeyedRecord, withDefault } from '../contract/tool-inputs.ts';
-import type { ToolStub, ToolStubOutcome } from '../host/engine-config.ts';
+import type { ToolStub, ToolStubOutcome } from '../contract/engine-config.ts';
 import type { AuthoredSkill } from '../wisp/content.ts';
-import { effectToolInput, SKILL, ToolError } from './tool.ts';
-import type { ToolDefinition, TurnTool } from './tool.ts';
+import { effectToolInput, SKILL, ToolError } from '../tools/tool.ts';
+import type { ToolDefinition, TurnTool } from '../tools/tool.ts';
 
 /** A fixture's answer as the tool's: its response, or its failure for the model to read. */
 export const stubbed = (outcome: ToolStubOutcome): Effect.Effect<unknown, ToolError> =>

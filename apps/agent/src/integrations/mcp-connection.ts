@@ -9,8 +9,8 @@ import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { mcpDefinition } from '@wisp/protocol/mcp-setup';
 import { Context, Duration, Effect, Layer, Option, Predicate, Redacted, Schema } from 'effect';
 import type { Cause, Scope } from 'effect';
-import { AgentConfig } from '../host/agent-config.ts';
-import * as Environment from '../host/environment.ts';
+import { AgentConfig } from '../config/agent-config.ts';
+import * as Environment from '../config/environment.ts';
 
 /**
  * Why an MCP operation failed:
