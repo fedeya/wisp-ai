@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { Headers } from 'effect/http';
 import {
   ModelFailures,
   httpFailureKind,
@@ -34,9 +35,12 @@ test('thrown proxy errors are classified without reading their messages', () => 
 
 test('failures are kept per session and only count from a given time', () => {
   const failures = new ModelFailures();
-  expect(requestSession({ 'x-wisp-session': 'eve-1' })).toBe('eve-1');
-  expect(requestSession({ 'x-wisp-session': 'not a session id' })).toBeUndefined();
-  expect(requestSession({})).toBeUndefined();
+  expect(requestSession(Headers.fromInput({ 'x-wisp-session': 'eve-1' }))).toBe('eve-1');
+  expect(requestSession(Headers.fromInput({ 'X-Wisp-Session': 'eve-2' }))).toBe('eve-2');
+  expect(
+    requestSession(Headers.fromInput({ 'x-wisp-session': 'not a session id' })),
+  ).toBeUndefined();
+  expect(requestSession(Headers.empty)).toBeUndefined();
   failures.record('eve-1', 'not_found');
   failures.record('eve-2', undefined);
   failures.record(undefined, 'auth');
