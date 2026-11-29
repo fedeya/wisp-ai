@@ -174,13 +174,14 @@ export const layer = Layer.effect(
 
             const changed: MemoryRow[] = [];
             const removed: MemoryRow[] = [];
-            syncRows(
+            // A duplicate identity is a bug in the caller's snapshot, as the throw it replaces was.
+            yield* syncRows(
               rows,
               encodeEntries(scope, entries),
               (row) => row.key,
               (row) => changed.push(row),
               (row) => removed.push(row),
-            );
+            ).pipe(Effect.orDie);
             yield* db
               .insert(memoryScopes)
               .values({ ...scope, extras: '{}' })
