@@ -15,7 +15,7 @@ import { HttpServerRequest, HttpServerResponse } from 'effect/http';
 import * as ChatGPTAuth from '#/auth';
 import * as HttpClient from '#/platform/http-client';
 import * as SecretVault from '#/platform/secret-vault';
-import { createModelProxy } from '../models/model-proxy.ts';
+import { createModelProxy } from '#/models';
 import { promiseChatGPTAuth } from '../runtime.ts';
 
 /** The eval bridge cannot sign in or serve; the message says why. */

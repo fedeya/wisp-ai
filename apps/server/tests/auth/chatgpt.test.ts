@@ -29,7 +29,7 @@ import { Jwk, Jwt } from 'effect/jose';
 import { TestClock } from 'effect/testing';
 import * as ChatGPTAuth from '../../src/auth/index.ts';
 import { MAX_ID_TOKEN_LENGTH } from '../../src/auth/issuer.ts';
-import { thrownFailureKind } from '../../src/models/model-failures.ts';
+import { thrownFailureKind } from '#/models';
 import { SecretVault } from '../../src/platform/secret-vault.ts';
 import { promiseChatGPTAuth } from '../../src/runtime.ts';
 

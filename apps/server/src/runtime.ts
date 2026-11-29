@@ -21,8 +21,17 @@ import * as NodePath from '@effect/platform-node/NodePath';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import { releaseRuntimeResource, RuntimeResources } from './runtime-resources.ts';
 import * as UsageTelemetry from './telemetry/index.ts';
-import { ModelFailures } from './models/model-failures.ts';
 import * as RoutineScheduler from './routines/scheduler.ts';
+import {
+  catalogLayer,
+  connectionHandlers,
+  connectionsLayer,
+  ModelCatalog,
+  ModelConnections,
+  ModelFailures,
+  modelHandlers,
+} from '#/models';
+import type { PromiseModelConnections } from '#/models';
 import {
   addonHandlers,
   addonVersionFromToc,
@@ -48,7 +57,6 @@ import {
 } from './http/desktop.ts';
 import { authHandlers } from './auth/api.ts';
 import { AccountOperations } from './auth/accounts.ts';
-import { connectionHandlers, modelHandlers } from './models/api.ts';
 import { searchHandlers } from './integrations/search/api.ts';
 import { mcpHandlers, mcpLayer, createMcpCapabilities, McpCapabilities } from '#/integrations/mcp';
 import { panelHandlers } from './panels/api.ts';
@@ -76,8 +84,6 @@ import * as McpManager from '@wisp/agent/mcp-manager';
 import * as SecretVault from './platform/secret-vault.ts';
 import { listenOnLoopback } from './loopback-server.ts';
 import * as Routines from './routines/repo.ts';
-import * as ModelConnections from './models/connections.ts';
-import * as ModelCatalog from './models/catalog.ts';
 import { resolveDefaultModel } from './chat/chat-model.ts';
 import { createAccountOperations } from './account-operations.ts';
 import * as WebSearch from './integrations/search/index.ts';
@@ -135,7 +141,7 @@ const sqlLayer = Layer.unwrap(
 const productImportLayer = ProductImport.layer.pipe(
   Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
 );
-const modelConnectionsLayer = ModelConnections.layer.pipe(
+const modelConnectionsLayer = connectionsLayer.pipe(
   Layer.provide([
     AppConfig.layer,
     wowPlatform,
@@ -179,7 +185,7 @@ export const ServerServices = Layer.mergeAll(
     ]),
   ),
   modelConnectionsLayer,
-  ModelCatalog.layer.pipe(Layer.provide(modelConnectionsLayer)),
+  catalogLayer.pipe(Layer.provide(modelConnectionsLayer)),
   settingsLayer,
   appVersion,
   featuresLayer,
@@ -274,8 +280,8 @@ export const makeServer = Effect.fn('Server.make')(
       );
     const chatgpt = yield* ChatGPTAuth.ChatGPTAuth;
     const auth = promiseChatGPTAuth(chatgpt, context);
-    const modelConnections = yield* ModelConnections.ModelConnections;
-    const modelCatalog = yield* ModelCatalog.ModelCatalog;
+    const modelConnections = yield* ModelConnections;
+    const modelCatalog = yield* ModelCatalog;
     // For the agent server.
     const connections = promiseModelConnections(modelConnections, context);
     // For the synchronous readers: the desktop status.
@@ -940,9 +946,9 @@ function promiseResponse<E>(
  * its signal's reason.
  */
 export function promiseModelConnections(
-  connections: ModelConnections.ModelConnections['Service'],
+  connections: ModelConnections['Service'],
   context: Context.Context<never>,
-): ModelConnections.PromiseModelConnections {
+): PromiseModelConnections {
   const runPromise = Effect.runPromiseWith(context);
   return {
     models: () =>
