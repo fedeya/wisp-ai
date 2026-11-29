@@ -39,7 +39,6 @@
     "./chat-repo": "./src/chat/repo.ts",
     "./chat-lifecycle": "./src/chat/chat-lifecycle.ts",
     "./chat-projection": "./src/chat/chat-projection.ts",
-    "./packet-receiver": "./src/game/packet-receiver.ts",
     "./errors": "./src/platform/errors.ts",
     "./chat": "./src/session/chat.ts",
     "./models/connections": "./src/models/connections.ts"

@@ -9,7 +9,7 @@ import { AppConfig } from '#/platform/config';
 import { SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { Engine, TurnRunner } from '#/turns';
-import { MemoryRepository, memoryView } from '#/memory';
+import { MemoryRepository } from '#/memory';
 import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '#/routines';
 import { GameConnection } from './connection.ts';
@@ -51,8 +51,6 @@ export const layer = Layer.effect(
       memoryRepository: memory,
       catalog: yield* ModelCatalog,
       setCapability: (yield* McpCapabilities).setCapability,
-      memorySnapshot: (identity) =>
-        memoryView(identity).pipe(Effect.provideService(MemoryRepository, memory)),
       turns: yield* TurnRunner,
       adoptCharacter: yield* createCharacterAdoption({ panels }),
       runtime: (yield* AppConfig).paths.runtime,
