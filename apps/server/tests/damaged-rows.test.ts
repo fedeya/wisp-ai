@@ -32,7 +32,9 @@ const panel = (id: string) =>
 const exec = (sql: string) =>
   Effect.flatMap(SqlDatabase, ({ db }) => db.$client.unsafe(sql)).pipe(Effect.asVoid);
 const select = (sql: string) =>
-  Effect.flatMap(SqlDatabase, ({ db }) => db.$client.unsafe<Record<string, unknown>>(sql));
+  Effect.flatMap(SqlDatabase, ({ db }) =>
+    db.$client.unsafe<{ readonly [column: string]: string | number | null }>(sql),
+  );
 
 // A routine whose content lost its instruction and triggers, due before any other.
 const damagedRoutine = `

@@ -19,7 +19,8 @@ import {
   type RoutineInput,
   type RoutineRun,
 } from '@wisp/protocol/routines';
-import { CorruptRecord, decodeSkippingCorrupt, logSkipped } from '@wisp/db/corrupt-record';
+import { decodeSkippingCorrupt, logSkipped } from '@wisp/db/corrupt-record';
+import type { CorruptRecord } from '@wisp/db/corrupt-record';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { routineRuns, routines } from '@wisp/db/schema';
