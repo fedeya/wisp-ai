@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Effect, Layer, Logger, Predicate, Schema } from 'effect';
+import { Effect, Exit, Layer, Logger, Predicate, Schema, Scope } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import { inspectionResults, unavailableGameAccess } from '../../src/contract/game.ts';
 import * as Game from '../../src/contract/game.ts';
@@ -131,30 +131,33 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
           Effect.mapError((cause) => new HostError({ cause })),
         ),
     });
-    const engine = make(
-      agentLayer.pipe(
-        Layer.provide(SessionHistory.layer.pipe(Layer.provide(MemoryHistory.layer))),
-        Layer.provide(Layer.succeed(Game.Service, gameAccess)),
-        Layer.provide(
-          Layer.succeed(Memory.Service, {
-            characterKey: () => Effect.succeed('eval-character'),
-            read: () => Effect.succeed([]),
-            update: () => Effect.succeed([]),
-          }),
+    const engineScope = Effect.runSync(Scope.make());
+    const engine = Effect.runSync(
+      make(
+        agentLayer.pipe(
+          Layer.provide(SessionHistory.layer.pipe(Layer.provide(MemoryHistory.layer))),
+          Layer.provide(Layer.succeed(Game.Service, gameAccess)),
+          Layer.provide(
+            Layer.succeed(Memory.Service, {
+              characterKey: () => Effect.succeed('eval-character'),
+              read: () => Effect.succeed([]),
+              update: () => Effect.succeed([]),
+            }),
+          ),
+          Layer.provide(Layer.succeed(EngineConfig, config)),
+          Layer.provide(Layer.succeed(ModelHost, evalModelHost(bridge))),
+          Layer.provide(ToolPorts.unavailable(evalRefusal)),
+          Layer.provide(McpTools.layer([Everloot.profile])),
+          Layer.provide(
+            bridge.capabilitiesFile === undefined
+              ? AgentCapabilities.layer
+              : AgentCapabilities.layerFromFile(() => bridge.capabilitiesFile),
+          ),
+          Layer.provide(AgentConfig.layer.pipe(Layer.orDie)),
+          Layer.provide(NodeFileSystem.layer),
+          Layer.provideMerge(Logger.layer([])),
         ),
-        Layer.provide(Layer.succeed(EngineConfig, config)),
-        Layer.provide(Layer.succeed(ModelHost, evalModelHost(bridge))),
-        Layer.provide(ToolPorts.unavailable(evalRefusal)),
-        Layer.provide(McpTools.layer([Everloot.profile])),
-        Layer.provide(
-          bridge.capabilitiesFile === undefined
-            ? AgentCapabilities.layer
-            : AgentCapabilities.layerFromFile(() => bridge.capabilitiesFile),
-        ),
-        Layer.provide(AgentConfig.layer.pipe(Layer.orDie)),
-        Layer.provide(NodeFileSystem.layer),
-        Layer.provideMerge(Logger.layer([])),
-      ),
+      ).pipe(Scope.provide(engineScope)),
     );
     try {
       const timeout = AbortSignal.timeout(300_000);
@@ -215,7 +218,7 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
       }
       return report;
     } finally {
-      await engine.close();
+      await Effect.runPromise(Scope.close(engineScope, Exit.void));
     }
   },
 });
