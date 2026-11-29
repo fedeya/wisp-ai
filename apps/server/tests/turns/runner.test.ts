@@ -18,13 +18,12 @@ import type { TurnRunner } from '#/turns';
 import { newChat, projectChats, queryCharacterSections } from '#/chat';
 import { serverLogging } from '#/platform/logger';
 import {
-  httpFailureKind,
+  ModelProxyFailure,
   ModelConnectionError,
   ModelConnections,
-  makeModelFailures,
   ModelRequestError,
 } from '#/models';
-import type { ModelFailuresService, ModelProvider } from '#/models';
+import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
 import { currentChat, sessionState } from '../session-fixture.ts';
 
@@ -49,6 +48,10 @@ const scripted = (events: () => AsyncGenerator<EngineEvent>): Delivery =>
     { [Symbol.asyncIterator]: events },
     (cause) => new TurnFailed({ message: String(cause), cause }),
   );
+
+/** A turn whose model call failed with `cause`. */
+const modelFailed = (cause: unknown): Delivery =>
+  Stream.fail(new TurnFailed({ message: 'Private provider error', reason: 'other', cause }));
 
 const providerError = (message: string, fields: { name?: string; code?: string } = {}) =>
   Object.assign(new Error(message), fields);
@@ -87,7 +90,6 @@ interface FixtureOptions {
   readonly titlesEnabled?: boolean;
   readonly defaultModel?: string;
   readonly idleTimeout?: Duration.Input;
-  readonly modelFailures?: ModelFailuresService;
   readonly provider?: (model: string) => ModelProvider | undefined;
 }
 
@@ -173,7 +175,6 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     stopping,
     defaultModel: Effect.succeed(options.defaultModel ?? 'model'),
     accountBusy: Effect.sync(() => accountBusy()),
-    modelFailures: options.modelFailures ?? (yield* makeModelFailures),
     isCustomMcpConnection: () => Effect.succeed(false),
     ...(options.idleTimeout ? { idleTimeout: options.idleTimeout } : {}),
   }).pipe(Scope.provide(scope), Effect.provide(services));
@@ -1009,62 +1010,58 @@ describe('TurnRunner', () => {
   );
 
   it.effect(
-    'chat telemetry names the provider and why its own model requests failed during the turn',
+    'chat telemetry names the provider and why the model request behind a failed turn failed',
     () =>
       Effect.gen(function* () {
-        const failures = yield* makeModelFailures;
         const connection = '00000000-0000-4000-8000-000000000001';
         const connectionModel = 'connection:' + connection + ':private-model';
         const f = yield* fixture({
           defaultModel: connectionModel,
-          modelFailures: failures,
           provider: (slug) => (slug === connectionModel ? 'google' : 'chatgpt'),
         });
         f.models.mockReturnValue(
           Effect.succeed([{ slug: connectionModel, displayName: 'Private', efforts: ['medium'] }]),
         );
-        const failedTurn = failedWith(providerError('Private provider error', { code: 'unknown' }));
+        const failureKind = Effect.fnUntraced(function* (delivery: Delivery) {
+          f.send.mockReturnValueOnce(delivery);
+          yield* f.run('Private question');
+          return f.lastChat()?.failureKind;
+        });
 
-        // A failure from an earlier turn is not this turn's cause.
-        yield* failures.record('eve', 'rate_limited');
-        yield* TestClock.adjust('1 millis');
-        f.send.mockReturnValueOnce(failedTurn);
-        yield* f.run('Private question');
+        // A turn that failed for another reason names none.
+        expect(
+          yield* failureKind(failedWith(providerError('Private provider error', { code: 'x' }))),
+        ).toBeUndefined();
         expect(f.lastChat()).toMatchObject({
           outcome: 'failed',
           errorCode: 'turn_result_failed',
           provider: 'google',
-          failureKind: undefined,
         });
-
-        f.send.mockReturnValueOnce(
-          Stream.unwrap(
-            failures.record('eve', httpFailureKind(404)).pipe(
-              // Another chat's failure on the same connection is not this turn's.
-              Effect.andThen(failures.record('other-eve-session', 'rate_limited')),
-              Effect.as(failedTurn),
+        // The proxy's refusal says why it refused, behind whatever wrapped it.
+        expect(
+          yield* failureKind(
+            modelFailed(
+              new Error('Wrapped', {
+                cause: new ModelProxyFailure({ message: 'Private', kind: 'wisp_rejected' }),
+              }),
             ),
           ),
+        ).toBe('wisp_rejected');
+        // A provider's answer says it with its status.
+        expect(
+          yield* failureKind(
+            modelFailed(Object.assign(new Error('Not Found'), { statusCode: 404 })),
+          ),
+        ).toBe('not_found');
+        // A model call that broke on its deadline or the network.
+        expect(yield* failureKind(modelFailed(new DOMException('Private', 'TimeoutError')))).toBe(
+          'timeout',
         );
-        yield* f.run('Private question');
-        expect(f.lastChat()).toMatchObject({
-          outcome: 'failed',
-          errorCode: 'turn_result_failed',
-          provider: 'google',
-          failureKind: 'not_found',
-        });
-
-        // A retried request that later succeeded does not mark a completed turn.
-        f.send.mockReturnValueOnce(
-          Stream.unwrap(Effect.as(failures.record('eve', 'provider_error'), delivered([]))),
-        );
-        yield* f.run('Private question');
-        expect(f.lastChat()).toMatchObject({
-          outcome: 'completed',
-          errorCode: undefined,
-          provider: 'google',
-          failureKind: undefined,
-        });
+        expect(yield* failureKind(modelFailed(new TypeError('terminated')))).toBe('network');
+        expect(yield* failureKind(modelFailed(new Error('Private')))).toBeUndefined();
+        // A completed turn names none.
+        expect(yield* failureKind(delivered([]))).toBeUndefined();
+        expect(f.lastChat()).toMatchObject({ outcome: 'completed', provider: 'google' });
       }).pipe(Effect.provide(serverLogging)),
   );
 });

@@ -12,8 +12,7 @@ import { initialSession, SessionState } from '#/session';
 import * as ModelsAccess from '../../src/models/agent-access.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import { ModelRequestError } from '../../src/models/errors.ts';
-import { make as makeModelFailures } from '../../src/models/model-failures.ts';
-import type { ModelFailuresService } from '../../src/models/model-failures.ts';
+import { ModelProxyFailure, turnFailureKind } from '../../src/models/model-failures.ts';
 import * as ModelTiming from '../../src/models/model-timing.ts';
 import { sessionState } from '../session-fixture.ts';
 
@@ -26,11 +25,8 @@ const answer = (request: HttpClientRequest.HttpClientRequest, response: Response
   HttpClientResponse.fromWeb(request, response);
 
 /** The agent's model host as the server builds it, over the given ChatGPT and connections. */
-const host = (
-  failures: ModelFailuresService,
-  services: Layer.Layer<ChatGPTAuth | ModelConnections>,
-) =>
-  ModelsAccess.make(failures).pipe(
+const host = (services: Layer.Layer<ChatGPTAuth | ModelConnections>) =>
+  ModelsAccess.make().pipe(
     Effect.provide([
       services,
       ModelTiming.layer,
@@ -92,8 +88,7 @@ it.effect(
             );
           }),
       });
-      const failures = yield* makeModelFailures;
-      const models = yield* host(failures, Layer.merge(auth, unusedConnections));
+      const models = yield* host(Layer.merge(auth, unusedConnections));
       const provider = createOpenAI({
         apiKey: 'wisp-host',
         baseURL: 'http://wisp-model.invalid/model',
@@ -141,23 +136,41 @@ it.effect(
       assert.strictEqual(completed.headers.get('cache-control'), 'no-store');
       assert.deepStrictEqual(yield* Effect.promise(() => completed.json()), {});
 
-      // Refused before reaching OpenAI, and recorded only for a named session.
-      const refuse = (headers: Headers) =>
-        Effect.flip(
-          models.send({ path: '/model/responses', headers, body: '{"model":"hidden-model"}' }),
-        );
-      assert.deepStrictEqual(
-        (yield* refuse(new Headers())).cause,
-        Error('Choose an available model in Wisp > ChatGPT.'),
+      // The AI SDK's model call fails with the refusal, so the turn's error still says its kind.
+      const rejected = yield* Effect.flip(
+        Effect.tryPromise({
+          try: () =>
+            provider.responses('hidden-model').doStream(
+              subscriptionCallOptions({
+                prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+              }),
+            ),
+          catch: (cause) => new ModelRequestError({ cause }),
+        }),
       );
-      assert.strictEqual(yield* failures.since('chatgpt', 0n), undefined);
-      yield* refuse(new Headers({ 'x-wisp-session': 'eve-1' }));
-      assert.strictEqual(yield* failures.since('eve-1', 0n), 'wisp_rejected');
+      assert.strictEqual(
+        turnFailureKind({ reason: 'other', cause: rejected.cause }),
+        'wisp_rejected',
+      );
+      // Refused before reaching OpenAI: the agent reads why, and the refusal says its kind.
+      assert.deepStrictEqual(
+        (yield* Effect.flip(
+          models.send({
+            path: '/model/responses',
+            headers: new Headers(),
+            body: '{"model":"hidden-model"}',
+          }),
+        )).cause,
+        new ModelProxyFailure({
+          message: 'Choose an available model in Wisp > ChatGPT.',
+          kind: 'wisp_rejected',
+        }),
+      );
       assert.deepStrictEqual(
         (yield* Effect.flip(
           models.send({ path: '/model/responses', headers: new Headers(), body: '[]' }),
         )).cause,
-        Error('Invalid model request'),
+        new ModelProxyFailure({ message: 'Invalid model request', kind: 'wisp_rejected' }),
       );
     }),
 );
@@ -178,60 +191,54 @@ const forwarding = (
   });
 const unusedAuth = Layer.mock(ChatGPTAuth, {});
 
-it.effect('connection requests record the provider status of failures by session', () =>
-  Effect.gen(function* () {
-    const status = yield* Ref.make(404);
-    const failures = yield* makeModelFailures;
-    const models = yield* host(
-      failures,
-      Layer.merge(
-        unusedAuth,
-        forwarding((request) =>
-          Effect.flatMap(Ref.get(status), (code) =>
-            code === 0
-              ? Effect.fail(new ModelRequestError({ cause: new TypeError('fetch failed') }))
-              : Effect.succeed(
-                  answer(
-                    request,
-                    Response.json(
-                      { error: { message: 'Private provider error' } },
-                      { status: code, headers: { 'retry-after': '3' } },
+it.effect(
+  'connection requests pass the provider status on and say why they could not be sent',
+  () =>
+    Effect.gen(function* () {
+      const status = yield* Ref.make(404);
+      const models = yield* host(
+        Layer.merge(
+          unusedAuth,
+          forwarding((request) =>
+            Effect.flatMap(Ref.get(status), (code) =>
+              code === 0
+                ? Effect.fail(new ModelRequestError({ cause: new TypeError('fetch failed') }))
+                : Effect.succeed(
+                    answer(
+                      request,
+                      Response.json(
+                        { error: { message: 'Private provider error' } },
+                        { status: code, headers: { 'retry-after': '3' } },
+                      ),
                     ),
                   ),
-                ),
+            ),
           ),
         ),
-      ),
-    );
-    const refused = yield* models.send(connectionRequest);
-    assert.strictEqual(refused.status, 404);
-    assert.strictEqual(refused.headers.get('retry-after'), '3');
-    assert.strictEqual(yield* failures.since('eve-1', 0n), 'not_found');
-    yield* Ref.set(status, 429);
-    yield* models.send(connectionRequest);
-    assert.strictEqual(yield* failures.since('eve-1', 0n), 'rate_limited');
-    yield* Ref.set(status, 0);
-    assert.deepStrictEqual(
-      (yield* Effect.flip(models.send(connectionRequest))).cause,
-      Error('fetch failed'),
-    );
-    assert.strictEqual(yield* failures.since('eve-1', 0n), 'network');
-    assert.strictEqual(yield* failures.since('eve-2', 0n), undefined);
-    assert.deepStrictEqual(
-      (yield* Effect.flip(models.send({ ...connectionRequest, path: '/model/connections/x' })))
-        .cause,
-      Error('Invalid connection route.'),
-    );
-  }),
+      );
+      const refused = yield* models.send(connectionRequest);
+      assert.strictEqual(refused.status, 404);
+      assert.strictEqual(refused.headers.get('retry-after'), '3');
+      yield* Ref.set(status, 429);
+      assert.strictEqual((yield* models.send(connectionRequest)).status, 429);
+      yield* Ref.set(status, 0);
+      assert.deepStrictEqual(
+        (yield* Effect.flip(models.send(connectionRequest))).cause,
+        new ModelProxyFailure({ message: 'fetch failed', kind: 'network' }),
+      );
+      assert.deepStrictEqual(
+        (yield* Effect.flip(models.send({ ...connectionRequest, path: '/model/connections/x' })))
+          .cause,
+        new ModelProxyFailure({ message: 'Invalid connection route.' }),
+      );
+    }),
 );
 
 it.effect(
-  'a connection stream that breaks after a 200 is recorded and fails the agent’s read',
+  'a connection stream that breaks after a 200 fails the agent’s read with what broke it',
   () =>
     Effect.gen(function* () {
-      const failures = yield* makeModelFailures;
       const models = yield* host(
-        failures,
         Layer.merge(
           unusedAuth,
           forwarding((request) =>
@@ -256,16 +263,13 @@ it.effect(
       assert.strictEqual(response.headers.get('content-type'), 'text/event-stream');
       const read = yield* Effect.flip(Effect.tryPromise(() => response.text()));
       assert.instanceOf(read.cause, TypeError);
-      assert.strictEqual(yield* failures.since('eve-1', 0n), 'network');
     }),
 );
 
-it.effect('cancelling a connection stream releases it and records nothing', () =>
+it.effect('cancelling a connection stream releases it', () =>
   Effect.gen(function* () {
     const released = yield* Ref.make(false);
-    const failures = yield* makeModelFailures;
     const models = yield* host(
-      failures,
       Layer.merge(
         unusedAuth,
         forwarding((request) =>
@@ -299,6 +303,5 @@ it.effect('cancelling a connection stream releases it and records nothing', () =
     assert.isTrue(
       yield* Ref.get(released).pipe(Effect.repeat({ until: (done) => done, times: 100 })),
     );
-    assert.strictEqual(yield* failures.since('eve-1', 0n), undefined);
   }),
 );
