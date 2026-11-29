@@ -245,7 +245,7 @@ ns.Locales.frFR = {
     ["memory.character"] = "Personnage",
     ["memory.editTitle"] = "Modifier le souvenir enregistré",
     ["integrations.title"] = "Intégrations",
-    ["integrations.waiting"] = "En attente du bridge...",
+    ["integrations.waiting"] = "En attente du serveur...",
     ["integrations.savingChanges"] = "Enregistrement des modifications...",
     ["integrations.hint"] = "Les nouveaux appels utilisent ces réglages. Les appels en cours peuvent se terminer.",
 
@@ -276,7 +276,7 @@ ns.Locales.frFR = {
     ["link.viewQuest"] = "Cliquez pour voir la quête. Maj-clic pour la lier.",
 
     -- Message rows
-    ["message.waitingBridge"] = "En attente du bridge",
+    ["message.waitingBridge"] = "En attente du serveur",
     ["message.retry"] = "Réessayer",
     ["message.toolInput"] = "Entrée",
     ["message.toolResult"] = "Résultat",
