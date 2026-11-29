@@ -285,9 +285,9 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 
 `errorText` goes with `HostError` rather than to `tools/`, because
 `integrations/web/` uses it and `tools/` imports `integrations/`. Already
-moved: the turn's tool assembly to `execution/`, and `host/` to `contract/` and
-`config/` ([#436](https://github.com/fedeya/wisp-ai/pull/436), [#437](https://github.com/fedeya/wisp-ai/pull/437)), and the errors to the folders
-that own them [#438](https://github.com/fedeya/wisp-ai/pull/438), and the MCP files to `integrations/mcp/`
+moved: the turn's tool assembly to `execution/`, `host/` to `contract/` and
+`config/` ([#436](https://github.com/fedeya/wisp-ai/pull/436), [#437](https://github.com/fedeya/wisp-ai/pull/437)), the errors to the folders that own
+them [#438](https://github.com/fedeya/wisp-ai/pull/438), and the MCP files to `integrations/mcp/`
 [#441](https://github.com/fedeya/wisp-ai/pull/441); [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
