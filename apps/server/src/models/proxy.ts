@@ -1,11 +1,10 @@
 // @effect-migrated
 import { Cause, Clock, Effect, Exit, Option, Predicate, Schema, Scope, Stream } from 'effect';
-import { Headers, HttpClientRequest } from 'effect/http';
-import type { HttpClientError, HttpClientResponse } from 'effect/http';
-import { MODEL_SESSION_HEADER } from '@wisp/agent/contract/agent-rpc';
+import { HttpClientRequest } from 'effect/http';
+import type { Headers, HttpClientError, HttpClientResponse } from 'effect/http';
 import { ChatGPTAuth } from '#/auth';
 import { ModelConnections } from './connections.ts';
-import { httpFailureKind, thrownFailureKind } from './model-failures.ts';
+import { httpFailureKind, requestSession, thrownFailureKind } from './model-failures.ts';
 import type { ModelFailures } from './model-failures.ts';
 import { ModelTiming } from './model-timing.ts';
 import { completedResponse } from './response-stream.ts';
@@ -131,13 +130,7 @@ const owned = <E, R>(open: Effect.Effect<ModelReply, E, R>) =>
 const recorder =
   (failures: ModelFailures | undefined, headers: Headers.Headers) =>
   (kind: ReturnType<typeof thrownFailureKind>) =>
-    Effect.sync(() => {
-      const session = Option.getOrUndefined(Headers.get(headers, MODEL_SESSION_HEADER));
-      failures?.record(
-        session !== undefined && /^[\w-]{1,128}$/.test(session) ? session : undefined,
-        kind,
-      );
-    });
+    Effect.sync(() => failures?.record(requestSession(headers), kind));
 
 /**
  * Sends a Responses request to ChatGPT with the player's subscription: the

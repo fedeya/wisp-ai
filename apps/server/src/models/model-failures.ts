@@ -1,6 +1,8 @@
-import type { IncomingHttpHeaders } from 'node:http';
+// @effect-migrated
+import { Option } from 'effect';
+import { Headers } from 'effect/http';
 import { MODEL_SESSION_HEADER } from '@wisp/agent/contract/agent-rpc';
-import { ChatGPTAuthError } from '../auth/index.ts';
+import { ChatGPTAuthError } from '#/auth';
 import type { ModelFailureKind } from '#/telemetry';
 
 export function httpFailureKind(status: number): ModelFailureKind {
@@ -28,9 +30,9 @@ export function thrownFailureKind(
 }
 
 /** The agent session a proxied model request belongs to, when the agent named it. */
-export function requestSession(headers: IncomingHttpHeaders) {
-  const value = headers[MODEL_SESSION_HEADER];
-  return typeof value === 'string' && /^[\w-]{1,128}$/.test(value) ? value : undefined;
+export function requestSession(headers: Headers.Headers) {
+  const value = Option.getOrUndefined(Headers.get(headers, MODEL_SESSION_HEADER));
+  return value !== undefined && /^[\w-]{1,128}$/.test(value) ? value : undefined;
 }
 
 const keptSessions = 256;
@@ -46,7 +48,8 @@ export class ModelFailures {
     this.latest.delete(session);
     this.latest.set(session, { kind, at: performance.now() });
     if (this.latest.size > keptSessions) {
-      this.latest.delete(this.latest.keys().next().value!);
+      const oldest = this.latest.keys().next();
+      if (!oldest.done) this.latest.delete(oldest.value);
     }
   }
   /** The session's latest failure at or after `since` (performance.now()). */
