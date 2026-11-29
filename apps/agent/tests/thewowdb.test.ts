@@ -1,5 +1,5 @@
 import { assert, it } from '@effect/vitest';
-import { Effect, Fiber, Layer } from 'effect';
+import { Effect, Fiber, Layer, Predicate } from 'effect';
 import { HttpClient, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';
 import { TestClock } from 'effect/testing';
@@ -208,10 +208,15 @@ it.effect('records list the checked fields first, then the rest in the order The
       'has_more',
       'page',
     ]);
-    assert.deepStrictEqual(
-      Object.keys('results' in data && Array.isArray(data.results) ? data.results[0] : {}),
-      ['kind', 'version', 'id', 'links', 'name'],
-    );
+    const rows: unknown = 'results' in data ? data.results : undefined;
+    const row: unknown = Array.isArray(rows) ? rows[0] : undefined;
+    assert.deepStrictEqual(Object.keys(Predicate.isObject(row) ? row : {}), [
+      'kind',
+      'version',
+      'id',
+      'links',
+      'name',
+    ]);
   }).pipe(Effect.provide(layer));
 });
 
