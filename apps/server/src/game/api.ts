@@ -7,7 +7,7 @@ import { refused } from '#/platform/errors';
 import type { HostOperationError } from '#/platform/errors';
 import { SnapshotPublisher } from './snapshot-publisher.ts';
 
-/** The game connection's state the composition root still keeps. */
+/** What the desktop changes about the game connection. */
 export class GameControl extends Context.Service<
   GameControl,
   {

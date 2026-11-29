@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import * as Database from '@wisp/agent/contract/database';
 import { CapabilitySettings } from '#/capabilities';
 import { agentCall, agentChat, requireEnabled, SessionState, withinLimit } from '#/session';
@@ -32,3 +32,6 @@ export const make = Effect.fnUntraced(function* () {
     }),
   });
 });
+
+/** The agent's game database lookups, as `make` serves them. */
+export const layer = Layer.effect(Database.Service, make());

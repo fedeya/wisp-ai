@@ -280,4 +280,4 @@ export const layer = Layer.effect(
     return TheWoWDB.of({ query });
   }),
 );
-export { make as makeAgentAccess } from './agent-access.ts';
+export { layer as agentLayer, make as makeAgentAccess } from './agent-access.ts';

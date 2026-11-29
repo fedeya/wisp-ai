@@ -6,7 +6,7 @@ import {
   itemSourcesInput,
 } from '@wisp/agent/contract/game-inspection';
 import { HostError } from '@wisp/agent/engine';
-import { Effect, Schema } from 'effect';
+import { Effect, Layer, Schema } from 'effect';
 import {
   inspectionResults,
   gameReading,
@@ -17,14 +17,14 @@ import * as Game from '@wisp/agent/contract/game';
 import { actionParseOptions, actionSchema, actionTools } from '@wisp/agent/contract/game-actions';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { expectedCharacter } from '@wisp/protocol/character-key';
-import type { McpManager } from '@wisp/agent/mcp';
-import { Everloot } from '@wisp/agent/mcp';
+import { Everloot, McpManager } from '@wisp/agent/mcp';
 import type { Connection, GameCall } from '@wisp/wow-bridge';
 import { queryCharacterSections } from '#/chat';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import { searchGear } from '../integrations/gear-search.ts';
 import { itemSources } from '../integrations/item-sources.ts';
+import { GameConnection } from './connection.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
 import { errorMessage } from '#/platform/errors';
 
@@ -255,3 +255,12 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     }, hostFailure),
   });
 });
+
+/** The agent's game port, on the running transport and the shared MCP manager. */
+export const layer = Layer.effect(
+  Game.Service,
+  Effect.gen(function* () {
+    const connection = yield* GameConnection;
+    return yield* make({ requestGame: connection.request, mcpManager: yield* McpManager.Service });
+  }),
+);
