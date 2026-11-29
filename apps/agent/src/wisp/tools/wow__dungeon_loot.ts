@@ -1,5 +1,6 @@
 // @effect-migrated
-import { defineTool, effectToolInput, runGame, enabledTool } from '@wisp/agent/tool';
+import { Effect } from 'effect';
+import { defineTool, effectToolInput, runGame, enabledTool, toolError } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { dungeonLootInput } from '../../contract/game-inspection.ts';
 import { dungeonLoot } from '../dungeon-loot.ts';
@@ -16,6 +17,6 @@ export default enabledTool(
     execute: (args, ctx) =>
       dungeonLoot(args, (candidates) =>
         runGame((game) => game.readGearCandidates(ctx.session.id, candidates), 60_000),
-      ),
+      ).pipe(Effect.catchTag('InvalidLootData', (error) => Effect.fail(toolError(error)))),
   }),
 );

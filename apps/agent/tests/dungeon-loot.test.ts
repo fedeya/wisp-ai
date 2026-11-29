@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { Effect, Schema } from 'effect';
 import { dungeonLootInput } from '../src/contract/game-inspection.ts';
 import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
-import { dungeonLoot } from '../src/wisp/dungeon-loot.ts';
+import { bundledLoot, dungeonLoot, LootData } from '../src/wisp/dungeon-loot.ts';
 import generated from '../src/wisp/dungeon-loot.json' with { type: 'json' };
 import tool from '../src/wisp/tools/wow__dungeon_loot.ts';
 import type { InspectionResult } from '../src/contract/game-inspection-results.ts';
@@ -395,4 +395,20 @@ describe('dungeon loot', () => {
       300,
     );
   });
+});
+
+describe('the bundled loot catalog', () => {
+  it.effect('decodes from its JSON import; a catalog of another shape does not', () =>
+    Effect.gen(function* () {
+      const catalog = yield* bundledLoot;
+      expect(catalog.data.instances.length).toBeGreaterThan(0);
+      const failure = yield* Effect.flip(
+        Schema.decodeUnknownEffect(LootData)({
+          generated: { note: 'test' },
+          data: { instances: [{ key: 'RFC', name: 1, kind: 'dungeon', bosses: [] }] },
+        }),
+      );
+      expect(failure._tag).toBe('SchemaError');
+    }),
+  );
 });
