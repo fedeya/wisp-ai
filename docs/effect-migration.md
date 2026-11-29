@@ -385,7 +385,9 @@ merges.
       seven), rises above `tests/effect-diagnostics-baseline.json`. Lower the
       baseline after merging with `pnpm --filter @wisp/tests effect-diagnostics:baseline`,
       and make a diagnostic an error in `tsconfig.base.json` once it has none
-      ([#501](https://github.com/fedeya/wisp-ai/pull/501)).
+      ([#501](https://github.com/fedeya/wisp-ai/pull/501)). `unstableApiUsage` is off
+      there and not counted: this plan builds on `effect/unstable/*` (`HttpApi`,
+      `HttpClient`, `HttpRouter`, `effect/cli`, `effect/ai`, `effect/process`) on purpose.
 
 ### 1. Schema
 

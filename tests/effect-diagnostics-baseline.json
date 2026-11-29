@@ -3,34 +3,18 @@
     "apps/agent": {
       "experimentalApiUsage": 7,
       "multipleEffectProvide": 2,
-      "unknownInEffectCatch": 5,
-      "unstableApiUsage": 191
+      "unknownInEffectCatch": 5
     },
     "apps/server": {
       "globalErrorInEffectFailure": 3,
-      "multipleEffectProvide": 1,
-      "unstableApiUsage": 896
-    },
-    "packages/db": {
-      "unstableApiUsage": 20
-    },
-    "packages/game-data": {
-      "unstableApiUsage": 101
-    },
-    "packages/protocol": {
-      "unstableApiUsage": 67
+      "multipleEffectProvide": 1
     },
     "packages/wow-bridge": {
       "globalErrorInEffectFailure": 7,
-      "multipleEffectProvide": 1,
-      "unstableApiUsage": 42
-    },
-    "scripts": {
-      "unstableApiUsage": 281
+      "multipleEffectProvide": 1
     },
     "tests": {
-      "multipleEffectProvide": 1,
-      "unstableApiUsage": 116
+      "multipleEffectProvide": 1
     }
   },
   "suggestion": {
@@ -83,7 +67,7 @@
     "tests": {
       "preferTypedSchemaDecoder": 3,
       "preferUnsafeConstructor": 1,
-      "schemaClassMissingBrand": 4
+      "schemaClassMissingBrand": 5
     }
   }
 }
