@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { FeaturesState } from '@wisp/protocol/features';
 import { desktopStore } from '../desktop-controller';
+import { statusFixture } from '../desktop-test-helpers';
 import { FeatureFlags, useFeature } from '../features';
 import Experimental from './Experimental';
 import Settings from './Settings';
@@ -19,7 +20,7 @@ function show(features: FeaturesState) {
     desktopStore.setState({
       loading: false,
       busy: '',
-      status: { activeTurns: 0, features } as never,
+      status: { ...statusFixture(), features },
       actions: { ...initial.actions, setFeature },
     }),
   );
@@ -89,6 +90,7 @@ test('an overridden flag says so and can return to its default', async () => {
   expect(setFeature).toHaveBeenCalledWith('new_panel', null);
 });
 
+// The registry's flags come and go as features ship, so the probe reads a flag of its own.
 function Probe() {
   return <p>{useFeature('new_panel' as never) ? 'on' : 'off'}</p>;
 }
