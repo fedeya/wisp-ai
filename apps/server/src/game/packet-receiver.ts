@@ -694,7 +694,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           activeChat: resumeChat(chats, nextChat)?.id || '',
         };
       });
-      endSession(engine, ended?.agentSession);
+      yield* endSession(engine, ended?.agentSession);
       return;
     }
     if (

@@ -1,5 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import { Effect, Stream } from 'effect';
 import { sendChatTurn, withAgentSession, type AgentEngine } from '../src/agent/agent-session.ts';
 import type { TurnInput } from '@wisp/agent/engine';
 import { turnInput, withConversationHistory } from '#/chat';
@@ -26,10 +27,7 @@ function fixture(fields: Partial<Chat> = {}) {
   };
   const sent: { id: string; input: TurnInput }[] = [];
   let created = 0;
-  const delivery = {
-    events: (async function* () {})(),
-    result: Promise.resolve({ status: 'completed' as const }),
-  };
+  const delivery = Stream.empty;
   const engine: AgentEngine = {
     newSessionId: () => 'new-' + ++created,
     send: (id, input) => {
@@ -41,18 +39,16 @@ function fixture(fields: Partial<Chat> = {}) {
       );
       return delivery;
     },
-    end: async () => {},
+    end: () => Effect.void,
   };
   /** Sends the turn as the runner does: the chat stores its session first. */
   const send = (input: TurnInput) => {
     const chat = withAgentSession(engine, state.chat);
     state.chat = chat;
-    return sendChatTurn(engine, chat, chat.agentSession, input, signal());
+    return sendChatTurn(engine, chat, chat.agentSession, input);
   };
   return { state, engine, sent, send, created: () => created, delivery };
 }
-
-const signal = () => AbortSignal.timeout(1000);
 
 function packedHistory(input: TurnInput) {
   assert.ok(input.history);
@@ -102,7 +98,7 @@ test('a new session restores assistant history from original replies instead of 
     ],
   };
   const before = JSON.stringify(f.state.chat.messages);
-  f.send(turnInput('What is next?', undefined, f.state.chat));
+  assert.equal(f.send(turnInput('What is next?', undefined, f.state.chat)), f.delivery);
   const input = f.sent.at(-1)!.input;
   assert.deepEqual(packedHistory(input), [
     { role: 'user', text: 'Follow this guide' },
@@ -117,7 +113,7 @@ test('a new session restores assistant history from original replies instead of 
 
 test('a live session is reused with the message as sent and the visible chat', () => {
   const live = fixture();
-  live.send({ text: 'Message' });
+  assert.equal(live.send({ text: 'Message' }), live.delivery);
   assert.equal(live.created(), 0);
   // The engine logs the visible chat only when the session has no log yet.
   assert.deepEqual(live.sent, [
@@ -140,7 +136,7 @@ test('restored original replies keep the existing history count and per-message 
       { role: 'user', text: 'What is next?' },
     ],
   });
-  f.send(turnInput('What is next?', undefined, f.state.chat));
+  assert.equal(f.send(turnInput('What is next?', undefined, f.state.chat)), f.delivery);
   const history = packedHistory(f.sent[0]!.input);
   assert.equal(history.length, 12);
   assert.ok(history[0]!.text.startsWith('3: '));

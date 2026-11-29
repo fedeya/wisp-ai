@@ -5,12 +5,12 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import { Deferred, Effect, Fiber, FileSystem, Latch, Layer, Path, Schema, Stream } from 'effect';
 import { TestClock } from 'effect/testing';
-import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
+import type { EngineEvent, TurnFailed, TurnInput } from '@wisp/agent/engine';
 import type { GameCall } from '@wisp/wow-bridge';
 import { testLogs } from '../capture-logs.ts';
 import { createPacketReceiver } from '../../src/game/packet-receiver.ts';
 import { serverLogging } from '#/platform/logger';
-import { makeModelFailures, ModelConnections } from '#/models';
+import { ModelConnections } from '#/models';
 import { newChat } from '#/chat';
 import type { AccountModel, Chat, Session } from '#/session';
 import { CapabilitySettings, IntegrationState, UnknownCapability } from '#/capabilities';
@@ -98,7 +98,7 @@ const fixture = Effect.fnUntraced(function* (
   initial: Session | SessionState['Service'] = oldWorkingChat(),
 ) {
   const session = 'get' in initial ? initial : yield* makeSession(initial);
-  const end = vi.fn(async (_session: string) => {});
+  const end = vi.fn((_session: string) => Effect.void);
   // The turns the packets start, run, interrupt and cancel.
   const start = vi.fn((_turn: TurnRequest) => Effect.void);
   const run = vi.fn((turn: TurnRequest) => Effect.succeed(turn.chat));
@@ -148,12 +148,15 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
     const prepare = vi.fn((_model: string) =>
       Deferred.succeed(preparing, undefined).pipe(Effect.andThen(Deferred.await(release))),
     );
-    const send = vi.fn((_session: string, _input: TurnInput, _signal: AbortSignal) => ({
-      events: (async function* (): AsyncGenerator<EngineEvent> {})(),
-      result: Promise.resolve<EngineResult>({ status: 'completed' }),
-    }));
+    const send = vi.fn(
+      (
+        _session: string,
+        _input: TurnInput,
+        _chatId: string,
+      ): Stream.Stream<EngineEvent, TurnFailed> => Stream.empty,
+    );
     const newSessionId = vi.fn(() => 'session');
-    const engine = { newSessionId, send, end: vi.fn(async (_session: string) => {}) };
+    const engine = { newSessionId, send, end: vi.fn((_session: string) => Effect.void) };
     const capabilities = yield* CapabilitySettings;
     const turns = yield* Turns.make({
       engine,
@@ -161,7 +164,6 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
       stopping: yield* Latch.make(),
       defaultModel: Effect.succeed('model'),
       accountBusy: Effect.succeed(false),
-      modelFailures: yield* makeModelFailures,
       isCustomMcpConnection: () => Effect.succeed(false),
     }).pipe(
       Effect.provide(
