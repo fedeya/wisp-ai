@@ -64,8 +64,12 @@ it.effect('aborting while the web search switch is read rejects with the signal 
     const generating = model.doGenerate({ prompt, abortSignal: controller.signal });
     yield* Deferred.await(reading);
     controller.abort();
-    const failure = yield* Effect.flip(
-      Effect.tryPromise({ try: () => generating, catch: (error) => error }),
+    // What the request rejected with, or a marker that it did not reject.
+    const failure = yield* Effect.promise(() =>
+      generating.then(
+        () => 'resolved',
+        (error: unknown) => error,
+      ),
     );
     expect(failure).toBe(controller.signal.reason);
     yield* Deferred.await(interrupted);

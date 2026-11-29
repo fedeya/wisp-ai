@@ -71,6 +71,10 @@ const aborted = (signal: AbortSignal) =>
     return Effect.sync(() => signal.removeEventListener('abort', abort));
   });
 
+/** `effect`, interrupted once `signal` aborts, which fails with the signal's reason. */
+const untilAborted = <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal | undefined) =>
+  signal ? Effect.raceFirst(effect, aborted(signal)) : effect;
+
 /** Sends a model request to the host and answers its response. */
 export type ModelSend = (request: ModelRequest) => Effect.Effect<Response, HostError>;
 
@@ -111,11 +115,6 @@ export const connectionModel = Effect.fnUntraced(function* ({
     : MODEL_ORIGIN + '/model';
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const run = <A>(effect: Effect.Effect<A, TransportError>) => runPromise(asRejection(effect));
-  // `effect`, interrupted once `signal` aborts, which fails with the signal's reason.
-  const untilAborted = <A>(
-    effect: Effect.Effect<A, TransportError>,
-    signal: AbortSignal | undefined,
-  ) => (signal ? Effect.raceFirst(effect, aborted(signal)) : effect);
 
   // Native adapters only reach the host, never a provider. Real API keys stay
   // in the bridge's OS vault, including during compaction calls.
