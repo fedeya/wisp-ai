@@ -74,11 +74,16 @@ export const typecheckProjects = Effect.fnUntraced(function* () {
 const diagnosticLine = /^(.+)\((\d+),\d+\): (warning|suggestion) TS\d+: .* effect\(([A-Za-z]+)\)$/;
 const isCountedSeverity = Schema.is(Schema.Literals(countedSeverities));
 
-/** The warnings and suggestions in `tsc`'s plain output, which has one per line. */
+/**
+ * The warnings and suggestions in `tsc`'s plain output, which has one per
+ * line. It skips files outside the workspace, such as the sources of another
+ * workspace that `tests` imports: their own typecheck counts them, and `tsc`
+ * reports only some of them, which differ from run to run.
+ */
 export const parseDiagnostics = (workspace: string, output: string): readonly EffectDiagnostic[] =>
   output.split(/\r?\n/).flatMap((text): EffectDiagnostic[] => {
     const [, file = '', line = '', severity = '', rule = ''] = diagnosticLine.exec(text) ?? [];
-    return isCountedSeverity(severity)
+    return isCountedSeverity(severity) && !file.startsWith('../')
       ? [
           {
             workspace,

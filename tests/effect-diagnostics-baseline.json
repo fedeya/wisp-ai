@@ -67,7 +67,7 @@
     "tests": {
       "preferTypedSchemaDecoder": 3,
       "preferUnsafeConstructor": 1,
-      "schemaClassMissingBrand": 4
+      "schemaClassMissingBrand": 3
     }
   }
 }

@@ -20,6 +20,7 @@ layer(NodeServices.layer, { excludeTestServices: true })((it) => {
       const output = [
         "src/game-requests.ts(74,35): warning TS377023: Global 'Error' loses type safety. effect(globalErrorInEffectFailure)",
         'src/wire/mailbox.ts(7,54): suggestion TS377141: Add a brand. effect(schemaClassMissingBrand)',
+        '../apps/server/src/chat/replies/projection.ts(26,62): suggestion TS377141: Add a brand. effect(schemaClassMissingBrand)',
         "src/wire/protocol.ts(3,28): error TS2307: Cannot find module '@wisp/protocol/addon-helpers'.",
         '',
       ].join('\r\n');
