@@ -11,6 +11,7 @@ import { chooseChatModel } from '#/chat';
 import { ModelConnections } from './connections.ts';
 import type { ModelFailures } from './model-failures.ts';
 import { LatestFailures } from './latest-failures.ts';
+import { layer as timingLayer, ModelTiming } from './model-timing.ts';
 import { proxyModel } from './proxy.ts';
 
 /** A failure the agent reads as its cause's message, as the server's error text was. */
@@ -34,7 +35,8 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
   const context = Context.pick(
     ModelConnections,
     ChatGPTAuth,
-  )(yield* Effect.context<ModelConnections | ChatGPTAuth>());
+    ModelTiming,
+  )(yield* Effect.context<ModelConnections | ChatGPTAuth | ModelTiming>());
 
   const selected = Effect.fnUntraced(function* (agentSession: string) {
     const { chats } = yield* session.get;
@@ -104,4 +106,4 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     return yield* make(yield* LatestFailures);
   }),
-);
+).pipe(Layer.provide(timingLayer));

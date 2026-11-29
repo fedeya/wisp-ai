@@ -7,7 +7,7 @@ import { ChatGPTAuth } from '#/auth';
 import { ModelConnections } from './connections.ts';
 import { httpFailureKind, thrownFailureKind } from './model-failures.ts';
 import type { ModelFailures } from './model-failures.ts';
-import { modelTiming } from './model-timing.ts';
+import { ModelTiming } from './model-timing.ts';
 import { completedResponse } from './response-stream.ts';
 
 /** A request the agent's AI SDK sent to a model route, as the proxy reads it. */
@@ -171,7 +171,7 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
           });
         }
         const upstream = { ...body, store: false, stream: true };
-        const timing = yield* Effect.sync(() => performance.now());
+        const timing = yield* Clock.monotonicTimeNanos;
         const response = yield* auth.authorized(
           HttpClientRequest.post(CHATGPT_RESPONSES).pipe(
             HttpClientRequest.bodyText(JSON.stringify(upstream), 'application/json'),
@@ -206,18 +206,15 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (
         } satisfies ModelReply;
       }
       // Observes the stream's timing and cache use without logging its content.
-      const observer = yield* modelTiming(upstream, sent.timing);
-      observer.resume();
+      const modelTiming = yield* ModelTiming;
+      const observed = yield* modelTiming.observe(upstream, sent.timing);
       return {
         status: response.status,
         headers: {
           'content-type': response.headers['content-type'] || 'application/json',
           'cache-control': 'no-store',
         },
-        body: body(response, started, record).pipe(
-          Stream.tap((chunk) => Effect.sync(() => observer.write(chunk))),
-          Stream.ensuring(Effect.sync(() => observer.end())),
-        ),
+        body: observed(body(response, started, record)),
       } satisfies ModelReply;
     }),
   );
@@ -272,7 +269,7 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
 export const proxyModel = (
   request: ModelRequest,
   failures?: ModelFailures,
-): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections> =>
+): Effect.Effect<ModelReply, ModelProxyFailure, ChatGPTAuth | ModelConnections | ModelTiming> =>
   request.path === '/model/responses' || request.path.startsWith('/model/responses?')
     ? proxyChatGPT(request, failures)
     : proxyConnection(request, failures);

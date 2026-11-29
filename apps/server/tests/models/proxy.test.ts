@@ -13,6 +13,7 @@ import * as ModelsAccess from '../../src/models/agent-access.ts';
 import { ModelConnections } from '../../src/models/connections.ts';
 import { ModelRequestError } from '../../src/models/errors.ts';
 import { ModelFailures } from '../../src/models/model-failures.ts';
+import * as ModelTiming from '../../src/models/model-timing.ts';
 import { sessionState } from '../session-fixture.ts';
 
 const decodeRecord = Schema.decodeUnknownSync(
@@ -28,6 +29,7 @@ const host = (failures: ModelFailures, services: Layer.Layer<ChatGPTAuth | Model
   ModelsAccess.make(failures).pipe(
     Effect.provide([
       services,
+      ModelTiming.layer,
       Layer.succeed(SessionState, sessionState(initialSession())),
       Layer.mock(CapabilitySettings, { agentFile: '', enabled: () => Effect.succeed(true) }),
       Layer.mock(WebSearch, { provider: () => Effect.succeed(undefined) }),
