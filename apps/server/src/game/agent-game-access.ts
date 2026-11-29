@@ -133,13 +133,9 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
       const inspection = yield* decodeInspection({ kind, args }, inspectionParseOptions(kind));
       const { request } = yield* authorize(session, inspectionTools[kind]);
       const read = request({ kind: 'inspect', inspection });
-      if (!retriesItemLoading(inspection)) return yield* read.pipe(Effect.flatMap(decode));
-
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) => readLoadedItems(() => run(read, { signal }), signal),
-        catch: asError,
-      }).pipe(Effect.flatMap(decode));
+      return yield* (retriesItemLoading(inspection) ? readLoadedItems(read) : read).pipe(
+        Effect.flatMap(decode),
+      );
     }, hostFailure);
   };
 
@@ -159,13 +155,13 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
         try: (signal) =>
           searchGear(
             inspection,
-            async (candidateRead) => {
-              const read = request({ kind: 'inspect', inspection: candidateRead });
-              const result = await readLoadedItems(() => run(read, { signal }), signal);
-              return run(Schema.decodeUnknownEffect(inspectionResults.gear_candidates)(result), {
-                signal,
-              });
-            },
+            (candidateRead) =>
+              run(
+                readLoadedItems(request({ kind: 'inspect', inspection: candidateRead })).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(inspectionResults.gear_candidates)),
+                ),
+                { signal },
+              ),
             (tool, args) =>
               run(Everloot.read(deps.mcpManager, tool, args, everlootAllowed(tool)), {
                 signal,
