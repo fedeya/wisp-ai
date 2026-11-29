@@ -170,7 +170,7 @@ turns/            agent engine wiring, turn runner, turn context, agent history 
 auth/             ChatGPT sign-in and its callback page, account operations
 models/           connections, catalog, failures, timing, proxy handler, response stream
 capabilities/     capability switches and integration availability
-integrations/     one domain per external service: everloot/, mcp/, search/, simulation/, thewowdb/
+integrations/     one domain per external service: everloot/, mcp/, search/, simulation/
 memory/  panels/  features/  telemetry/  settings/  migrations/  evals/
 ```
 
@@ -237,7 +237,7 @@ contract/      what the agent needs from its host: each port, the data it carrie
 config/        the agent's own settings: AgentConfig, environment variables, capability switches
 session/       the session log, with its HistoryStore port
 models/        providers, reasoning, context windows, tool support, session models, ModelError
-integrations/  mcp/ (connections, manager, MCP tools, Everloot) and web/ (fetch, tunnel, impit)
+integrations/  mcp/ (connections, manager, MCP tools, Everloot), thewowdb/ (the catalog client) and web/ (fetch, tunnel, impit)
 tools/         the API for writing a tool: defineTool, enabledTool, runGame
 wisp/          the catalog: instructions, skills, authored tools and registry, memory, dungeon loot
 execution/     the turn: loop, events, input, compaction, usage, toolbox, tool_search and tool_call
@@ -1022,10 +1022,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       after the stop; the limits stay; panels and routines answer
       `PanelReading` and `RoutineReading`, and the read-only ports keep
       `HostReading` until their integrations settle.
-- [ ] TheWoWDB in the agent: the lookups need no host authority, so they could
+- [x] TheWoWDB in the agent: the lookups need no host authority, so they could
       move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
       ask. That drops the check for a live connection every lookup makes today
-      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423), done in [#541](https://github.com/fedeya/wisp-ai/pull/541)). The client lives in
+      `integrations/thewowdb/` and the `Database` port is gone. The live
+      connection and per-call capability checks are dropped: the catalog is
+      public, and the tools are still offered only while their capability is on.
 - [x] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
       the registry mixes tools of different types. Replace them with an erased
       tool built by `defineTool`, whose labels read decoded input, so a label
