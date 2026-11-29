@@ -36,8 +36,10 @@ layer(platform)('integrations', (it) => {
           inputSchema: effectToolInput(NoArgs),
           execute: () => Effect.succeed(null),
         });
-        const resolve = Effect.map(agentReads(files.agentFile), (capabilities) =>
-          toolOffered(definition, capabilities) ? definition : null,
+        // A turn starts once the agent's file is current.
+        const resolve = settings.publish.pipe(
+          Effect.andThen(agentReads(files.agentFile)),
+          Effect.map((capabilities) => (toolOffered(definition, capabilities) ? definition : null)),
         );
         yield* settings.publish;
         assert.equal(yield* resolve, null, 'unreported addons are not offered');
