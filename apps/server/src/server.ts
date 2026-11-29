@@ -263,7 +263,7 @@ const started = Layer.effectDiscard(
         ? Effect.void
         : game.serialize(game.connect((yield* settings.get).wow)).pipe(
             Effect.catchDefect((error) => Effect.fail(error)),
-            Effect.catch((error) => Effect.sync(() => game.logError(error))),
+            Effect.catch(game.logError),
           )
     ).pipe(Effect.forkChild());
     yield* Effect.logInfo('Wisp started').pipe(
