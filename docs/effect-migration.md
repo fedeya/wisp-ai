@@ -869,8 +869,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
   - [ ] The startup read of chats takes `BEGIN IMMEDIATE`; every write
         transaction already does, and the read stays deferred.
-  - [ ] Rows are validated against their schemas when read, and a damaged row
-        fails with `CorruptRecord`.
+  - [x] Rows are validated against their schemas when read, and a damaged row
+        fails with `CorruptRecord` (done in [#530](https://github.com/fedeya/wisp-ai/pull/530)). A read that
+        lists rows skips a damaged one and logs `storage.corrupt_record`; a change that
+        needs it fails with `CorruptRecord`, and removing it works. Memory still fails
+        the whole read on a damaged row.
   - [x] The legacy JSON import (`importProductData`) runs once as a startup step
         instead of lazily in every store method (done in [#526](https://github.com/fedeya/wisp-ai/pull/526)).
   - [x] Panels are read from SQLite on every call instead of an in-memory copy
