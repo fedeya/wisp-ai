@@ -4,7 +4,7 @@ import { Effect, Layer, Ref, Schema, Stream } from 'effect';
 import type { Scope } from 'effect';
 import { HttpClientRequest, HttpClientResponse } from 'effect/http';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';
-import { subscriptionCallOptions } from '@wisp/agent/model-tools';
+import { subscriptionCallOptions } from '@wisp/agent/models';
 import { ChatGPTAuth } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { WebSearch } from '#/integrations/search';

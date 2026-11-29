@@ -1,7 +1,7 @@
 import { createProviderModel } from './providers.ts';
 import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';
-import type { SharedV4ProviderOptions } from '@ai-sdk/provider';
+import type { LanguageModelV4, SharedV4ProviderOptions } from '@ai-sdk/provider';
 import { Effect } from 'effect';
 import { normalizeModelError } from '../contract/model-errors.ts';
 import { MODEL_ORIGIN, MODEL_SESSION_HEADER } from '../contract/agent-rpc.ts';
@@ -34,7 +34,7 @@ export function connectionModel(
   webSearchEnabled: (signal?: AbortSignal) => Promise<boolean>,
   cacheKey?: string,
   sessionId?: string,
-) {
+): LanguageModelV4 {
   const nativeModel = selected.connectionId ? nativeTarget(selected) : undefined;
   const native = nativeModel !== undefined;
   const baseURL = native

@@ -28,8 +28,7 @@ import type {
   DiscoveredConnectionModel,
   ProviderId,
 } from '@wisp/protocol/providers';
-import { modelReasoningEfforts } from '@wisp/agent/reasoning';
-import { modelContextWindow } from '@wisp/agent/context-windows';
+import { modelReasoningEfforts, modelContextWindow } from '@wisp/agent/models';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
 import { ChatGPTAuth } from '#/auth';
 import type { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
