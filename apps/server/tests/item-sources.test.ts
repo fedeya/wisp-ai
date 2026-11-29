@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 import { itemSources } from '../src/integrations/item-sources.ts';
-import type { Lookup as EverlootLookup } from '@wisp/agent/everloot';
+import type { Everloot } from '@wisp/agent/mcp';
 
 function everloot(edges: Record<number, unknown[]>, failing: number[] = []) {
   const calls: number[] = [];
-  const readEverloot: EverlootLookup = async (tool, args) => {
+  const readEverloot: Everloot.Lookup = async (tool, args) => {
     expect(tool).toBe('entity_relations');
     const id = Number(args.id);
     calls.push(id);

@@ -4,7 +4,7 @@ import { Context, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import { layerSecureRandom } from '@effect/platform-node/NodeCrypto';
 import { layer as nodeServices } from '@effect/platform-node/NodeServices';
-import { Service as McpManager } from '@wisp/agent/mcp-manager';
+import { McpManager } from '@wisp/agent/mcp';
 import type { Status } from '@wisp/protocol/desktop';
 import { AccountOperations } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
@@ -159,7 +159,7 @@ const doubles = Layer.unwrap(
         set: (id, enabled) => record(`feature ${id} ${String(enabled)}`),
       }),
       Layer.mock(WebSearch, {}),
-      Layer.mock(McpManager, { bundled: [] }),
+      Layer.mock(McpManager.Service, { bundled: [] }),
       Layer.mock(CapabilitySettings, { agentFile: '' }),
       Layer.mock(RoutineRepository, {}),
     );

@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect';
 import { CapabilityFileError } from '#/capabilities';
 import { createMcpCapabilities, mcpCapabilityCatalog } from '#/integrations/mcp';
 import { mcpDefinition } from '@wisp/protocol/mcp-setup';
-import * as Everloot from '@wisp/agent/everloot';
+import { Everloot } from '@wisp/agent/mcp';
 
 type Server = Parameters<typeof mcpCapabilityCatalog>[0][number];
 

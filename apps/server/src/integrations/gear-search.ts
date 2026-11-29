@@ -2,7 +2,7 @@ import {
   typelessArmorSlots,
   type gearSearchInspectionSchema,
 } from '@wisp/agent/contract/game-inspection';
-import type { Lookup as EverlootLookup } from '@wisp/agent/everloot';
+import type { Everloot } from '@wisp/agent/mcp';
 import type { GameInspection, InspectionResult } from '@wisp/agent/game-access';
 
 // Everloot lists at most 100 items per call; one call per quality keeps every
@@ -45,7 +45,7 @@ interface CategoryPage {
 async function listCategory(
   category: Category,
   quality: string,
-  readEverloot: EverlootLookup,
+  readEverloot: Everloot.Lookup,
 ): Promise<CategoryPage> {
   let content;
   try {
@@ -77,7 +77,7 @@ export async function searchGear(
   readGame: (
     inspection: Extract<GameInspection, { kind: 'gear_candidates' }>,
   ) => Promise<InspectionResult<'gear_candidates'>>,
-  readEverloot: EverlootLookup,
+  readEverloot: Everloot.Lookup,
 ): Promise<InspectionResult<'search_armor' | 'search_weapons'>> {
   const category = gearCategory(search);
   const qualities = [...new Set(search.args.quality)];

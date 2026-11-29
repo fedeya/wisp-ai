@@ -6,7 +6,7 @@ import { localMemory } from '@wisp/agent/content';
 import * as Memory from '@wisp/agent/memory';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { filterWebSearch } from '@wisp/agent/model-tools';
-import * as Everloot from '@wisp/agent/everloot';
+import { Everloot } from '@wisp/agent/mcp';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 

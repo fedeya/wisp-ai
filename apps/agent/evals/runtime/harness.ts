@@ -5,8 +5,7 @@ import { inspectionResults, unavailableGameAccess } from '../../src/contract/gam
 import * as Game from '../../src/contract/game.ts';
 import * as Memory from '../../src/contract/memory.ts';
 import { AgentCapabilities, AgentConfig } from '@wisp/agent/config';
-import * as Mcp from '../../src/integrations/mcp/tools.ts';
-import * as Everloot from '../../src/integrations/mcp/everloot.ts';
+import { Everloot, McpTools } from '@wisp/agent/mcp';
 import * as ToolPorts from '../../src/contract/tool-ports.ts';
 import {
   attachHarnessRunToError,
@@ -146,7 +145,7 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
         Layer.provide(Layer.succeed(EngineConfig, config)),
         Layer.provide(Layer.succeed(ModelHost, evalModelHost(bridge))),
         Layer.provide(ToolPorts.unavailable(evalRefusal)),
-        Layer.provide(Mcp.layer([Everloot.profile])),
+        Layer.provide(McpTools.layer([Everloot.profile])),
         Layer.provide(
           bridge.capabilitiesFile === undefined
             ? AgentCapabilities.layer

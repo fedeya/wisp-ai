@@ -13,7 +13,7 @@ import {
 } from 'effect';
 import { publicToolName, toolDescriptions } from '@wisp/protocol/capabilities';
 import { providerId } from '@wisp/protocol/providers';
-import * as Everloot from '@wisp/agent/everloot';
+import { Everloot } from '@wisp/agent/mcp';
 import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { AppConfig } from '#/platform/config';
 import { AppVersion } from '#/platform/app-version';
