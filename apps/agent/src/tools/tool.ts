@@ -9,6 +9,9 @@ import type { ToolPorts } from '../contract/tool-ports.ts';
 import { zodJsonSchemaKey } from '../contract/tool-inputs.ts';
 import { errorText, HostError } from '../execution/engine-errors.ts';
 
+/** The tool that loads one of Wisp's authored skills. */
+export const SKILL = 'skill';
+
 /** The call a tool answers, besides its input. */
 export interface ToolContext {
   /** The agent session the call belongs to; the bridge resolves it to a chat. */

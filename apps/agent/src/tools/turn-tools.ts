@@ -2,13 +2,10 @@
 import { hasToolCall, isStepCount, tool, type StopCondition, type ToolSet } from 'ai';
 import { Effect, Predicate, Schema } from 'effect';
 import { KeyedRecord, withDefault } from '../contract/tool-inputs.ts';
+import type { ToolStub, ToolStubOutcome } from '../host/engine-config.ts';
 import type { AuthoredSkill } from '../wisp/content.ts';
-import { effectToolInput, ToolError } from './tool.ts';
+import { effectToolInput, SKILL, ToolError } from './tool.ts';
 import type { ToolDefinition, TurnTool } from './tool.ts';
-
-export type ToolStubOutcome = { response: unknown } | { throw: { message: string } };
-/** Evals answer tools from fixtures: a stub result replaces the tool's own. */
-export type ToolStub = (tool: string, input: unknown) => ToolStubOutcome | undefined;
 
 /** A fixture's answer as the tool's: its response, or its failure for the model to read. */
 export const stubbed = (outcome: ToolStubOutcome): Effect.Effect<unknown, ToolError> =>
@@ -19,8 +16,6 @@ export const stubbed = (outcome: ToolStubOutcome): Effect.Effect<unknown, ToolEr
 /** The two fixed tools that reach every deferred tool, so the tool list never changes. */
 export const TOOL_SEARCH = 'tool_search';
 export const TOOL_CALL = 'tool_call';
-/** Loads one of Wisp's authored skills. */
-export const SKILL = 'skill';
 /** Agent tools that are not player-facing activity. */
 export const CONTROL_TOOLS = new Set([TOOL_SEARCH, SKILL]);
 export const MAX_STEPS = 40;

@@ -1,13 +1,14 @@
 import { Effect, FileSystem, Predicate } from 'effect';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HostError } from '../execution/engine-errors.ts';
 
 /**
  * The authored instructions and skills in the source tree. The packaged engine
- * ships them as assets next to its entry point instead; `AgentConfig` picks
- * the folder.
+ * ships them as assets next to its entry point instead, and names that folder
+ * in `AgentConfig.contentRoot`.
  */
-export const sourceContentRoot = new URL('./', import.meta.url);
+const sourceContentRoot = new URL('./', import.meta.url);
 
 export interface AuthoredSkill {
   name: string;
@@ -76,7 +77,11 @@ function parseSkill(folder: string, file: string): AuthoredSkill {
   return { name, description, instructions: body.trim() };
 }
 
-export const readContent = Effect.fn('WispAgent.readContent')(function* (root: string) {
+/** Reads the instructions and skills in `root`, or in the source tree's folder when it is unset. */
+export const readContent = Effect.fn('WispAgent.readContent')(function* (
+  contentRoot: string | undefined,
+) {
+  const root = contentRoot ?? fileURLToPath(sourceContentRoot);
   const [instructions, skills] = yield* Effect.all(
     [
       readInstructions(root).pipe(Effect.mapError((cause) => new HostError({ cause }))),

@@ -1,7 +1,5 @@
 // @effect-migrated
-import * as NodePath from '@effect/platform-node/NodePath';
-import { Context, Effect, Layer, Option, Path } from 'effect';
-import { sourceContentRoot } from '../wisp/content.ts';
+import { Context, Effect, Layer, Option } from 'effect';
 import * as Environment from './environment.ts';
 
 /**
@@ -12,11 +10,11 @@ export class AgentConfig extends Context.Service<
   AgentConfig,
   {
     /**
-     * The authored instructions and skills: `WISP_AGENT_CONTENT`, which the
-     * packaged engine sets to the assets next to its entry point, or else the
-     * source tree's folder.
+     * `WISP_AGENT_CONTENT`: the authored instructions and skills, which the
+     * packaged engine ships as assets next to its entry point. Unset in a
+     * source checkout, where `readContent` reads the source tree's folder.
      */
-    readonly contentRoot: string;
+    readonly contentRoot: string | undefined;
     /** `WOW_CAPABILITIES_FILE`: the capability settings when the host names no file. */
     readonly capabilitiesFile: string | undefined;
     /**
@@ -31,21 +29,13 @@ export class AgentConfig extends Context.Service<
 export const layer = Layer.effect(
   AgentConfig,
   Effect.gen(function* () {
-    const path = yield* Path.Path;
-    const contentRoot = yield* Environment.variable('WISP_AGENT_CONTENT').pipe(
-      Effect.flatMap(
-        Option.match({
-          onSome: Effect.succeed,
-          onNone: () => path.fromFileUrl(sourceContentRoot).pipe(Effect.orDie),
-        }),
-      ),
-    );
+    const contentRoot = yield* Environment.variable('WISP_AGENT_CONTENT');
     const capabilitiesFile = yield* Environment.variable('WOW_CAPABILITIES_FILE');
     const engineExecutable = yield* Environment.variable('WISP_ENGINE_EXECUTABLE');
     return AgentConfig.of({
-      contentRoot,
+      contentRoot: Option.getOrUndefined(contentRoot),
       capabilitiesFile: Option.getOrUndefined(capabilitiesFile),
       packagedEngine: Option.isSome(engineExecutable),
     });
   }),
-).pipe(Layer.provide(NodePath.layer));
+);
