@@ -11,7 +11,9 @@ const healthy: OverviewInput = {
 };
 
 function check(input: Partial<OverviewInput>, id: string) {
-  return overviewChecks({ ...healthy, ...input }).find((item) => item.id === id)!;
+  const found = overviewChecks({ ...healthy, ...input }).find((item) => item.id === id);
+  if (!found) throw new Error(`The overview has no "${id}" check`);
+  return found;
 }
 
 test('a healthy setup passes every check in display order', () => {

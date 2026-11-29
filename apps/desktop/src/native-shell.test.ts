@@ -3,7 +3,9 @@ import { shortcutFor, shortcutTarget } from './native-shell';
 
 vi.mock('./api', () => ({ native: true, desktop: vi.fn(), request: vi.fn() }));
 
-function press(key: string, options: Partial<KeyboardEvent> = {}) {
+type Press = Parameters<typeof shortcutTarget>[0];
+
+function press(key: string, options: Partial<Press> = {}): Press {
   return {
     key,
     ctrlKey: true,
@@ -12,7 +14,7 @@ function press(key: string, options: Partial<KeyboardEvent> = {}) {
     metaKey: false,
     target: document.body,
     ...options,
-  } as KeyboardEvent;
+  };
 }
 
 test('Ctrl+number opens sections in sidebar order and Ctrl+, opens Settings', () => {

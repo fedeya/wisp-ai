@@ -130,6 +130,8 @@ export function makeDelivery(options: DeliveryOptions) {
   let readyRevision = 0;
   let publishedJson: string | undefined;
   let lastControlWriteAt = 0;
+  /** The file whose unwritable state was last reported, so a retry loop reports it once. */
+  let unwritableReportedFor: string | undefined;
 
   let generation = options.nextGeneration();
   let sequence = 0;
@@ -206,11 +208,35 @@ export function makeDelivery(options: DeliveryOptions) {
     if (!file || !frame || options.uplinkBusy(file)) return;
     const quietMs = 5 - (now() - (options.uplinkObservedAt(file) ?? 0));
     if (quietMs > 0) yield* Effect.sleep(quietMs);
-    const replaced = yield* files.writeControl(
-      file,
-      frame.bytes,
-      () => current(version) && options.activeFile() === file && pendingFrame() === frame,
-    );
+    const replaced = yield* files
+      .writeControl(
+        file,
+        frame.bytes,
+        () => current(version) && options.activeFile() === file && pendingFrame() === frame,
+      )
+      .pipe(
+        Effect.tap(() => Effect.sync(() => void (unwritableReportedFor = undefined))),
+        // The control loops and the next write retry once the player fixes the file.
+        Effect.catchTag('MailboxError', (error) =>
+          unwritableReportedFor === file
+            ? Effect.succeed(false)
+            : Effect.logWarning(
+                'Wisp cannot update AddOns.txt, so the game gets no reply until the file is fixed',
+              ).pipe(
+                Effect.annotateLogs({
+                  event: 'transport.addons_unwritable',
+                  file,
+                  error: error.message,
+                }),
+                Effect.andThen(
+                  Effect.sync(() => {
+                    unwritableReportedFor = file;
+                    return false;
+                  }),
+                ),
+              ),
+        ),
+      );
     if (!replaced || !current(version)) return;
     lastControlWriteAt = now();
     if (inFlight(sending)) {
@@ -516,6 +542,7 @@ export function makeDelivery(options: DeliveryOptions) {
       latest = undefined;
       confirmed = undefined;
       sending = { kind: 'idle' };
+      unwritableReportedFor = undefined;
       publishedJson = undefined;
       revisions.invalidate();
       generation = options.nextGeneration();
