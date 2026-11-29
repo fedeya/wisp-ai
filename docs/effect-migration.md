@@ -841,10 +841,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] Reply presentation: say what happened instead of the DOM abort wordings
       the model reads today, "The operation was aborted due to timeout" and "This
       operation was aborted" ([#400](https://github.com/fedeya/wisp-ai/pull/400)).
-- [ ] Transport: a duplicated downlink helper line in `AddOns.txt` still kills
-      the background fiber that reaches `writeControl` (the poll loop, the
-      control loop or a folder watcher). Fail with `MailboxError` instead, so
-      `repairControl` logs it and keeps polling ([#395](https://github.com/fedeya/wisp-ai/pull/395)).
+- [x] Transport: a duplicated downlink helper line in `AddOns.txt` killed the
+      background fiber that reached `writeControl` (the poll loop, the control
+      loop or a folder watcher). `writeControl` now fails with `MailboxError`,
+      and `writeFrame` logs it once and keeps polling ([#395](https://github.com/fedeya/wisp-ai/pull/395),
+      [#461](https://github.com/fedeya/wisp-ai/pull/461)).
 - [ ] Desktop import: `storageError` picks the storage-layer error tags from a
       fixed list to show the driver's message, so a new tag would show its own
       text; decide whether Desktop should show Wisp's own text for storage
