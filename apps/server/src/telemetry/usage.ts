@@ -18,7 +18,7 @@ import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-prese
 import { AppConfig } from '#/platform/config';
 import { AppVersion } from '#/platform/app-version';
 import { Features } from '#/features';
-import { modelFailureKinds } from '../models/model-failures.ts';
+import { modelFailureKinds } from './failure-kinds.ts';
 import { PostHogClient } from './posthog.ts';
 import type { Properties } from './posthog.ts';
 
