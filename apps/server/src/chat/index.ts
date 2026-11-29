@@ -34,5 +34,10 @@ export type { Projected } from './replies/projection.ts';
 export { reviseReplyMessage } from './replies/content.ts';
 export { layer as persistenceLayer } from './persistence.ts';
 export { ChatRepository, conversationInstanceId, layer as chatRepositoryLayer } from './repo.ts';
-export type { ChatRepositoryOptions } from './repo.ts';
+export type {
+  ChatLoadFailed,
+  ChatRepositoryOptions,
+  ChatSaveFailed,
+  ChatStoreMisuse,
+} from './repo.ts';
 export { isEmptyDraft, resumeChat } from './sessions.ts';
