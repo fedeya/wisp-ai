@@ -880,8 +880,8 @@ its description; it is added here, with a link to that PR, after the PR merges.
         (done in [#527](https://github.com/fedeya/wisp-ai/pull/527)).
   - [ ] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
         `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383)).
-  - [ ] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`
-        (`Digest`), which can reject legacy files it accepts today ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
+  - [x] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`
+        (`Digest`), which can reject legacy files it accepts today ([#384](https://github.com/fedeya/wisp-ai/pull/384), done in [#531](https://github.com/fedeya/wisp-ai/pull/531)). It accepts the same files; one that is not JSON fails with Schema's message.
 - [ ] Capabilities: keep the capability state in a `SubscriptionRef`, and
       publish the agent's file and call `changed()` from one subscriber instead
       of the explicit `publish` calls and the before and after comparisons in
