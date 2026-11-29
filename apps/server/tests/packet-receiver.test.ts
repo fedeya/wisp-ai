@@ -145,6 +145,7 @@ it.effect('Stop during first-turn model preparation prevents engine dispatch', (
               }),
             }),
           }),
+          Layer.succeed(Turns.ReplyPublisher, Turns.ReplyPublisher.of({ publishNow: Effect.void })),
         ),
       ),
     );

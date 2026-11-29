@@ -142,31 +142,6 @@ describe('SnapshotPublisher', () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  // The turn runner's urgent changes reach `flush` from a subscriber, which
-  // may run after the session's subscription heard the commit.
-  for (const heardFirst of [false, true]) {
-    it.effect(
-      `a flush ${heardFirst ? 'after' : 'before'} its change is heard publishes the same snapshots`,
-      () =>
-        Effect.gen(function* () {
-          const f = yield* publisher();
-          yield* f.session.update((state) => ({ ...state, activeChat: 'first-text' }));
-          if (heardFirst) {
-            yield* f.settle;
-          }
-          yield* f.service.flush;
-          yield* f.settle;
-          yield* TestClock.adjust(60);
-          yield* f.change('next');
-          yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS * 3);
-          expect(yield* f.published).toEqual([
-            { at: 0, activeChat: 'first-text' },
-            { at: PUBLISH_COALESCE_MS + PUBLISH_MIN_INTERVAL_MS, activeChat: 'next' },
-          ]);
-        }).pipe(Effect.scoped, Effect.provide(layer)),
-    );
-  }
-
   it.effect('a staged change waits for an update, and invalidate publishes it', () =>
     Effect.gen(function* () {
       const f = yield* publisher();
