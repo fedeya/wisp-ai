@@ -164,6 +164,28 @@ describe('a string record', () => {
     );
   });
 
+  it('drops an own __proto__ key and keeps the rest, as zod did', () => {
+    const input: unknown = JSON.parse('{"__proto__":{"polluted":true},"raid":{"parties":[]}}');
+    const decode = Schema.decodeUnknownExit(StringRecord(Schema.Unknown));
+    // Dropped under any parse options, not rejected as an excess key.
+    for (const options of [undefined, rejectUnknownKeys]) {
+      const value = decoded(decode(input, options));
+      expect(Object.keys(value ?? {})).toEqual(['raid']);
+      expect(Object.hasOwn(value ?? {}, '__proto__')).toBe(false);
+      expect(value).toEqual({ raid: { parties: [] } });
+    }
+    // Inside a tool input, and a record that holds only that key reads as empty.
+    const nested = Schema.decodeUnknownExit(
+      Schema.Struct({ request: StringRecord(Schema.Unknown) }),
+    );
+    const only: unknown = JSON.parse('{"__proto__":1}');
+    const request = decoded(nested({ request: only }, rejectUnknownKeys));
+    expect(Object.keys(request?.request ?? {})).toEqual([]);
+    const numbers = Schema.decodeUnknownExit(StringRecord(Schema.Finite));
+    expect(decoded(numbers(JSON.parse('{"__proto__":1,"a":1}')))).toEqual({ a: 1 });
+    expect(Exit.isFailure(numbers({ a: 'x' }))).toBe(true);
+  });
+
   it('shows the model propertyNames and additionalProperties, as zod wrote them', () => {
     const record = (additionalProperties: object) => ({
       $schema: 'https://json-schema.org/draft/2020-12/schema',
