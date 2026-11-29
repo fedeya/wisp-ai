@@ -160,6 +160,33 @@ describe('damaged saved rows', () => {
     }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
   );
 
+  it.effect('a panel saved just under the size limit reads back', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* withStorage(
+        file,
+        Effect.gen(function* () {
+          const panels = yield* PanelRepository;
+          // The limit counts the panel's content; the stored character and time are not part of it.
+          const content = (text: string) => ({
+            id: 'big',
+            title: 'Big',
+            ui: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, kind: 'text', text })),
+          });
+          let text = 'x'.repeat(2700);
+          while (
+            JSON.stringify({ ...content(text), references: {}, bindings: [] }).length < 27_990
+          ) {
+            text += 'x';
+          }
+          yield* panels.mutate('mage', { operation: 'save', panel: decodePanel(content(text)) });
+          expect((yield* panels.list('mage')).map((p) => p.id)).toEqual(['big']);
+          expect(yield* corrupt).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
+  );
+
   it.effect('rows written by Wisp keep decoding, extra fields included', () =>
     Effect.gen(function* () {
       const file = yield* temporaryDatabase;
