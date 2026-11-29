@@ -11,28 +11,29 @@ export type PanelRow = typeof panels.$inferSelect;
 const extensions = Schema.Record(Schema.String, Schema.Unknown);
 const decodeFields = Schema.decodeEffect(Schema.fromJsonString(extensions));
 
-/** A saved panel: its content, its character and when it changed. */
-const savedPanel = Schema.StructWithRest(
-  // The panel's own checks hold with these fields added.
-  panelContent.mapFields(
-    (fields) => ({
-      ...fields,
-      characterKey: Schema.String,
-      updatedAt: Schema.Finite,
-      formerKey: Schema.optionalKey(Schema.String),
-    }),
-    { unsafePreserveChecks: true },
-  ),
-  [extensions],
+/** The panel itself, checked as a save checks it: its size limit counts the content alone. */
+const decodeContent = Schema.decodeUnknownEffect(panelContent);
+/** What the repository stores with a panel: its character, when it changed and its former key. */
+const decodeStorage = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    characterKey: Schema.String,
+    updatedAt: Schema.Finite,
+    formerKey: Schema.optionalKey(Schema.String),
+  }),
 );
-const decodeSavedPanel = Schema.decodeUnknownEffect(savedPanel);
 
 /** A saved panel, checked against the panel schema; a damaged row fails with `CorruptRecord`. */
 export const decodePanel = ({ sortIndex: _sortIndex, content, ...row }: PanelRow) =>
-  decodeFields(content).pipe(
-    Effect.flatMap((fields): Effect.Effect<Panel, Schema.SchemaError> =>
-      decodeSavedPanel({ ...fields, ...row }),
-    ),
+  Effect.gen(function* () {
+    const fields = yield* decodeFields(content);
+    const saved = { ...fields, ...row };
+    const panel: Panel = {
+      ...fields,
+      ...(yield* decodeContent(saved)),
+      ...(yield* decodeStorage(saved)),
+    };
+    return panel;
+  }).pipe(
     Effect.mapError(
       (cause) =>
         new CorruptRecord({ table: 'panels', key: `${row.characterKey}/${row.id}`, cause }),

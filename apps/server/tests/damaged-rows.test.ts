@@ -28,6 +28,13 @@ const definition = (id: string) =>
 const panel = (id: string) =>
   decodePanel({ id, title: id, ui: [{ id: 'card', kind: 'card', title: id }] });
 
+/** A panel of ten text components, each holding `text`. */
+const content = (text: string) => ({
+  id: 'big',
+  title: 'Big',
+  ui: Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, kind: 'text', text })),
+});
+
 /** Runs `sql` on the connection the repositories share, as another writer would. */
 const exec = (sql: string) =>
   Effect.flatMap(SqlDatabase, ({ db }) => db.$client.unsafe(sql)).pipe(Effect.asVoid);
@@ -155,6 +162,28 @@ describe('damaged saved rows', () => {
           expect(yield* select(kept)).toHaveLength(1);
           yield* panels.mutate('mage', { operation: 'remove', id: 'broken' });
           expect(yield* select(kept)).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
+  );
+
+  it.effect('a panel saved just under the size limit reads back', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* withStorage(
+        file,
+        Effect.gen(function* () {
+          const panels = yield* PanelRepository;
+          // The limit counts the panel's content; the stored character and time are not part of it.
+          let text = 'x'.repeat(2700);
+          while (
+            JSON.stringify({ ...content(text), references: {}, bindings: [] }).length < 27_990
+          ) {
+            text += 'x';
+          }
+          yield* panels.mutate('mage', { operation: 'save', panel: decodePanel(content(text)) });
+          expect((yield* panels.list('mage')).map((p) => p.id)).toEqual(['big']);
+          expect(yield* corrupt).toEqual([]);
         }),
       );
     }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
