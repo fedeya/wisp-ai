@@ -40,8 +40,8 @@ import { applyEvent } from '../chat/events.ts';
 import type { Chat } from '../chat/events.ts';
 import { errorMessage } from '../errors.ts';
 import { ReplyPublisher } from './reply-publisher.ts';
-import { ModelConnections } from '../models/connections.ts';
-import type { ModelFailures } from '../models/model-failures.ts';
+import { ModelConnections } from '#/models';
+import type { ModelFailures } from '#/models';
 import { PresentationRejected, ReplyProjection } from '../chat/replies/projection.ts';
 
 /**
