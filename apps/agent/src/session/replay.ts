@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { AssistantContent, ModelMessage, ToolResultPart, UserModelMessage } from 'ai';
 import { isJSONObject, isJSONValue } from '@ai-sdk/provider';
+import { UNREADABLE_CONTENT } from './session-message.ts';
 import type { Message, Native, StoredMessage, Synthetic, Tool } from './session-message.ts';
 
 /** A compaction's summary, as the first exchange the model reads. */
@@ -127,6 +128,8 @@ function toolOutput(state: Tool['state']): ToolResultPart['output'] {
         // The log decoded the parts when the session loaded.
         case 'content':
           return { type: 'content', value: state.output.value };
+        case 'unreadable-content':
+          return { type: 'error-text', value: UNREADABLE_CONTENT };
       }
   }
 }

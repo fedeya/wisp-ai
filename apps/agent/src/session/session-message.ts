@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Schema, SchemaTransformation } from 'effect';
 
 /**
  * Wisp's session log format (`wisp-1`), as `agent_entries.data` stores it.
@@ -139,12 +139,29 @@ export const ContentParts = Schema.mutable(
 );
 export type ContentParts = typeof ContentParts.Type;
 
+/** What the model reads for a content output whose parts the AI SDK would reject. */
+export const UNREADABLE_CONTENT = 'The stored tool result is not valid content.';
+
 /** What the model sees of a tool's result. */
 export const ToolOutput = Schema.Union([
   Schema.Struct({ type: Schema.tag('text'), text: Schema.String }),
   Schema.Struct({ type: Schema.tag('json'), value: Schema.Unknown }),
   /** Multimodal parts (text, images, files), as the AI SDK's content output carries them. */
   Schema.Struct({ type: Schema.tag('content'), value: ContentParts }),
+  /**
+   * A logged content output whose parts the AI SDK would reject. It loads, so
+   * one damaged result never stops the rest of the session, keeps its value as
+   * logged, and replays as an error; nothing logs it under this name.
+   */
+  Schema.Struct({ type: Schema.tag('content'), value: Schema.Unknown }).pipe(
+    Schema.decodeTo(
+      Schema.Struct({ type: Schema.tag('unreadable-content'), value: Schema.Unknown }),
+      SchemaTransformation.transform({
+        decode: ({ value }) => ({ type: 'unreadable-content' as const, value }),
+        encode: ({ value }) => ({ type: 'content' as const, value }),
+      }),
+    ),
+  ),
 ]);
 export type ToolOutput = typeof ToolOutput.Type;
 

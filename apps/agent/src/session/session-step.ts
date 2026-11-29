@@ -1,7 +1,7 @@
 // @effect-migrated
 import type { ModelMessage, TextStreamPart, ToolSet } from 'ai';
 import { Predicate, Schema } from 'effect';
-import { ContentParts } from './session-message.ts';
+import { ContentParts, UNREADABLE_CONTENT } from './session-message.ts';
 import type { Assistant, AssistantPart, Native, Tool, ToolState } from './session-message.ts';
 
 /** A step's timing and outcome, recorded beside its content. */
@@ -54,7 +54,7 @@ function settled(input: unknown, output: ToolResultOutput, options: unknown): To
         : {
             status: 'error',
             input,
-            error: 'The stored tool result is not valid content.',
+            error: UNREADABLE_CONTENT,
             ...native,
           };
     case 'error-text':

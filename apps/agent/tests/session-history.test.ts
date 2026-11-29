@@ -1,6 +1,7 @@
 import { expect, it, layer } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 import * as MemoryHistory from '../src/session/memory-history.ts';
+import { replayMessages } from '../src/session/replay.ts';
 import * as SessionHistory from '../src/session/session-history.ts';
 import type { Entry } from '../src/session/session-message.ts';
 
@@ -156,26 +157,52 @@ it.effect('content parts the AI SDK accepts load as their schema reads them', ()
   ),
 );
 
-it.effect('content parts the AI SDK would reject fail the load, as any broken row does', () =>
-  Effect.gen(function* () {
-    for (const parts of [
-      // A `URL` comes back from JSON as a string, which the AI SDK rejects.
-      [{ type: 'file', data: { type: 'url', url: 'https://x.test/a.png' }, mediaType: 'image' }],
-      [{ type: 'image-data', data: 1, mediaType: 'image/png' }],
-      ['Elwynn Forest'],
-    ]) {
-      const failure = yield* Effect.flip(
-        Effect.flatMap(SessionHistory.Service, (history) => history.load('broken')).pipe(
-          Effect.provide(storedRows([{ seq: 0, model: 'gpt-a', data: contentStep(parts) }])),
-        ),
-      );
-      // The parts ride along, so a failure names the case.
-      expect({ parts, failure }).toMatchObject({
-        parts,
-        failure: { _tag: 'HistoryError', operation: 'load' },
-      });
-    }
-  }),
+/** The replayed output of each tool result in `messages`, in order. */
+const replayedOutputs = (messages: readonly SessionHistory.LoggedMessage[]) =>
+  replayMessages(
+    messages.map(({ message, model }) => ({ message, model })),
+    { model: 'gpt-a' },
+  ).flatMap((message) =>
+    message.role === 'tool'
+      ? message.content.flatMap((part) => (part.type === 'tool-result' ? [part.output] : []))
+      : [],
+  );
+
+it.effect(
+  'a result the AI SDK would reject loads and replays as an error; the rest stay intact',
+  () =>
+    Effect.gen(function* () {
+      const valid = [{ type: 'text', text: 'Elwynn Forest' }];
+      const corrupt = [
+        // A `URL` comes back from JSON as a string, which the AI SDK rejects.
+        [{ type: 'file', data: { type: 'url', url: 'https://x.test/a.png' }, mediaType: 'image' }],
+        [{ type: 'image-data', data: 1, mediaType: 'image/png' }],
+        ['Elwynn Forest'],
+      ];
+      for (const parts of corrupt) {
+        const { messages } = yield* Effect.flatMap(SessionHistory.Service, (history) =>
+          history.load('mixed'),
+        ).pipe(
+          Effect.provide(
+            storedRows([
+              { seq: 0, model: 'gpt-a', data: user('Where am I?') },
+              { seq: 1, model: 'gpt-a', data: contentStep(valid) },
+              { seq: 2, model: 'gpt-a', data: contentStep(parts) },
+              { seq: 3, model: 'gpt-a', data: contentStep(valid) },
+            ]),
+          ),
+        );
+        // The parts ride along, so a failure names the case.
+        expect({ parts, outputs: replayedOutputs(messages) }).toEqual({
+          parts,
+          outputs: [
+            { type: 'content', value: valid },
+            { type: 'error-text', value: 'The stored tool result is not valid content.' },
+            { type: 'content', value: valid },
+          ],
+        });
+      }
+    }),
 );
 
 it.effect('a failed store call reaches the engine as its HistoryError', () => {
