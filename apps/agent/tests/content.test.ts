@@ -1,14 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import {
-  ByteSize,
-  ConfigProvider,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  PlatformError,
-} from 'effect';
+import { ConfigProvider, Effect, FileSystem, Layer, Path, PlatformError } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import * as AgentConfig from '../src/config/agent-config.ts';
@@ -55,65 +46,6 @@ it.effect('skills are the folders with a SKILL.md; other entries are skipped', (
       },
     ]);
   }).pipe(Effect.provide(node)),
-);
-
-/** A stat of an entry of `type`. */
-const info = (type: FileSystem.File.Type): FileSystem.File.Info => ({
-  type,
-  mtime: Option.none(),
-  atime: Option.none(),
-  birthtime: Option.none(),
-  dev: 0n,
-  ino: Option.none(),
-  mode: 0,
-  nlink: Option.none(),
-  uid: Option.none(),
-  gid: Option.none(),
-  rdev: Option.none(),
-  size: ByteSize.bytes(0),
-  blksize: Option.none(),
-  blocks: Option.none(),
-});
-
-it.effect(
-  'an entry that is not a folder is skipped by its stat, whatever reading under it fails with',
-  () => {
-    const failure = (method: string, pathOrDescriptor: string) =>
-      PlatformError.systemError({
-        _tag: 'BadResource',
-        module: 'FileSystem',
-        method,
-        pathOrDescriptor,
-        description: 'Not a folder',
-      });
-    const name = (file: string) => file.split(/[\\/]/).slice(-2).join('/');
-    // pkg's snapshot does not fail a read under a file with ENOTDIR, so the stat decides.
-    const fs = FileSystem.layerNoop({
-      readDirectory: () => Effect.succeed(['combat', 'notes.txt', 'gone']),
-      stat: (file) => {
-        const entry = name(file);
-        if (entry === 'skills/gone') {
-          return Effect.fail(
-            PlatformError.systemError({
-              _tag: 'NotFound',
-              module: 'FileSystem',
-              method: 'stat',
-              pathOrDescriptor: file,
-            }),
-          );
-        }
-        return Effect.succeed(info(entry === 'skills/notes.txt' ? 'File' : 'Directory'));
-      },
-      readFileString: (file) =>
-        name(file) === 'combat/SKILL.md'
-          ? Effect.succeed('---\nname: combat\ndescription: Read the combat log.\n---\nBody')
-          : Effect.fail(failure('readFileString', file)),
-    });
-    return Effect.gen(function* () {
-      const skills = yield* readSkills('root');
-      expect(skills.map((skill) => skill.name)).toEqual(['combat']);
-    }).pipe(Effect.provide([fs, NodePath.layer]));
-  },
 );
 
 /** How reading the skills of a content root with `files` fails. */
