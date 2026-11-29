@@ -1,6 +1,5 @@
-import { Effect, FileSystem, Predicate } from 'effect';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// @effect-migrated
+import { Effect, FileSystem, Path, Predicate, Schema } from 'effect';
 import { HostError } from '../contract/errors.ts';
 
 /**
@@ -16,8 +15,15 @@ export interface AuthoredSkill {
   instructions: string;
 }
 
+/** A `SKILL.md` whose frontmatter is missing, or does not name its folder and describe it. */
+class InvalidSkill extends Schema.TaggedError<InvalidSkill>()('InvalidSkill', {
+  folder: Schema.String,
+  message: Schema.String,
+}) {}
+
 const readInstructions = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   return yield* fs.readFileString(path.join(root, 'instructions.md'));
 });
 
@@ -28,6 +34,7 @@ const readInstructions = Effect.fnUntraced(function* (root: string) {
  */
 export const readSkills = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const directory = path.join(root, 'skills');
   const names = yield* fs
     .readDirectory(directory)
@@ -51,37 +58,47 @@ export const readSkills = Effect.fnUntraced(function* (root: string) {
         }),
       );
       if (file === undefined) return undefined;
-      return yield* Effect.try({
-        try: () => parseSkill(name, file),
-        catch: (cause) => new HostError({ cause }),
-      });
+      return yield* parseSkill(name, file).pipe(
+        Effect.mapError((cause) => new HostError({ cause })),
+      );
     }),
     { concurrency: 'unbounded' },
   );
   return skills.filter((skill) => skill !== undefined).sort((a, b) => a.name.localeCompare(b.name));
 });
 
-function parseSkill(folder: string, file: string): AuthoredSkill {
+const parseSkill = Effect.fnUntraced(function* (
+  folder: string,
+  file: string,
+): Effect.fn.Return<AuthoredSkill, InvalidSkill> {
   const text = file.replace(/\r\n/g, '\n');
   const [, frontmatter, body] = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text) ?? [];
   if (frontmatter === undefined || body === undefined) {
-    throw Error('Skill without frontmatter: ' + folder);
+    return yield* new InvalidSkill({ folder, message: 'Skill without frontmatter: ' + folder });
   }
   const field = (key: string) =>
     new RegExp('^' + key + ':\\s*(.+)$', 'm').exec(frontmatter)?.[1]?.trim();
   const name = field('name');
   const description = field('description');
   if (name !== folder || !description) {
-    throw Error('Skill frontmatter must name its folder and describe it: ' + folder);
+    return yield* new InvalidSkill({
+      folder,
+      message: 'Skill frontmatter must name its folder and describe it: ' + folder,
+    });
   }
   return { name, description, instructions: body.trim() };
-}
+});
 
 /** Reads the instructions and skills in `root`, or in the source tree's folder when it is unset. */
 export const readContent = Effect.fn('WispAgent.readContent')(function* (
   contentRoot: string | undefined,
 ) {
-  const root = contentRoot ?? fileURLToPath(sourceContentRoot);
+  const path = yield* Path.Path;
+  const root =
+    contentRoot ??
+    (yield* path
+      .fromFileUrl(sourceContentRoot)
+      .pipe(Effect.mapError((cause) => new HostError({ cause }))));
   const [instructions, skills] = yield* Effect.all(
     [
       readInstructions(root).pipe(Effect.mapError((cause) => new HostError({ cause }))),

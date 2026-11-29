@@ -1,5 +1,5 @@
 import { assert, expect, test } from 'vitest';
-import { ConfigProvider, Effect, Layer, Logger, References, Schema } from 'effect';
+import { ConfigProvider, Effect, Exit, Layer, Logger, References, Schema, Scope } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as Game from '../src/contract/game.ts';
 import * as Memory from '../src/contract/memory.ts';
@@ -204,36 +204,41 @@ async function fixture(
         };
       }),
   });
-  const engine = make(
-    agentLayer.pipe(
-      Layer.provide(
-        SessionHistory.layer.pipe(Layer.provide(Layer.succeed(SessionHistory.HistoryStore, store))),
-      ),
-      Layer.provide(Layer.succeed(Game.Service, gameAccess)),
-      Layer.provide(
-        Layer.succeed(Memory.Service, {
-          characterKey: () => Effect.succeed(null),
-          read: () => Effect.succeed([]),
-          update: () => Effect.succeed([]),
-        }),
-      ),
-      Layer.provide(Layer.succeed(EngineConfig, {})),
-      // The test server answers the model routes over HTTP, as the eval bridge does.
-      Layer.provide(Layer.succeed(ModelHost, evalModelHost({ origin, token: 'offline-token' }))),
-      Layer.provide(
-        ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
-      ),
-      Layer.provide(Mcp.layer([Everloot.profile])),
-      Layer.provide(Capabilities.layerFromFile(() => flags)),
-      Layer.provide(
-        AgentConfig.layer.pipe(
-          Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-          Layer.orDie,
+  const engineScope = Effect.runSync(Scope.make());
+  const engine = Effect.runSync(
+    make(
+      agentLayer.pipe(
+        Layer.provide(
+          SessionHistory.layer.pipe(
+            Layer.provide(Layer.succeed(SessionHistory.HistoryStore, store)),
+          ),
         ),
+        Layer.provide(Layer.succeed(Game.Service, gameAccess)),
+        Layer.provide(
+          Layer.succeed(Memory.Service, {
+            characterKey: () => Effect.succeed(null),
+            read: () => Effect.succeed([]),
+            update: () => Effect.succeed([]),
+          }),
+        ),
+        Layer.provide(Layer.succeed(EngineConfig, {})),
+        // The test server answers the model routes over HTTP, as the eval bridge does.
+        Layer.provide(Layer.succeed(ModelHost, evalModelHost({ origin, token: 'offline-token' }))),
+        Layer.provide(
+          ToolPorts.unavailable(() => new HostError({ cause: Error('No host for this tool') })),
+        ),
+        Layer.provide(Mcp.layer([Everloot.profile])),
+        Layer.provide(Capabilities.layerFromFile(() => flags)),
+        Layer.provide(
+          AgentConfig.layer.pipe(
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Layer.orDie,
+          ),
+        ),
+        Layer.provide(NodeFileSystem.layer),
+        Layer.provideMerge(options.logging ?? Logger.layer([])),
       ),
-      Layer.provide(NodeFileSystem.layer),
-      Layer.provideMerge(options.logging ?? Logger.layer([])),
-    ),
+    ).pipe(Scope.provide(engineScope)),
   );
   async function send(
     session: string,
@@ -265,7 +270,7 @@ async function fixture(
     session: (session: string) => Effect.runSync(memory.session(session)),
     close: async () => {
       server.close();
-      await engine.close();
+      await Effect.runPromise(Scope.close(engineScope, Exit.void));
       await rm(root, { recursive: true, force: true }).catch(() => {});
     },
   };
