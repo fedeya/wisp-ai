@@ -1181,6 +1181,26 @@ test('MCP transport changes do not leave hidden local validation errors blocking
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
+test('a refused MCP save keeps the dialog open with the server message', async () => {
+  renderApp();
+  await screen.findByRole('heading', { name: 'Wisp is ready' });
+  fireEvent.click(screen.getByRole('link', { name: 'Integrations' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add MCP' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add an MCP' }));
+  fireEvent.input(dialog.getByLabelText('Name'), { target: { value: 'remote_tools' } });
+  fireEvent.input(dialog.getByLabelText('Endpoint URL'), {
+    target: { value: 'https://example.com/mcp' },
+  });
+  vi.mocked(request).mockImplementation(async (route, body) =>
+    route === '/mcps/save'
+      ? Promise.reject(new Error('A connection named remote_tools already exists.'))
+      : defaultRequest(route, body),
+  );
+  fireEvent.click(dialog.getByRole('button', { name: 'Save connection' }));
+  await dialog.findByText('A connection named remote_tools already exists.');
+  expect(screen.getByRole('dialog', { name: 'Add an MCP' })).toBeTruthy();
+});
+
 test('sign-in URL is handed to the native allowlisted opener', async () => {
   status.auth.status = 'signed_out';
   status.auth.activeId = undefined;
