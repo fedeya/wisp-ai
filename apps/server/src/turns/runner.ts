@@ -28,6 +28,7 @@ import { UsageTelemetry } from '#/telemetry';
 import type { ChatErrorCode, ChatMode, ChatOutcome } from '#/telemetry';
 import { endSession, sendChatTurn } from '../agent/agent-session.ts';
 import type { AgentEngine } from '../agent/agent-session.ts';
+import type { EngineEvent } from '@wisp/agent/engine';
 import {
   beginTurn,
   settleTurn,
@@ -430,7 +431,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
 
         // A visible change of the reply is committed; its first text and
         // presentation progress publish without the coalescing window.
-        const receive = (event: unknown) =>
+        const receive = (event: EngineEvent) =>
           Effect.gen(function* () {
             // The engine prepares the turn before its first event.
             failureCode = 'turn_stream_failed';

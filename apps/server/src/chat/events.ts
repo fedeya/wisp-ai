@@ -1,10 +1,24 @@
+// @effect-migrated
+import { Option, Schema } from 'effect';
+import type { EngineEvent } from '@wisp/agent/engine';
 import type { Chat } from '#/session';
 import { ReplyProjection } from './replies/projection.ts';
 import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { recordContextUsage } from '@wisp/agent/contract/context-usage';
 import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
-import { z } from 'zod';
-const streamEvent = z.object({ type: z.string(), data: z.record(z.string(), z.unknown()) });
+
+/** The tool a `call.requested` event asks for, as the engine describes it. */
+const Capability = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  label: Schema.optional(Schema.String),
+  kind: Schema.optional(Schema.String),
+});
+const decodeCapability = Schema.decodeUnknownOption(Capability);
+
+/** What a failed call settled with: the model-facing text of its error. */
+const CallError = Schema.Struct({ message: Schema.String });
+const decodeCallError = Schema.decodeUnknownOption(CallError);
+
 function toolPreview(value: unknown, limit: number): string | undefined {
   const text = typeof value === 'string' ? value.trim() : JSON.stringify(value);
   if (!text || text.length <= limit) {
@@ -13,8 +27,11 @@ function toolPreview(value: unknown, limit: number): string | undefined {
   return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
-export function applyEvent(chat: Chat, rawEvent: unknown, parts: ReplyProjection): boolean {
-  const event = streamEvent.parse(rawEvent);
+/**
+ * Applies one of the engine's events to the chat and its reply projection.
+ * Says whether the chat changed visibly.
+ */
+export function applyEvent(chat: Chat, event: EngineEvent, parts: ReplyProjection): boolean {
   const data = event.data;
   if (event.type === 'turn.started') {
     parts.beginTurn();
@@ -24,7 +41,7 @@ export function applyEvent(chat: Chat, rawEvent: unknown, parts: ReplyProjection
     return true;
   }
   if (event.type === 'call.requested') {
-    const cap = data.capability as { name?: string; label?: string; kind?: string } | undefined;
+    const cap = Option.getOrUndefined(decodeCapability(data.capability));
     if (cap?.name === PRESENT_UI_TOOL) {
       parts.requestPresentation(chat, String(data.callId), data.input);
       return parts.flush(chat);
@@ -71,12 +88,12 @@ export function applyEvent(chat: Chat, rawEvent: unknown, parts: ReplyProjection
       const tool = message.tool;
       const status = String(data.outcome);
       const label = data.label ? String(data.label) : tool.label;
-      const error = data.error as { message?: unknown } | undefined;
+      const error = decodeCallError(data.error);
       const result =
         data.output !== undefined
           ? data.output
-          : typeof error?.message === 'string'
-            ? safeErrorMessage(error.message)
+          : Option.isSome(error)
+            ? safeErrorMessage(error.value.message)
             : data.reason;
       const resultPreview = toolPreview(result, 720) ?? tool.resultPreview;
       changed ||=
