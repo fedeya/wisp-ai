@@ -4,10 +4,8 @@ import { Effect, Layer } from 'effect';
 import { routineEvents } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
-import * as PanelsAccess from '../../src/panels/agent-access.ts';
-import { PanelRepository } from '../../src/panels/repo.ts';
-import * as RoutinesAccess from '../../src/routines/agent-access.ts';
-import { RoutineRepository } from '../../src/routines/repo.ts';
+import { makeAgentAccess as makePanelsAccess, PanelRepository } from '#/panels';
+import { makeAgentAccess as makeRoutinesAccess, RoutineRepository } from '#/routines';
 import { newChat } from '#/chat';
 import { sessionState } from '../session-fixture.ts';
 
@@ -32,7 +30,7 @@ const capabilities = Layer.mock(CapabilitySettings, {
 it.effect('routines read for anyone and change for the player only', () => {
   const mutate = vi.fn<RoutineRepository['Service']['mutate']>(() => Effect.succeed([]));
   return Effect.gen(function* () {
-    const routines = yield* RoutinesAccess.make();
+    const routines = yield* makeRoutinesAccess();
     expect(yield* routines.manage('automatic', { operation: 'catalog' })).toMatchObject({
       events: routineEvents,
       interval: { minimumSeconds: 60, onlineOnly: true },
@@ -74,7 +72,7 @@ it.effect('panels save for the player only and list without their content', () =
   };
   const mutate = vi.fn<PanelRepository['Service']['mutate']>(() => Effect.succeed([panel]));
   return Effect.gen(function* () {
-    const panels = yield* PanelsAccess.make();
+    const panels = yield* makePanelsAccess();
     expect(yield* panels.manage('automatic', { operation: 'list' })).toEqual({
       panels: [{ id: 'goal', title: 'Goal', bindings: [], updatedAt: 1 }],
     });

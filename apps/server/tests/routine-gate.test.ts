@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { createRoutineGate, routineFingerprint } from '../src/routines/routine-gate.ts';
+import { createRoutineGate, routineFingerprint } from '#/routines';
 
 function context(xp: number, x = 0.5) {
   return {

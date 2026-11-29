@@ -32,16 +32,10 @@ import { simulatorHandlers } from './integrations/simulation/api.ts';
 import * as SimulationAccess from './integrations/simulation/agent-access.ts';
 import * as SimulationCharacter from './integrations/simulation/character.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
-import * as AgentMemoryAccess from './memory/agent-access.ts';
-import * as MemoryRepository from './memory/repo.ts';
+import * as Memory from '#/memory';
 import * as ProductImport from './migrations/product-json.ts';
-import * as PanelsAccess from './panels/agent-access.ts';
-import { panelHandlers } from './panels/api.ts';
-import * as Panels from './panels/repo.ts';
-import * as RoutinesAccess from './routines/agent-access.ts';
-import { routineHandlers } from './routines/api.ts';
-import * as Routines from './routines/repo.ts';
-import * as RoutineScheduler from './routines/scheduler.ts';
+import * as Panels from '#/panels';
+import * as Routines from '#/routines';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -142,10 +136,12 @@ const services = Layer.mergeAll(
   capabilitySettingsLayer,
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
-  MemoryRepository.layer.pipe(Layer.provide(sqlLayer)),
+  Memory.repositoryLayer.pipe(Layer.provide(sqlLayer)),
   Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
-  Routines.layer.pipe(Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom])),
-  Panels.layer.pipe(Layer.provide([sqlLayer, productImportLayer])),
+  Routines.repositoryLayer.pipe(
+    Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom]),
+  ),
+  Panels.repositoryLayer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Turns.agentHistoryLayer.pipe(Layer.provide([sqlLayer, appVersion])),
   Chats.chatRepositoryLayer().pipe(
     Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
@@ -177,9 +173,9 @@ const simulationCharacter = SimulationCharacter.layer.pipe(Layer.provide(Game.co
 /** What the agent's tools ask of the server, besides the reply presentation. */
 const agentPorts = Layer.mergeAll(
   Game.agentLayer.pipe(Layer.provide(Game.connectionLayer)),
-  AgentMemoryAccess.layer,
-  PanelsAccess.layer,
-  RoutinesAccess.layer,
+  Memory.agentLayer,
+  Panels.agentLayer,
+  Routines.agentLayer,
   Chats.titleLayer,
   TheWoWDB.agentLayer,
   WebSearch.agentLayer,
@@ -204,7 +200,7 @@ const transport = Game.transportLayer.pipe(
   Layer.provide([packets, Game.connectionLayer, WowBridge.layer.pipe(Layer.provide(wowPlatform))]),
 );
 // Closing stops the ticks once a routine that is running has finished.
-const scheduler = RoutineScheduler.layer.pipe(Layer.provide(turns));
+const scheduler = Routines.schedulerLayer.pipe(Layer.provide(turns));
 
 /**
  * The Desktop API on `port`, after `bridge.pid` is written. It stops before
@@ -223,8 +219,8 @@ const desktop = (port: number) =>
       WebSearch.searchHandlers,
       Models.modelHandlers,
       Mcp.mcpHandlers,
-      panelHandlers,
-      routineHandlers,
+      Panels.panelHandlers,
+      Routines.routineHandlers,
       simulatorHandlers,
       Game.appUpdateHandlers,
       Game.addonHandlers,
