@@ -11,8 +11,8 @@ export function errorMessage(error: unknown): string {
 }
 
 /**
- * Work the composition root still runs outside Effect failed. `cause` is what
- * it failed with, which `errorMessage` reports as before.
+ * Work a domain did for the Desktop API failed. `cause` is what it failed
+ * with, which `errorMessage` reports as it is.
  */
 export class HostOperationError extends Schema.TaggedError<HostOperationError>()(
   'HostOperationError',

@@ -9,17 +9,15 @@ import { moduleSpecifiers, readMarker, repositoryRoot } from './effect-migration
  * docs/effect-migration.md. A domain is a top-level folder of `src/`, or a
  * folder under `integrations/`. A domain with an `index.ts` has a door: other
  * domains import only that file, as `#/<domain>`. Every file in `platform/` is
- * a door of its own, imported as `#/platform/<name>`. Domains without a door
- * and the files at the `src/` root are not checked yet; they move later.
+ * a door of its own, imported as `#/platform/<name>`. The files at the `src/`
+ * root reach domains through their doors too. Domains without a door are not
+ * checked yet.
  */
 
 const sourceFolder = 'apps/server/src';
 
 /** The files at the `src/` root: the entry point and the layer graph, and nothing else. */
 const rootFiles = new Set(['main.ts', 'server.ts']);
-
-/** The composition root wires every domain's internals until phase 5 replaces it. */
-const compositionRoot = new Set(['main.ts', 'server.ts']);
 
 type SourceFile = {
   /** The path relative to `src/`, with `/` separators. */
@@ -124,7 +122,7 @@ const relativeDoorImports = (sources: readonly SourceFile[]) =>
 /** Only a domain's door is imported from outside it. */
 const privateImports = (sources: readonly SourceFile[]) =>
   crossDomainImports(sources)
-    .filter((edge) => edge.access.kind === 'private' && !compositionRoot.has(edge.from.file))
+    .filter((edge) => edge.access.kind === 'private')
     .map(
       (edge) =>
         `${describeImport(edge)}, a private file of ${edge.access.domain}/; import '${edge.access.specifier}' instead, exporting what you need from src/${edge.access.domain}/index.ts`,
