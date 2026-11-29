@@ -155,7 +155,7 @@ export interface Interface {
     key: string,
     toolName: string,
     input: Readonly<Record<string, unknown>>,
-    refuse: (tool: McpTool) => string | undefined,
+    refuse: (tool: McpTool) => Effect.Effect<string | undefined>,
     timeout?: Duration.Input,
   ) => Effect.Effect<McpCallResult, McpConfigurationError | McpConnectionError | McpVaultError>;
   /** Closes a server's connection; the next use opens a new one. */
@@ -481,7 +481,7 @@ const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options)
     key: string,
     toolName: string,
     input: Readonly<Record<string, unknown>>,
-    refuse: (tool: McpTool) => string | undefined,
+    refuse: (tool: McpTool) => Effect.Effect<string | undefined>,
     timeout?: Duration.Input,
   ) {
     const entry = yield* connected(key);
@@ -494,7 +494,7 @@ const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options)
     if (!tool) {
       return yield* new McpConfigurationError({ message: 'Unknown MCP tool' });
     }
-    const refusal = refuse(tool);
+    const refusal = yield* refuse(tool);
     if (refusal !== undefined) {
       return yield* new McpConfigurationError({ message: refusal });
     }

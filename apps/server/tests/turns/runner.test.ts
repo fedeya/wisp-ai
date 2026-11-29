@@ -183,7 +183,7 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     defaultModel: Effect.succeed(options.defaultModel ?? 'model'),
     accountBusy: Effect.sync(() => accountBusy()),
     modelFailures: options.modelFailures ?? new ModelFailures(),
-    isCustomMcpConnection: () => false,
+    isCustomMcpConnection: () => Effect.succeed(false),
     ...(options.idleTimeout ? { idleTimeout: options.idleTimeout } : {}),
   }).pipe(Scope.provide(scope), Effect.provide(services));
   // For the engine's callbacks, which run outside the test's Effect.

@@ -231,7 +231,7 @@ export interface TurnRunnerOptions {
   /** Why this turn's proxied model requests failed, as fixed categories. */
   readonly modelFailures: Pick<ModelFailures, 'since'>;
   /** The MCP connections the player added, whose tools telemetry keeps generic. */
-  readonly isCustomMcpConnection: (connection: string) => boolean;
+  readonly isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>;
   /** How long an admitted turn may go without engine activity; defaults to `TURN_IDLE_TIMEOUT`. */
   readonly idleTimeout?: Duration.Input;
 }

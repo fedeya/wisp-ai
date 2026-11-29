@@ -267,8 +267,11 @@ server.setRequestHandler(CallToolRequestSchema, async () => ({
           let readOnlySession = 'automatic';
           const list = modelTools({
             allowed: (name, tool) =>
-              name === 'test_server' && serverAllowed && (tool === undefined || toolsAllowed),
-            readOnly: (session) => session === readOnlySession,
+              Effect.sync(
+                () =>
+                  name === 'test_server' && serverAllowed && (tool === undefined || toolsAllowed),
+              ),
+            readOnly: (session) => Effect.sync(() => session === readOnlySession),
           });
           assert.strictEqual((yield* manager.save(input)).count, 2);
           assert.ok(!(yield* Ref.get(saved.config))?.includes('private-test-value'));
@@ -349,8 +352,8 @@ server.setRequestHandler(CallToolRequestSchema, async () => ({
           }),
         );
         const tools = yield* modelTools({
-          allowed: (name) => name === 'http_test',
-          readOnly: () => false,
+          allowed: (name) => Effect.succeed(name === 'http_test'),
+          readOnly: () => Effect.succeed(false),
         })('manual');
         assert.deepStrictEqual(
           tools.map((tool) => tool.name),
@@ -464,10 +467,10 @@ describe('McpManager connections', () => {
           const [tools, data] = yield* Effect.all(
             [
               modelTools({
-                allowed: (_server, tool) => tool !== 'market_value',
-                readOnly: () => true,
+                allowed: (_server, tool) => Effect.succeed(tool !== 'market_value'),
+                readOnly: () => Effect.succeed(true),
               })('manual'),
-              Everloot.read(manager, 'item_categories', { quality: 'rare' }, () => true),
+              Everloot.read(manager, 'item_categories', { quality: 'rare' }, Effect.succeed(true)),
             ],
             { concurrency: 'unbounded' },
           );
@@ -605,7 +608,7 @@ describe('McpManager connections', () => {
         const manager = yield* McpManager.Service;
         yield* manager.load();
         const call = yield* Effect.forkChild(
-          Effect.flip(manager.call('test_server', 'lookup', {}, () => undefined)),
+          Effect.flip(manager.call('test_server', 'lookup', {}, () => Effect.succeed(undefined))),
         );
         yield* Deferred.await(connection.calling);
         yield* manager.disconnect('test_server');
