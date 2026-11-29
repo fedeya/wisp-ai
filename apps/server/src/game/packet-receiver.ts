@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { SessionState, type AccountModel, type MemoryView, type Session } from '#/session';
+import { replaceChat, SessionState } from '#/session';
+import type { AccountModel, Chat, MemoryView, Message, Session } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
 import type { ModelCatalog, ModelConnections } from '#/models';
 import type { RoutineRepository } from '../routines/repo.ts';
@@ -26,6 +27,7 @@ import {
   promoteChat,
   isWorking,
   settleTurn,
+  reviseReplyMessage,
 } from '#/chat';
 import type { CharacterProfile } from '#/chat';
 import { errorMessage } from '#/platform/errors';
@@ -92,11 +94,15 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
   const now = deps.now ?? Date.now;
   let activeSeenAt = 0;
   // Staged: the packet that asks for the chat tells the subscribers.
-  const createChat = Effect.fnUntraced(function* (id: string) {
-    const chat = newChat(id, (yield* session.get).activeTransport);
+  const createChat = Effect.fnUntraced(function* (id: string, fields: Partial<Chat> = {}) {
+    const chat: Chat = { ...newChat(id, (yield* session.get).activeTransport), ...fields };
     yield* session.stage((state) => ({ ...state, chats: [...state.chats, chat] }));
     return chat;
   });
+  /** A quick question's chat: shown inline, and named without asking the model. */
+  const inline = { inline: true, title: 'Quick question', titleGenerated: true };
+  /** The chat `id` as the session holds it now. */
+  const chatNow = (id: string) => Effect.map(session.get, (state) => chatFor(state, id));
   return Effect.fnUntraced(function* receive(packet: GameEvent) {
     const receivedAt = now();
     const before = yield* session.get;
@@ -128,7 +134,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         (chat) => chat.owner === before.activeTransport && isWorking(chat),
       )) {
         yield* turns.interrupt(chat);
-        settleTurn(chat, 'interrupted');
+        yield* session.stageChat(chat.id, (chat) => settleTurn(chat, 'interrupted'));
       }
       const transportSession = packet.session;
       yield* session.stage((state) => ({
@@ -205,36 +211,42 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (!chat) {
         return;
       }
+      const id = chat.id;
       if (packet.data.inline && !chat.messages.length) {
-        chat.inline = true;
-        chat.title = 'Quick question';
-        chat.titleGenerated = true;
-        yield* session.stage((state) => ({ ...state, inlineChat: chat.id }));
+        yield* session.stage((state) => ({
+          ...replaceChat(state, id, (chat) => ({ ...chat, ...inline }))[1],
+          inlineChat: id,
+        }));
       }
       const requestId = packet.requestId;
       const input = packet.data;
       void (async () => {
         let available: readonly AccountModel[] | undefined;
+        let fields: Partial<Chat> = {};
         try {
           if (isWorking(chat)) {
             throw Error('Wait for this reply before changing model settings.');
           }
           const loaded = await runPromise(models.models);
-          if (isWorking(chat)) {
+          if (isWorking((await runPromise(chatNow(id))) ?? chat)) {
             throw Error('Wait for this reply before changing model settings.');
           }
           const selected = Result.getOrThrow(chooseChatModel(loaded, input.model, input.effort));
           // The chat keeps its agent session: the agent replays each message's
           // provider-native data only to the model that wrote it.
-          chat.modelSettings = selected;
-          chat.modelError = undefined;
+          fields = { modelSettings: selected, modelError: undefined };
           available = loaded;
         } catch (error) {
-          chat.modelError = errorMessage(error);
+          fields = { modelError: errorMessage(error) };
         } finally {
-          chat.modelRequestId = requestId;
           const modelCatalog = available;
-          runFork(session.update((state) => (modelCatalog ? { ...state, modelCatalog } : state)));
+          const edit = { ...fields, modelRequestId: requestId };
+          runFork(
+            session.update((state) => {
+              const [, next] = replaceChat(state, id, (chat) => ({ ...chat, ...edit }));
+              return modelCatalog ? { ...next, modelCatalog } : next;
+            }),
+          );
         }
       })();
       return;
@@ -365,8 +377,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (packet.type === 'dismiss_tip' && packet.chat) {
       const chat = chatFor(yield* session.get, packet.chat);
       if (chat?.proactive) {
-        chat.dismissed = true;
-        yield* session.commit;
+        yield* session.updateChat(chat.id, (chat) => ({ ...chat, dismissed: true }));
       }
       return;
     }
@@ -384,13 +395,9 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         return;
       }
       const id = packet.chat || 'panel-' + randomUUID();
-      let chat = chatFor(yield* session.get, id);
-      if (!chat) {
-        chat = yield* createChat(id);
-        chat.inline = true;
-        chat.title = panel.title;
-        chat.titleGenerated = true;
-      }
+      const chat =
+        chatFor(yield* session.get, id) ??
+        (yield* createChat(id, { inline: true, title: panel.title, titleGenerated: true }));
       // Told before the turn starts, which tells them again in the same go.
       yield* session.update((state) => ({ ...state, inlineChat: id }));
       yield* turns.start({
@@ -419,13 +426,20 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       ) {
         return;
       }
+      /** Tells the player `text` in the chat, as a system message. */
+      const notify = (text: string) =>
+        runFork(
+          session.updateChat(chat.id, (chat) => ({
+            ...chat,
+            messages: [...chat.messages, { role: 'system', text }],
+          })),
+        );
       void (async () => {
         if (node.action.kind === 'ask') {
           const values = selectionValues(message!.ui || [], packet.values);
           if (!values) {
             // Reported as the catch below reports a failure.
-            chat.messages.push({ role: 'system', text: 'Invalid panel input' });
-            runFork(session.commit);
+            notify('Invalid panel input');
             return;
           }
           await runPromise(
@@ -442,7 +456,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             throw new Error('This tool is disabled in Settings');
           }
           const identity = characterIdentity(packet.context);
-          if (identity && chat.characterKey && identity !== chat.characterKey) {
+          const { characterKey } = (await runPromise(chatNow(chat.id))) ?? chat;
+          if (identity && characterKey && identity !== characterKey) {
             throw new Error('Character identity changed; ask again for this character');
           }
           const id = randomUUID();
@@ -451,10 +466,11 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             args: undo
               ? { transactionId: node.action.transactionId }
               : { operation: 'apply', transactionId: node.action.transactionId },
-            expectedCharacter: expectedCharacter(identity ?? chat.characterKey),
+            expectedCharacter: expectedCharacter(identity ?? characterKey),
           };
-          chat.status = 'working';
-          runFork(session.commit);
+          runFork(session.updateChat(chat.id, (chat) => ({ ...chat, status: 'working' })));
+          // What the result leaves in the chat; it settles as done however the action ends.
+          let applied: ((chat: Chat) => Chat) | undefined;
           try {
             const result = await runPromise(
               session.get.pipe(
@@ -467,7 +483,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
                 ),
               ),
             );
-            chat.lastUIResult = result;
             const value = result as {
               status?: string;
               data?: {
@@ -476,36 +491,51 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
               };
               error?: string;
             };
-            chat.messages.push({
+            const outcome = {
               id: 'settings-' + id,
-              role: 'system',
+              role: 'system' as const,
               text:
                 value.status === 'completed' && value.data?.verified
                   ? undo
                     ? 'Settings restored.'
                     : 'Settings applied. You can undo these changes.'
                   : 'Settings were not applied: ' + (value.error || 'Verification failed.'),
-            });
-            if (!undo && value.status === 'completed' && value.data?.verified) {
-              const undoId = node.id.slice(0, 55) + '_undo';
-              if (!message!.ui!.some((n) => n.id === undoId)) {
-                message!.ui!.push({
-                  id: undoId,
-                  parent: node.parent,
-                  kind: 'button',
-                  label: 'Undo changes',
-                  action: { kind: 'undo_settings', transactionId: node.action.transactionId },
-                });
-              }
-            }
+            };
+            const undoId = node.id.slice(0, 55) + '_undo';
+            const undoNode = {
+              id: undoId,
+              parent: node.parent,
+              kind: 'button' as const,
+              label: 'Undo changes',
+              action: { kind: 'undo_settings' as const, transactionId: node.action.transactionId },
+            };
+            // The applied settings can be undone from the message that applied them.
+            const offerUndo = (message: Message): Message =>
+              message.ui?.some((n) => n.id === undoId)
+                ? message
+                : { ...message, ui: [...(message.ui ?? []), undoNode] };
+            const undoable = !undo && value.status === 'completed' && value.data?.verified;
+            applied = (chat) => {
+              const index = chat.messages.findIndex((m) => m.id === packet.messageId);
+              const target = chat.messages[index];
+              const messages =
+                undoable && target
+                  ? chat.messages.with(index, reviseReplyMessage(target, offerUndo))
+                  : chat.messages;
+              return { ...chat, lastUIResult: result, messages: [...messages, outcome] };
+            };
           } finally {
-            chat.status = 'done';
-            runFork(session.commit);
+            runFork(
+              session.updateChat(chat.id, (chat) => ({
+                ...(applied ? applied(chat) : chat),
+                status: 'done',
+              })),
+            );
           }
         }
       })().catch((error) => {
-        chat.messages.push({ role: 'system', text: error.message });
-        runFork(session.commit);
+        const text: string = error.message;
+        notify(text);
       });
       return;
     }
@@ -516,13 +546,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       packet.text.length <= 16000 &&
       !(yield* session.get).deletedChatIds.has(packet.chat)
     ) {
-      let chat = chatFor(yield* session.get, packet.chat);
-      if (!chat) {
-        chat = yield* createChat(packet.chat);
-        chat.inline = true;
-        chat.title = 'Quick question';
-        chat.titleGenerated = true;
-      }
+      const chat =
+        chatFor(yield* session.get, packet.chat) ?? (yield* createChat(packet.chat, inline));
       if (!chat.inline) {
         return;
       }
@@ -540,8 +565,12 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (packet.type === 'promote_inline' && packet.chat) {
       const chat = chatFor(yield* session.get, packet.chat);
       if (chat?.inline) {
-        promoteChat(chat);
-        yield* session.update((state) => ({ ...state, activeChat: chat.id, inlineChat: '' }));
+        const id = chat.id;
+        yield* session.update((state) => ({
+          ...replaceChat(state, id, promoteChat)[1],
+          activeChat: id,
+          inlineChat: '',
+        }));
       }
       return;
     }
@@ -635,6 +664,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (removed) {
         yield* turns.interrupt(removed);
       }
+      // The session the interrupted turn left the chat on.
+      const ended = (yield* chatNow(deleted)) ?? removed;
       const nextChat = packet.nextChat;
       yield* session.update((state) => {
         const chats = state.chats.filter((c) => c.id !== deleted);
@@ -645,7 +676,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           activeChat: resumeChat(chats, nextChat)?.id || '',
         };
       });
-      endSession(engine, removed?.agentSession);
+      endSession(engine, ended?.agentSession);
       return;
     }
     if (
@@ -678,12 +709,19 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       typeof packet.text === 'string' &&
       packet.text.length <= 16000
     ) {
-      const chat = chatFor(yield* session.get, chatId);
+      const found = chatFor(yield* session.get, chatId);
+      // A routine's run becomes a conversation of its own once the player answers it.
+      const chat =
+        found?.routineId && found.status !== 'working'
+          ? Option.getOrUndefined(
+              yield* session.stageChat(chatId, (chat) => ({
+                ...chat,
+                proactive: false,
+                dismissed: true,
+              })),
+            )
+          : found;
       if (chat) {
-        if (chat.routineId && chat.status !== 'working') {
-          chat.proactive = false;
-          chat.dismissed = true;
-        }
         yield* turns.start({
           chat,
           text: packet.text,
@@ -708,7 +746,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       const chat = chatFor(yield* session.get, chatId);
       if (chat) {
         if (chat.status !== 'working') {
-          openChat(chat);
+          yield* session.stageChat(chat.id, (chat) => openChat(chat));
         }
       }
     }

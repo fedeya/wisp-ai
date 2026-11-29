@@ -15,7 +15,7 @@ import {
 import { PresentationFailed } from '#/turns';
 import { newChat, ReplyProjection } from '#/chat';
 import type { Chat } from '#/session';
-import { sessionState } from '../session-fixture.ts';
+import { currentChat, sessionState } from '../session-fixture.ts';
 
 const workingChat = (proactive = false): Chat => ({
   ...newChat('chat', 'addon'),
@@ -54,7 +54,7 @@ it.effect('a tool call needs the working chat of its session on the live connect
     expect(yield* refusal('eve')).toBe('No active connection for this character');
     // A call detached from the game, such as a hypothetical simulation, needs no live connection.
     expect(yield* agentChat(session, 'eve', { detached: true })).toBe(chat);
-    chat.status = 'done';
+    yield* session.updateChat(chat.id, (chat) => ({ ...chat, status: 'done' }));
     expect(yield* refusal('eve', { detached: true })).toBe(
       'No active connection for this character',
     );
@@ -111,10 +111,14 @@ it.effect('a finishing call runs to the end after its caller stops waiting', () 
 
 it.effect('presentations reach the running turn of the session’s chat only', () =>
   Effect.gen(function* () {
-    const chat = newChat('presentation', 'addon');
-    chat.status = 'working';
-    chat.agentSession = 'eve';
+    const chat: Chat = {
+      ...newChat('presentation', 'addon'),
+      status: 'working',
+      agentSession: 'eve',
+    };
     const session = sessionState({ ...initialSession([chat]), activeTransport: 'addon' });
+    /** Stores what `f` makes of the chat, as the turn does with its projection. */
+    const edit = (f: (chat: Chat) => Chat) => session.updateChat(chat.id, f);
     const projection = new ReplyProjection();
     const presented: string[] = [];
     const reply = yield* makeAgentPresentation((_chat, callId, input) =>
@@ -124,7 +128,7 @@ it.effect('presentations reach the running turn of the session’s chat only', (
       ),
     ).pipe(Effect.provideService(SessionState, session));
     const input = presentation({ references: { nova: { kind: 'spell', id: 122, label: 'Nova' } } });
-    yield* Effect.addFinalizer(() => Effect.sync(() => projection.finish()));
+    yield* Effect.addFinalizer(() => edit((chat) => projection.finish(chat)));
 
     expect(yield* failureText(reply.present('other', 'one', input))).toBe(
       'No active connection for this character',
@@ -135,11 +139,11 @@ it.effect('presentations reach the running turn of the session’s chat only', (
     );
     yield* session.update((state) => ({ ...state, activeTransport: 'addon' }));
     expect(presented).toEqual([]);
-    projection.requestPresentation(chat, 'one');
+    yield* edit((chat) => projection.requestPresentation(chat, 'one'));
     const accepted = yield* reply.present('eve', 'one', input);
     expect(accepted).toEqual(input);
-    projection.settlePresentation('one', accepted, true);
-    projection.requestPresentation(chat, 'two');
+    yield* edit((chat) => projection.settlePresentation(chat, 'one', accepted, true));
+    yield* edit((chat) => projection.requestPresentation(chat, 'two'));
     expect(
       yield* failureText(
         reply.present(
@@ -149,7 +153,8 @@ it.effect('presentations reach the running turn of the session’s chat only', (
         ),
       ),
     ).toContain('already identifies something else');
-    expect(chat.messages[0]?.references?.nova).toMatchObject({ id: 122 });
-    expect(chat.activity).toEqual([]);
+    const shown = currentChat(session, chat.id);
+    expect(shown?.messages[0]?.references?.nova).toMatchObject({ id: 122 });
+    expect(shown?.activity).toEqual([]);
   }).pipe(Effect.scoped),
 );

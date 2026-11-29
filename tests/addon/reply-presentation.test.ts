@@ -7,10 +7,11 @@ import { replyContent } from '../../apps/server/src/chat/replies/content.ts';
 import { createLuaRuntime } from './lua-runtime.ts';
 
 test('Eve presentation parts reach the shared Lua view with source, order and reference identity intact', async () => {
-  const chat = newChat('presentation', 'offline');
+  let chat = newChat('presentation', 'offline');
   const projection = new ReplyProjection();
-  const emit = (type: string, data: Record<string, unknown>) =>
-    applyEvent(chat, { type, data }, projection);
+  const emit = (type: string, data: Record<string, unknown>) => {
+    chat = applyEvent(chat, { type, data }, projection).chat;
+  };
   const before =
     '# Antes\n\n~~~text\n[[ref:example]]\n~~~\n\nA|B\n---|---\n' + '[[ref:nova]]|20\n'.repeat(25);
   const after = '**Después** \\[[ref:escaped]]';

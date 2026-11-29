@@ -35,9 +35,10 @@ export const routineHandlers = HttpApiBuilder.group(
           if (isWorking(chat)) {
             return yield* new DesktopRequestError({ message: 'Wait for the routine to finish' });
           }
-          yield* Effect.sync(() => openChat(chat));
+          const openedAt = yield* Clock.currentTimeMillis;
+          yield* session.stageChat(run.id, (chat) => openChat(chat, openedAt));
           const routineCommand = { seq: yield* Clock.currentTimeMillis, id: run.id };
-          // Also tells the subscribers that the chat was opened in place.
+          // Also tells the subscribers that the chat was opened.
           yield* session.update((current) => ({ ...current, activeChat: run.id, routineCommand }));
           return { ok: true } as const;
         }).pipe(Effect.mapError(refused)),

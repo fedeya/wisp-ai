@@ -37,6 +37,30 @@ export function showReplyPreview(
   previews.set(message, { kind: 'shown', message: preview, presentation });
 }
 
+/** Keeps the preview of `from` for `to`, the message that replaces it in its chat. */
+export function carryReplyPreview(from: Message, to: Message) {
+  const preview = previews.get(from);
+  if (preview) {
+    previews.set(to, preview);
+  }
+}
+
+/**
+ * The reply message as `f` changes it after its turn, such as a button the
+ * player's action adds. A shown preview changes the same way, as the copy it
+ * holds shared the message's arrays when they were edited in place.
+ */
+export function reviseReplyMessage(message: Message, f: (message: Message) => Message): Message {
+  const next = f(message);
+  const preview = previews.get(message);
+  if (preview?.kind === 'shown') {
+    previews.set(next, { ...preview, message: f(preview.message) });
+  } else if (preview) {
+    previews.set(next, preview);
+  }
+  return next;
+}
+
 /** The presentation the reply message's preview is creating, if any. */
 export function replyPresentationProgress(message: Message) {
   const preview = previews.get(message);

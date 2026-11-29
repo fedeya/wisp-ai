@@ -2,21 +2,39 @@ import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { applyEvent } from '../src/chat/events.ts';
+import type { EngineEvent } from '@wisp/agent/engine';
 import type { Chat } from '#/session';
 import { rebuildHistory } from '../src/chat/history.ts';
 import { settleTurn } from '../src/chat/chat-lifecycle.ts';
-test('UI gets tool states and final text, never hidden reasoning', () => {
-  const chat: Chat = {
+
+/** A chat whose events apply as the turn runner stores them. */
+function turn(fields: Partial<Chat> = {}) {
+  let chat: Chat = {
     id: 'test',
     owner: 'game',
     title: 'test',
     status: 'working',
     messages: [],
     activity: [],
+    ...fields,
   };
+  return {
+    get chat() {
+      return chat;
+    },
+    edit(f: (chat: Chat) => Chat) {
+      chat = f(chat);
+    },
+    apply(event: EngineEvent, parts: ReplyProjection) {
+      chat = applyEvent(chat, event, parts).chat;
+    },
+  };
+}
+
+test('UI gets tool states and final text, never hidden reasoning', () => {
+  const t = turn();
   const parts = new ReplyProjection();
-  applyEvent(
-    chat,
+  t.apply(
     {
       type: 'call.requested',
       data: {
@@ -27,26 +45,23 @@ test('UI gets tool states and final text, never hidden reasoning', () => {
     },
     parts,
   );
-  assert.equal(chat.activity[0].status, 'running');
-  assert.equal(chat.messages[0].tool?.inputPreview, '{"sections":["spells"]}');
-  applyEvent(
-    chat,
+  assert.equal(t.chat.activity[0].status, 'running');
+  assert.equal(t.chat.messages[0].tool?.inputPreview, '{"sections":["spells"]}');
+  t.apply(
     {
       type: 'call.settled',
       data: { callId: '1', outcome: 'completed', output: 'Spells: ' + '❄️'.repeat(400) },
     },
     parts,
   );
-  applyEvent(
-    chat,
+  t.apply(
     {
       type: 'content.completed',
       data: { partId: 'r', kind: 'reasoning', phase: 'narration', value: 'private' },
     },
     parts,
   );
-  applyEvent(
-    chat,
+  t.apply(
     {
       type: 'content.completed',
       data: {
@@ -58,6 +73,7 @@ test('UI gets tool states and final text, never hidden reasoning', () => {
     },
     parts,
   );
+  const { chat } = t;
   assert.equal(chat.activity[0].status, 'completed');
   assert.equal(chat.messages.length, 2);
   assert.equal(chat.messages[0].role, 'tool');
@@ -67,17 +83,9 @@ test('UI gets tool states and final text, never hidden reasoning', () => {
   assert.equal(chat.messages[1].text, 'Ya conocés Nova de Escarcha.');
 });
 test('tool calls stay in chronological history across subsequent turns', () => {
-  const chat: Chat = {
-    id: 'test',
-    owner: 'game',
-    title: 'test',
-    status: 'working',
-    messages: [{ role: 'user', text: 'first' }],
-    activity: [],
-  };
+  const t = turn({ messages: [{ role: 'user', text: 'first' }] });
   const parts = new ReplyProjection();
-  applyEvent(
-    chat,
+  t.apply(
     {
       type: 'call.requested',
       data: { callId: 'first-tool', capability: { name: 'query_character', kind: 'tool' } },
@@ -85,12 +93,11 @@ test('tool calls stay in chronological history across subsequent turns', () => {
     parts,
   );
   assert.equal(
-    chat.messages.at(-1)?.role,
+    t.chat.messages.at(-1)?.role,
     'tool',
     'the invocation is visible before any final answer',
   );
-  applyEvent(
-    chat,
+  t.apply(
     {
       type: 'content.completed',
       data: {
@@ -102,10 +109,12 @@ test('tool calls stay in chronological history across subsequent turns', () => {
     },
     parts,
   );
-  chat.activity = [];
-  chat.messages.push({ role: 'user', text: 'second' });
-  applyEvent(
-    chat,
+  t.edit((chat) => ({
+    ...chat,
+    activity: [],
+    messages: [...chat.messages, { role: 'user', text: 'second' }],
+  }));
+  t.apply(
     {
       type: 'content.completed',
       data: {
@@ -118,10 +127,10 @@ test('tool calls stay in chronological history across subsequent turns', () => {
     new ReplyProjection(),
   );
   assert.deepEqual(
-    chat.messages.map((m) => m.role),
+    t.chat.messages.map((m) => m.role),
     ['user', 'tool', 'assistant', 'user', 'assistant'],
   );
-  assert.equal(chat.messages[1].tool?.name, 'query_character');
+  assert.equal(t.chat.messages[1].tool?.name, 'query_character');
 });
 test('new-format event history reconstructs historical tool calls without duplicating user messages', () => {
   const chat: Chat = {
@@ -160,34 +169,25 @@ test('new-format event history reconstructs historical tool calls without duplic
 });
 
 test('a turn that stops mid-call leaves no call running', () => {
-  const chat: Chat = {
-    id: 'test',
-    owner: 'game',
-    title: 'test',
-    status: 'working',
-    messages: [],
-    activity: [],
-  };
+  const t = turn();
   const parts = new ReplyProjection();
   for (const callId of ['done', 'open']) {
-    applyEvent(
-      chat,
+    t.apply(
       { type: 'call.requested', data: { callId, capability: { name: 'search' }, input: {} } },
       parts,
     );
   }
-  applyEvent(
-    chat,
+  t.apply(
     { type: 'call.settled', data: { callId: 'done', outcome: 'completed', output: 'ok' } },
     parts,
   );
-  settleTurn(chat, 'interrupted');
+  const settled = settleTurn(t.chat, 'interrupted');
   assert.deepEqual(
-    chat.activity.map((call) => call.status),
+    settled.activity.map((call) => call.status),
     ['completed', 'cancelled'],
   );
   assert.deepEqual(
-    chat.messages.map((message) => message.tool?.status),
+    settled.messages.map((message) => message.tool?.status),
     ['completed', 'cancelled'],
   );
 });

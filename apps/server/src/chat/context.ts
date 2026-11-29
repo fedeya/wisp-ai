@@ -123,9 +123,10 @@ export class TurnContextCache {
   }
 }
 
-type QuestOwner = Pick<Chat, 'owner' | 'characterKey'>;
-const turnQuests = new WeakMap<
-  QuestOwner,
+type QuestOwner = Pick<Chat, 'id' | 'owner' | 'characterKey'>;
+/** Each chat's quest log from the turn it runs, by chat id: a chat is replaced, not edited. */
+const turnQuests = new Map<
+  string,
   {
     owner: string;
     identity: string;
@@ -137,7 +138,7 @@ const turnQuests = new WeakMap<
 // Readings stay in server memory, separate from prompts and persisted chats.
 // A new turn always replaces its reading, even when the snapshot is missing.
 export function rememberTurnQuests(chat: QuestOwner, context: unknown) {
-  turnQuests.delete(chat);
+  turnQuests.delete(chat.id);
   const input = record(context),
     identity = characterIdentity(input);
   const summary = decodeQuestSummary(record(input.sections).quests);
@@ -148,7 +149,7 @@ export function rememberTurnQuests(chat: QuestOwner, context: unknown) {
     Option.isSome(summary) &&
     !summary.value.data.truncated
   ) {
-    turnQuests.set(chat, {
+    turnQuests.set(chat.id, {
       owner: chat.owner,
       identity,
       capturedAt: input.capturedAt,
@@ -167,7 +168,7 @@ export const queryCharacterSections = Effect.fnUntraced(function* <E, R>(
   query: (sections: string[]) => Effect.Effect<Record<string, unknown>, E, R>,
   refresh = false,
 ) {
-  const cached = turnQuests.get(chat);
+  const cached = turnQuests.get(chat.id);
   const requested = [...new Set(sections)];
   if (
     refresh ||
@@ -296,7 +297,7 @@ export function turnInput(
   };
 }
 /** The turn with the chat's recent visible messages, for a session that starts mid-chat. */
-export function withConversationHistory(input: TurnInput, messages: Message[]): TurnInput {
+export function withConversationHistory(input: TurnInput, messages: readonly Message[]): TurnInput {
   const currentUser = messages.findLastIndex((message) => message.role === 'user');
   const history = messages
     .slice(0, currentUser < 0 ? messages.length : currentUser)

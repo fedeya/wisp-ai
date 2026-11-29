@@ -33,9 +33,7 @@ export const make = Effect.fnUntraced(function* () {
     if (!title) {
       return yield* new ToolCallRefused({ message: 'A conversation title is required' });
     }
-    chat.title = title;
-    chat.titleGenerated = true;
-    yield* session.commit;
+    yield* session.updateChat(chat.id, (chat) => ({ ...chat, title, titleGenerated: true }));
     return { title };
   });
 

@@ -23,6 +23,7 @@ import { Lifecycle, layer as lifecycleLayer } from '#/platform/lifecycle';
 import { serverLogging } from '#/platform/logger';
 import { GamePackets } from '#/game';
 import { SessionState } from '#/session';
+import type { Chat } from '#/session';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
 import { statusSchema } from '@wisp/protocol/desktop';
@@ -259,11 +260,17 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
       models: [{ id: 'local', contextWindow: 64000 }],
     });
     server.receive(gameEvent({ type: 'hello', session: 'live', seq: 1, at: 1 }));
-    const chat = newChat('search-chat', 'live');
-    chat.agentSession = 'eve-search';
-    chat.status = 'working';
-    chat.modelSettings = { model: `connection:${id}:local`, effort: 'provider-default' };
-    Effect.runSync(server.session.update((state) => ({ ...state, chats: [...state.chats, chat] })));
+    const chat: Chat = {
+      ...newChat('search-chat', 'live'),
+      agentSession: 'eve-search',
+      status: 'working',
+      modelSettings: { model: `connection:${id}:local`, effort: 'provider-default' },
+    };
+    const { session } = server;
+    Effect.runSync(session.update((state) => ({ ...state, chats: [...state.chats, chat] })));
+    /** The chat's turn settles or starts again, as the turn runner leaves it. */
+    const setStatus = (status: Chat['status']) =>
+      Effect.runSync(session.stageChat(chat.id, (chat) => ({ ...chat, status })));
     // The agent's web search tool, as the in-process agent calls it.
     const { agentPorts } = server;
     // The model the in-process agent reads for the chat's session.
@@ -284,9 +291,9 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
       status: 'available',
       provider: 'Exa',
     });
-    chat.status = 'done';
+    setStatus('done');
     await desktop('/search/save', { provider: 'auto', apiKey: 'private-exa-key' });
-    chat.status = 'working';
+    setStatus('working');
     expect((await selected()).webSearchAvailable).toBe(true);
     const result = await search({
       query: 'Frost Nova',
@@ -313,7 +320,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
       contents: { text: { maxCharacters: 6000 } },
     });
     expect(exa).toHaveBeenCalledTimes(2);
-    chat.status = 'done';
+    setStatus('done');
     const status = await desktop('/status');
     expect(status.auth.status).toBe('signed_out');
     expect(status.search).toEqual({ provider: 'auto', hasExaKey: true });
@@ -322,7 +329,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
       'private-exa-key',
     );
     await desktop('/search/remove-exa', {});
-    chat.status = 'working';
+    setStatus('working');
     expect((await selected()).webSearchAvailable).toBe(true);
   } finally {
     await server?.stop();
@@ -345,12 +352,12 @@ test('the assembled runtime serves validated status, receives packets, persists 
     expect(decodeStatus(await response.json()).auth.status).toBe('signed_out');
     server.receive(gameEvent({ type: 'hello', session: 'test', seq: 1, at: 1 }));
     server.receive(gameEvent({ type: 'new', session: 'test', chat: 'chat', seq: 2, at: 2 }));
-    Effect.runSync(server.session.get)
-      .chats.find((chat) => chat.id === 'chat')!
-      .messages.push({
-        role: 'user',
-        text: 'Hello',
-      });
+    Effect.runSync(
+      server.session.stageChat('chat', (chat) => ({
+        ...chat,
+        messages: [...chat.messages, { role: 'user', text: 'Hello' }],
+      })),
+    );
     server.receive(gameEvent({ type: 'new', session: 'test', chat: 'draft', seq: 3, at: 3 }));
     await server.stop();
     const saved = await Effect.runPromise(

@@ -98,7 +98,10 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
   it.effect('message identities survive edits, insertion, reordering, deletion and reopening', () =>
     Effect.gen(function* () {
       const file = yield* temporaryDatabase;
-      const chat = history();
+      let chat = history();
+      const edit = (messages: (messages: Chat['messages']) => Chat['messages']) => {
+        chat = { ...chat, messages: messages(chat.messages) };
+      };
       const rows = () =>
         inspect(file, (db) => db.prepare('SELECT id,text FROM messages ORDER BY position').all());
       const before = yield* withChats(file, (store) =>
@@ -106,10 +109,18 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
           yield* store.load;
           yield* store.save([chat]);
           const before = rows();
-          const [first] = chat.messages;
-          if (first) first.text = 'Edited';
-          chat.messages.reverse();
-          chat.messages.splice(1, 0, { role: 'user', text: 'Inserted' });
+          // An edit is a new message object, which keeps the storage ID of its place.
+          edit((messages) =>
+            messages.map((message, index) =>
+              index === 0 ? { ...message, text: 'Edited' } : message,
+            ),
+          );
+          yield* store.save([chat]);
+          expect(rows().map((r) => r.id)).toEqual(before.map((r) => r.id));
+          edit((messages) => {
+            const [last, ...earlier] = [...messages].reverse();
+            return last ? [last, { role: 'user', text: 'Inserted' }, ...earlier] : messages;
+          });
           yield* store.save([chat]);
           const changed = rows();
           expect(changed.map((r) => r.id)).toEqual([
@@ -121,10 +132,13 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
           ]);
           const stable = changed.map((r) => r.id);
           // New object wrappers with identical content retain the same storage IDs.
-          chat.messages = JSON.parse(JSON.stringify(chat.messages));
+          edit((messages) => {
+            const copy: Chat['messages'] = JSON.parse(JSON.stringify(messages));
+            return copy;
+          });
           yield* store.save([chat]);
           expect(rows().map((r) => r.id)).toEqual(stable);
-          chat.messages.splice(1, 1);
+          edit((messages) => messages.filter((_, index) => index !== 1));
           yield* store.save([chat]);
           return before;
         }),
@@ -159,10 +173,11 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
       expect(shared.agentSession).toBeUndefined();
       expect(shared.modelSettings).toBeUndefined();
       expect(shared.lastUIResult).toBeUndefined();
-      shared.agentSession = 'b-session';
-      shared.owner = 'b-game';
-      shared.modelSettings = { model: 'b-model', effort: 'low' };
-      yield* b.save(remote);
+      const settings = { model: 'b-model', effort: 'low' };
+      yield* b.save([
+        { ...shared, agentSession: 'b-session', owner: 'b-game', modelSettings: settings },
+        ...remote.slice(1),
+      ]);
       const again = yield* loadAs(file, 'a');
       expect(again[0]?.agentSession).toBe('private-session');
       expect(again[0]?.modelSettings).toEqual(chat.modelSettings);
@@ -170,12 +185,15 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
       expect(inspect(file, (db) => db.prepare('SELECT revision FROM chats').get()?.revision)).toBe(
         0,
       );
-      chat.messages.push({ role: 'assistant', text: 'New shared history' });
-      yield* a.save([chat]);
+      const extended: Chat = {
+        ...chat,
+        messages: [...chat.messages, { role: 'assistant', text: 'New shared history' }],
+      };
+      yield* a.save([extended]);
       const refreshed = yield* loadAs(file, 'b');
       expect(refreshed[0]?.agentSession).toBeUndefined();
-      expect(refreshed[0]?.modelSettings).toEqual(shared.modelSettings);
-      expect(refreshed[0]?.messages).toEqual(chat.messages);
+      expect(refreshed[0]?.modelSettings).toEqual(settings);
+      expect(refreshed[0]?.messages).toEqual(extended.messages);
       yield* a.save([]);
       expect(chatInstances()).toBe(0);
     }),

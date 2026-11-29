@@ -10,7 +10,7 @@ import { SnapshotGate } from '@wisp/wow-bridge/snapshots';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
-import type { AccountModel } from '#/session';
+import type { AccountModel, Chat } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
@@ -25,7 +25,7 @@ import {
 } from '#/models';
 import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
-import { sessionState } from '../session-fixture.ts';
+import { currentChat, sessionState } from '../session-fixture.ts';
 
 type ChatTelemetry = Parameters<UsageTelemetry['Service']['chat']>[0];
 
@@ -189,15 +189,29 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   // For the engine's callbacks, which run outside the test's Effect.
   const testContext = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(testContext);
+  // The chat as a turn last left it, for a chat the session dropped.
+  let left: Chat = chat;
   return {
-    chat,
+    /** The chat as the session holds it, or as its turn left it once deleted. */
+    get chat(): Chat {
+      left = currentChat(session, chat.id) ?? left;
+      return left;
+    },
+    /** Stores what `f` makes of the chat, as another part of Wisp would. */
+    edit: (f: (chat: Chat) => Chat) => session.stageChat(chat.id, f),
     session,
     turns,
     runPromise,
     runFork: Effect.runForkWith(testContext),
     runSync: Effect.runSyncWith(testContext),
     run: (input: string, messageId?: string, context?: unknown) =>
-      turns.run({ chat, text: input, messageId, context }),
+      turns.run({ chat, text: input, messageId, context }).pipe(
+        Effect.flatMap((chat) =>
+          Effect.sync(() => {
+            left = chat;
+          }),
+        ),
+      ),
     /** Runs `present` from outside the turn, as the agent server does. */
     present: (callId: string, input: Parameters<TurnRunner['Service']['present']>[2]) =>
       runPromise(turns.present(chat, callId, input)),
@@ -278,10 +292,10 @@ describe('TurnRunner', () => {
   it.effect('a streamed comparison requests publication before the tool settles', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
+      const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
       const previews: string[] = [];
       f.flushSnapshot.mockImplementation(() => {
-        const row = projectChats(state).chats[0]?.messages?.at(-1);
+        const row = projectChats(state()).chats[0]?.messages?.at(-1);
         if (row?.role === 'tool') {
           previews.push(row.text);
         }
@@ -306,14 +320,14 @@ describe('TurnRunner', () => {
       yield* f.run('Compare my setups');
       expect(f.chat.status).toBe('done');
       expect(previewsBeforeSettlement).toEqual(['Creating comparison']);
-      expect(projectChats(state).chats[0]?.messages?.some((m) => m.role === 'tool')).toBe(false);
+      expect(projectChats(state()).chats[0]?.messages?.some((m) => m.role === 'tool')).toBe(false);
     }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('real streamed turns report their mode, outcome and tool lifecycle to telemetry', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.chat.inline = true;
+      yield* f.edit((chat) => ({ ...chat, inline: true }));
       yield* f.run('Private question');
       expect(f.observeTool).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'content.delta' }),
@@ -328,8 +342,7 @@ describe('TurnRunner', () => {
         firstTextMs: timing?.firstTextMs,
         usage: noUsage,
       });
-      f.chat.inline = false;
-      f.chat.routineId = 'private-routine-id';
+      yield* f.edit((chat) => ({ ...chat, inline: false, routineId: 'private-routine-id' }));
       yield* f.run('Private routine');
       expect(f.lastChat()).toMatchObject({
         mode: 'routine',
@@ -474,13 +487,13 @@ describe('TurnRunner', () => {
           const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
           // Titles would publish mid-stream; this test measures reply previews only.
           const f = yield* fixture({ titlesEnabled: false });
-          const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
+          const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
           const gate = new SnapshotGate();
           let publications = 0,
             previews = 0,
             completions = 0;
           f.changed.mockImplementation(() => {
-            const snapshot = gate.next(projectChats(state));
+            const snapshot = gate.next(projectChats(state()));
             if (snapshot) {
               publications++;
               expect(JSON.stringify(snapshot)).not.toContain('rawReply');
@@ -504,7 +517,7 @@ describe('TurnRunner', () => {
                 data: { partId: 'reply', kind: 'text', value: 'a'.repeat(100) },
               };
               completions = publications - baseline;
-              expect(projectChats(state).chats[0]?.messages?.at(-1)?.text).toBe('a'.repeat(100));
+              expect(projectChats(state()).chats[0]?.messages?.at(-1)?.text).toBe('a'.repeat(100));
             },
             result: async () => completed,
           });
@@ -602,7 +615,10 @@ describe('TurnRunner', () => {
   it.effect('old assistant messages cannot count as the first text of a new turn', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.chat.messages.push({ role: 'assistant', text: 'Previous answer' });
+      yield* f.edit((chat) => ({
+        ...chat,
+        messages: [...chat.messages, { role: 'assistant', text: 'Previous answer' }],
+      }));
       f.send.mockResolvedValueOnce(
         delivered([
           {
@@ -822,8 +838,7 @@ describe('TurnRunner', () => {
       const title = yield* Deferred.make<string>();
       f.complete.mockReturnValueOnce(Deferred.await(title));
       yield* f.run('Ruta por Durotar');
-      f.chat.title = 'Mi ruta';
-      f.chat.titleGenerated = true;
+      yield* f.edit((chat) => ({ ...chat, title: 'Mi ruta', titleGenerated: true }));
       yield* Deferred.succeed(title, 'Ruta por Durotar');
       yield* f.drain;
       expect(f.chat.title).toBe('Mi ruta');
@@ -868,7 +883,7 @@ describe('TurnRunner', () => {
     Effect.gen(function* () {
       for (const kind of ['inline', 'proactive'] as const) {
         const f = yield* fixture();
-        f.chat[kind] = true;
+        yield* f.edit((chat) => ({ ...chat, [kind]: true }));
         yield* f.run('A different title');
         yield* f.drain;
         expect(f.chat.title).toBe('New conversation');

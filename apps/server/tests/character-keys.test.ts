@@ -13,7 +13,7 @@ import { importMemory, MemoryRepository } from '../src/memory/repo.ts';
 import { PanelRepository } from '../src/panels/repo.ts';
 import { encodeRoutine, encodeRun } from '../src/routines/routine-record.ts';
 import { initialSession, SessionState } from '#/session';
-import { sessionState } from './session-fixture.ts';
+import { currentChat, sessionState } from './session-fixture.ts';
 import { savedPanels, seedPanels, temporaryDatabase, withStorage } from './storage-fixture.ts';
 
 const decodeSavedRoutine = Schema.decodeUnknownSync(savedRoutine, rejectUnknownKeys);
@@ -248,7 +248,7 @@ layer(NodeServices.layer)('character keys', (it) => {
           const other = { ...newChat('other', 'addon'), characterKey: someoneElse };
           let refreshes = 0,
             changes = 0;
-          // The chats are edited in place, then committed.
+          // The chats are replaced, then committed.
           const session = sessionState(initialSession([chat, other]), () => void changes++);
           const adopt = yield* createCharacterAdoption({
             panels: { refresh: Effect.sync(() => void refreshes++) },
@@ -257,7 +257,10 @@ layer(NodeServices.layer)('character keys', (it) => {
           expect([refreshes, changes]).toEqual([0, 0]);
           yield* adopt(fedrath);
           yield* adopt(fedrath);
-          expect([chat.characterKey, other.characterKey]).toEqual([current, someoneElse]);
+          expect([chat.id, other.id].map((id) => currentChat(session, id)?.characterKey)).toEqual([
+            current,
+            someoneElse,
+          ]);
           expect((yield* savedPanels).map((p) => p.characterKey)).toEqual([current]);
           expect(yield* names).toEqual({ [current]: { name: 'Fedrath', realm: '' } });
           expect([refreshes, changes]).toEqual([1, 1]);
