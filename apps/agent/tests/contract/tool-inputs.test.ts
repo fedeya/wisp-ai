@@ -15,6 +15,7 @@ import {
   NoArgs,
   NoArgsStrict,
   NumberBetween,
+  StringRecord,
   withDefault,
 } from '../../src/contract/tool-inputs.ts';
 import { effectToolInput } from '../../src/tools/tool.ts';
@@ -147,6 +148,55 @@ describe('an object without properties', () => {
     expect(modelSchema(NoArgsStrict, rejectUnknownKeys)).toEqual({
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
+      additionalProperties: false,
+    });
+  });
+});
+
+describe('a string record', () => {
+  it('takes any object of its values, and nothing else', () => {
+    const decode = Schema.decodeUnknownExit(StringRecord(Schema.Unknown));
+    for (const input of [{}, { raid: { parties: [] } }, { '': null }]) {
+      expect(decoded(decode(input, rejectUnknownKeys))).toEqual(input);
+    }
+    for (const input of [[], [{ raid: {} }], null, 'raid', 1]) {
+      expect(Exit.isFailure(decode(input)), JSON.stringify(input)).toBe(true);
+    }
+    expect(Exit.isFailure(Schema.decodeUnknownExit(StringRecord(Schema.Finite))({ a: '1' }))).toBe(
+      true,
+    );
+  });
+
+  it('drops an own __proto__ key and keeps the rest', () => {
+    const input: unknown = JSON.parse('{"__proto__":{"polluted":true},"raid":{"parties":[]}}');
+    const decode = Schema.decodeUnknownExit(StringRecord(Schema.Unknown));
+    // Dropped under any parse options, not rejected as an excess key.
+    for (const options of [undefined, rejectUnknownKeys]) {
+      const value = decoded(decode(input, options));
+      expect(Object.keys(value ?? {})).toEqual(['raid']);
+      expect(Object.hasOwn(value ?? {}, '__proto__')).toBe(false);
+      expect(value).toEqual({ raid: { parties: [] } });
+    }
+    // Inside a tool input, and a record that holds only that key reads as empty.
+    const nested = Schema.decodeUnknownExit(
+      Schema.Struct({ request: StringRecord(Schema.Unknown) }),
+    );
+    const only: unknown = JSON.parse('{"__proto__":1}');
+    const request = decoded(nested({ request: only }, rejectUnknownKeys));
+    expect(Object.keys(request?.request ?? {})).toEqual([]);
+    const numbers = Schema.decodeUnknownExit(StringRecord(Schema.Finite));
+    expect(decoded(numbers(JSON.parse('{"__proto__":1,"a":1}')))).toEqual({ a: 1 });
+    expect(Exit.isFailure(numbers({ a: 'x' }))).toBe(true);
+  });
+
+  it('shows the model an object, as Effect writes a record of any key', () => {
+    expect(
+      modelSchema(Schema.Struct({ request: StringRecord(Schema.Unknown) }), rejectUnknownKeys),
+    ).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: { request: { type: 'object' } },
+      required: ['request'],
       additionalProperties: false,
     });
   });

@@ -160,8 +160,8 @@ and `auth/`; and `integrations/` holds settings that every domain reads.
 ```text
 main.ts           process entry: Layer.launch(ServerLayer) with NodeRuntime.runMain
 server.ts         ServerLayer, the layer graph (was runtime.ts)
-platform/         config, http-client, json-file, logger, errors, secret-vault
-http/             desktop (Desktop HttpApi server), loopback (its listener)
+platform/         config, http-client, json-file, logger, errors, secret-vault, loopback
+http/             desktop (Desktop HttpApi server)
 routines/         index (Routines service), repo, scheduler, gate, api
 chat/             index, repo, lifecycle, projection, history, titles, references, replies, api
 session/          index: SessionState on SubscriptionRef and its change stream
@@ -555,8 +555,8 @@ merges.
       `Effect.tryPromise` ([#414](https://github.com/fedeya/wisp-ai/pull/414), [#460](https://github.com/fedeya/wisp-ai/pull/460)); the unused root `json-file.ts` is deleted
       ([#448](https://github.com/fedeya/wisp-ai/pull/448)); and `errors.ts` and `logger.ts` moved to `platform/` ([#458](https://github.com/fedeya/wisp-ai/pull/458)). The
       record helpers (`routines/routine-record.ts`, `panels/panel-record.ts`) go
-      with row validation in phase 9. `auth/callback-server.ts` keeps its Node
-      HTTP server, an allowed edge.
+      with row validation in phase 9. The Node HTTP server of the callback, the Desktop API
+      and the eval bridge are made in `platform/loopback.ts`, the one allowed edge.
 
 ### 4. HTTP
 
@@ -564,7 +564,7 @@ merges.
       replacing `desktop-routes.ts`): `HttpApiBuilder` handlers in each domain's
       `api.ts`, and `http/desktop.ts` for the listener, the bearer, `Origin` and
       body-limit middleware and `desktop.json`, on the port fallback of
-      `http/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
+      `platform/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
       (`desktop.json`, the bearer token, `/addon/transport`). Replies are encoded
       with their schema, so keys follow its order and fields it does not declare
       are no longer sent (in `/status`, each panel's `ui`, `references` and
@@ -905,9 +905,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] The turn runner's default message id comes from `node:crypto`'s
       `randomUUID`; `SecureRandom.uuidV4` needs the runner's layer to provide it,
       as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495)).
-- [ ] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
+- [x] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
       Nothing reaches it today, because WoWSims requests have no such field
-      ([#356](https://github.com/fedeya/wisp-ai/pull/356)).
+      ([#356](https://github.com/fedeya/wisp-ai/pull/356), done in [#515](https://github.com/fedeya/wisp-ai/pull/515)). It drops the key under any parse
+      options, as zod did, and still decodes the value under it.
 - [x] Reply presentation: a reference keyed `toString`, `valueOf` or
       `hasOwnProperty` was rejected as "already identifies something else",
       because `validatePresentation` read a plain object through its
@@ -922,11 +923,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       loop or a folder watcher). `writeControl` now fails with `MailboxError`,
       and `writeFrame` logs it once and keeps polling ([#395](https://github.com/fedeya/wisp-ai/pull/395),
       [#461](https://github.com/fedeya/wisp-ai/pull/461)).
-- [ ] Transport: when Wisp repairs `AddOns.txt` it leaves a repeated helper
-      line alone and logs `transport.addons_unwritable`, because it cannot know
-      which copy WoW reads or which one the player meant. Decide whether to
-      remove the repeat on repair; that is the owner's call
-      ([#461](https://github.com/fedeya/wisp-ai/pull/461)).
+- [x] Transport: when Wisp repairs `AddOns.txt` it left a repeated helper
+      line alone and logged `transport.addons_unwritable`, because it cannot know
+      which copy WoW reads or which one the player meant
+      ([#461](https://github.com/fedeya/wisp-ai/pull/461), done in [#505](https://github.com/fedeya/wisp-ai/pull/505)). The owner approved the safe
+      version: the rewrite drops the later copies of a downlink helper, keeps the
+      first and touches no other line, and logs `transport.addons_repaired`. The
+      `addons_unwritable` warning stays for a frame the lane cannot hold.
 - [ ] Desktop import: `storageError` picks the storage-layer error tags from a
       fixed list to show the driver's message, so a new tag would show its own
       text; decide whether Desktop should show Wisp's own text for storage
@@ -986,14 +989,18 @@ its description; it is added here, with a link to that PR, after the PR merges.
       tool or model call that arrives while the turns drain now reaches the host
       until the turn is interrupted, where closing the agent server refused it
       ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
-- [ ] Desktop API: three differences from Hono. A request without
+- [x] Desktop API: three differences from Hono. A request without
       `content-type` has its body parsed as JSON, where Hono ignored it and
       decoded `{}`, and a JSON request with another `content-type` answers 415 as
       text, where Hono decoded `{}`; a chunked body over 100 kB answers 400 with
       the body reader's message instead of "Request is too large" (a body with
       `Content-Length` answers as before); and a reply that fails its own schema
       is a 500, where Hono sent it and the webview rejected it. The Rust host
-      always sends `application/json` ([#414](https://github.com/fedeya/wisp-ai/pull/414)).
+      always sends `application/json` ([#414](https://github.com/fedeya/wisp-ai/pull/414), done in [#510](https://github.com/fedeya/wisp-ai/pull/510)). Decided: a body
+      without `content-type` stays read as JSON and another type answers
+      `400 { error }` instead of the text 415, so the host can show it; a chunked
+      body over the limit answers "Request is too large" again; and an invalid
+      reply stays a 500, now `{ error }` and logged as `desktop.reply_invalid`.
 - [ ] Snapshot publishing: `invalidate` still follows what has no change stream
       (the app update and the game's reports; the flags, health checks and
       engine readiness became publisher change streams in [#465](https://github.com/fedeya/wisp-ai/pull/465)), and

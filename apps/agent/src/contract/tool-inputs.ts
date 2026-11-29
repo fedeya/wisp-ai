@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect, Schema, SchemaTransformation } from 'effect';
+import { Effect, Schema, SchemaGetter, SchemaTransformation } from 'effect';
 
 // Building blocks for tool inputs. Defaults and optional keys apply to a
 // missing key only, so the model's JSON Schema shows no `null`.
@@ -38,6 +38,25 @@ export const withDefault = <S extends Schema.Top & { readonly Rebuild: S }>(
 /** Fails with `message` unless `holds`. */
 export const refine = <T>(holds: (input: T) => boolean, message: string) =>
   Schema.makeFilter<T>((input) => holds(input) || message);
+
+const withoutOwnProto = <R extends object>(record: R): R => {
+  // Spread copies an own `__proto__` as a plain key, which `deleteProperty` removes.
+  const copy = { ...record };
+  Reflect.deleteProperty(copy, '__proto__');
+  return copy;
+};
+
+/**
+ * An object of `value`s under any keys. An own `__proto__` key is dropped, so
+ * the decoded record has none.
+ */
+export const StringRecord = <V extends Schema.Top>(value: V) =>
+  Schema.Record(Schema.String, value).pipe(
+    Schema.decode({
+      decode: SchemaGetter.transform(withoutOwnProto),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
 
 /** Any key but `__proto__`, as the pattern Effect writes for the record's values says. */
 const AnyKeyButProto = Schema.String.check(
