@@ -53,6 +53,13 @@ const fetchFrom =
       );
   };
 
+/** A reply's body as the JSON object the AI SDK reads. */
+const json = (response: Response) =>
+  Effect.map(
+    Effect.promise(() => response.text()),
+    decodeRecord,
+  );
+
 const unusedConnections = Layer.mock(ModelConnections, {});
 
 it.effect(
@@ -173,6 +180,60 @@ it.effect(
         new ModelProxyFailure({ message: 'Invalid model request', kind: 'wisp_rejected' }),
       );
     }),
+);
+
+it.effect('a failed ChatGPT response reaches the agent as {error: {message}} with its status', () =>
+  Effect.gen(function* () {
+    const upstream = yield* Ref.make(new Response(null));
+    const auth = Layer.mock(ChatGPTAuth, {
+      models: Effect.succeed([{ slug: 'gpt-test', displayName: 'Test', efforts: [] }]),
+      authorized: (request) => Effect.map(Ref.get(upstream), (sent) => answer(request, sent)),
+    });
+    const models = yield* host(Layer.merge(auth, unusedConnections));
+    const send = (response: Response) =>
+      Ref.set(upstream, response).pipe(
+        Effect.andThen(
+          models.send({
+            path: '/model/responses',
+            headers: new Headers(),
+            body: JSON.stringify({ model: 'gpt-test', input: [], stream: true }),
+          }),
+        ),
+      );
+
+    // A subscription's detail, as the AI SDK reads an error.
+    const detail = yield* send(
+      Response.json({ detail: 'Unsupported parameter: example' }, { status: 400 }),
+    );
+    assert.strictEqual(detail.status, 400);
+    assert.strictEqual(detail.headers.get('content-type'), 'application/json');
+    assert.isFalse(detail.headers.has('retry-after'));
+    assert.deepStrictEqual(yield* json(detail), {
+      error: { message: 'Unsupported parameter: example' },
+    });
+    // A limit keeps its retry-after, and the message loses its credentials.
+    const limited = yield* send(
+      Response.json(
+        { error: { message: 'Plan usage limit reached for Bearer secret-token' } },
+        { status: 429, headers: { 'retry-after': '60' } },
+      ),
+    );
+    assert.strictEqual(limited.status, 429);
+    assert.strictEqual(limited.headers.get('retry-after'), '60');
+    assert.deepStrictEqual(yield* json(limited), {
+      error: { message: 'Plan usage limit reached for Bearer [redacted]' },
+    });
+    // A body that gives no reason in text goes on as it came.
+    const plain = yield* send(
+      new Response('Gateway unavailable', {
+        status: 503,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+    assert.strictEqual(plain.status, 503);
+    assert.strictEqual(plain.headers.get('content-type'), 'text/plain');
+    assert.strictEqual(yield* Effect.promise(() => plain.text()), 'Gateway unavailable');
+  }),
 );
 
 const connection = '00000000-0000-4000-8000-000000000001';

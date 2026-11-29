@@ -267,9 +267,8 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
   own files. `tool-inputs.ts` stays in it, because most contract schemas are
   built from it.
 - **Only the contract lives in `contract/`.** What only the server uses moves to
-  the server, as `contract/model-errors.ts` will once the server's proxy
-  normalizes failed model responses (phase 9; it stays in the agent while
-  `normalizeModelError` runs in `models/connection-model.ts`).
+  the server, as `contract/model-errors.ts` did once the server's proxy
+  normalized failed model responses ([#549](https://github.com/fedeya/wisp-ai/pull/549)).
   `recordContextUsage` stays: the server and the evals both read the agent's
   usage events with it.
 - **One door per area.** The package exports `./engine`, `./contract/*`,
@@ -290,7 +289,7 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 | `TurnError`, `turnCause` and `CompactionFailed` in it                                          | `execution/errors.ts`                                                      |
 | `integrations/mcp-*.ts`, `integrations/everloot.ts`                                            | `integrations/mcp/`                                                        |
 | `contract/agent-rpc.ts`                                                                        | Keeps `ModelHost`, `selectedModel` and `MODEL_SESSION_HEADER`              |
-| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 9's normalization           |
+| `contract/model-errors.ts`                                                                     | The server: `platform/errors.ts` and `models/model-errors.ts`              |
 | 24 single-file exports besides `./contract/*`                                                  | The doors above                                                            |
 
 `errorText` goes with `HostError` rather than to `tools/`, because
@@ -300,8 +299,8 @@ moved: the turn's tool assembly to `execution/`, `host/` to `contract/` and
 them [#438](https://github.com/fedeya/wisp-ai/pull/438), and the MCP files to `integrations/mcp/`
 [#441](https://github.com/fedeya/wisp-ai/pull/441), and `Game` and `Memory` fail with `HostError`
 [#444](https://github.com/fedeya/wisp-ai/pull/444), and the 24 single-file exports became the doors
-([#449](https://github.com/fedeya/wisp-ai/pull/449) to [#456](https://github.com/fedeya/wisp-ai/pull/456)). Only the `contract/model-errors.ts` row is still ahead;
-[phase 6](#6-agent) lists the PRs.
+([#449](https://github.com/fedeya/wisp-ai/pull/449) to [#456](https://github.com/fedeya/wisp-ai/pull/456)), and `contract/model-errors.ts` to the server
+[#549](https://github.com/fedeya/wisp-ai/pull/549); [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
 
@@ -936,7 +935,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
       `Effect.runPromise`; move it onto `effect/cli` like the other scripts
       ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
-- [ ] Model errors: `normalizeModelError` rebuilds a failed model response with
+- [x] Model errors: `normalizeModelError` rebuilds a failed model response with
       its `retry-after`, but the server's own reading of ChatGPT's error bodies
       (title completions in `models/connections.ts`, web search in
       `integrations/search/responses.ts`) redacts the message and rebuilds no
@@ -945,7 +944,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `contract/model-errors.ts` then moves to the server, once the eval bridge
       may send the normalized body: today the AI SDK `fetch` callback in
       `models/connection-model.ts` runs `normalizeModelError`, and moving it
-      changes what the eval bridge sends for a failed status ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
+      changes what the eval bridge sends for a failed status ([#427](https://github.com/fedeya/wisp-ai/pull/427), done in [#549](https://github.com/fedeya/wisp-ai/pull/549)).
+      The proxy answers a failed ChatGPT response as `{error: {message}}` with
+      its status and `retry-after`, which now reaches the AI SDK; titles and web
+      search make one attempt each, so neither backs off on it.
 - [x] Typed failures for the `Game` and `Memory` ports instead of `Error`
       ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#444](https://github.com/fedeya/wisp-ai/pull/444)). The text the model reads is unchanged, and
       `errorText` now reads a `HostError` as the error it carries.

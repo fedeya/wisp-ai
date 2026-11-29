@@ -6,6 +6,7 @@ import { ChatGPTAuth } from '#/auth';
 import { ModelConnections } from './connections.ts';
 import { ModelProxyFailure, thrownFailureKind } from './model-failures.ts';
 import type { ModelFailureKind } from '#/telemetry';
+import { refusalReason } from './model-errors.ts';
 import { ModelTiming } from './model-timing.ts';
 import { completedResponse } from './response-stream.ts';
 
@@ -98,6 +99,38 @@ const body = (response: HttpClientResponse.HttpClientResponse, started: number) 
     Stream.mapError((error) => new ModelStreamBroken({ cause: bodyFailure(error) })),
   );
 
+/** The headers the agent reads of a provider's answer, with its `retry-after`. */
+const replyHeaders = (
+  response: HttpClientResponse.HttpClientResponse,
+  contentType: string,
+): ModelReply['headers'] => {
+  const headers = { 'content-type': contentType, 'cache-control': 'no-store' };
+  const retryAfter = response.headers['retry-after'];
+  return retryAfter === undefined ? headers : { ...headers, 'retry-after': retryAfter };
+};
+
+/**
+ * A failed ChatGPT response as the AI SDK reads it: `{error: {message}}` with
+ * the reason ChatGPT gave, redacted, and its status and `retry-after`. A body
+ * that gives no reason in text goes on as it came.
+ */
+const failedReply = (response: HttpClientResponse.HttpClientResponse) =>
+  Effect.map(response.arrayBuffer, (buffer): ModelReply => {
+    const bytes = new Uint8Array(buffer);
+    return Option.match(refusalReason(new TextDecoder().decode(bytes)), {
+      onNone: () => ({
+        status: response.status,
+        headers: replyHeaders(response, response.headers['content-type'] || 'application/json'),
+        body: Stream.make(bytes),
+      }),
+      onSome: (message) => ({
+        status: response.status,
+        headers: replyHeaders(response, 'application/json'),
+        body: Stream.make(encoder.encode(JSON.stringify({ error: { message } }))),
+      }),
+    });
+  });
+
 /**
  * Opens a reply in a scope of its own, which the reply's body closes when it
  * ends, breaks or stops. A reply that fails to open closes it at once.
@@ -163,6 +196,16 @@ export const proxyChatGPT = Effect.fn('ModelProxy.chatGPT')(function* (request: 
         ),
       );
       const { response, upstream, streaming } = sent;
+      if (!isOk(response)) {
+        return yield* failedReply(response).pipe(
+          within(started),
+          Effect.mapError((error) => {
+            const failure = bodyFailure(error);
+            const kind = thrownFailureKind(failure);
+            return refusal(failure, kind === 'network' || kind === 'timeout' ? kind : undefined);
+          }),
+        );
+      }
       if (isOk(response) && !streaming) {
         const completed = yield* completedResponse(response.stream).pipe(
           within(started),
@@ -220,14 +263,9 @@ export const proxyConnection = Effect.fn('ModelProxy.connection')(function* (
           within(started),
           Effect.mapError((error) => refusal(thrown(error))),
         );
-      const retryAfter = response.headers['retry-after'];
       return {
         status: response.status,
-        headers: {
-          'content-type': response.headers['content-type'] || 'application/json',
-          'cache-control': 'no-store',
-          ...(retryAfter === undefined ? {} : { 'retry-after': retryAfter }),
-        },
+        headers: replyHeaders(response, response.headers['content-type'] || 'application/json'),
         body: body(response, started),
       } satisfies ModelReply;
     }),
