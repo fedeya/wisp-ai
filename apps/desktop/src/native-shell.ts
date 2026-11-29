@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { desktop, native } from './api';
-import { desktopPages } from './routes/desktop-routes';
+import { desktopPages, settingsPage } from './routes/desktop-routes';
 
 /** Elements where the system context menu (cut, copy, paste) still makes sense. */
 const keepsContextMenu = 'input, textarea, [contenteditable="true"], .selectable, .selectable *';
@@ -32,7 +32,7 @@ export function installNativeShell(): () => void {
 
 /** Pages reachable with Ctrl+1…Ctrl+9, in sidebar order. */
 export const shortcutPages = desktopPages.slice(0, 9);
-const settingsPath = desktopPages.find((page) => page.name === 'Settings')!.path;
+const settingsPath = settingsPage.path;
 
 export function shortcutFor(path: string): string | undefined {
   if (path === settingsPath) return 'Ctrl+,';

@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { useId, useImperativeHandle, useRef, useState, type RefObject } from 'react';
-import { Effect } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
 import { callServer, type Mcp } from '../../../api';
 import { entered } from '../../../api/calls';
@@ -10,6 +10,7 @@ import { button } from '../../ui/Controls/styles';
 import { Button, Checkbox, Input, Select, Textarea } from '../../ui/Controls';
 
 type SubmitMode = 'save' | 'test';
+const defaultSubmitMode: SubmitMode = 'save';
 export type McpFormActions = { isSubmitting: () => boolean };
 
 type McpFields = {
@@ -52,19 +53,15 @@ function parseJson(input: string): unknown {
   }
 }
 
+const decodeArgs = Schema.decodeUnknownOption(Schema.Array(Schema.String));
+const decodeEnv = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String));
+
 function parseArgs(input: string) {
-  const args = parseJson(input);
-  return Array.isArray(args) && args.every((item) => typeof item === 'string') ? args : undefined;
+  return Option.getOrUndefined(decodeArgs(parseJson(input)));
 }
 
 function parseEnv(input: string): Record<string, string> | undefined {
-  const env = parseJson(input);
-  return env &&
-    typeof env === 'object' &&
-    !Array.isArray(env) &&
-    Object.values(env).every((value) => typeof value === 'string')
-    ? (env as Record<string, string>)
-    : undefined;
+  return Option.getOrUndefined(decodeEnv(parseJson(input)));
 }
 
 function payloadFor(values: McpFields) {
@@ -116,7 +113,7 @@ export default function McpForm({
   };
   const form = useForm({
     defaultValues,
-    onSubmitMeta: 'save' as SubmitMode,
+    onSubmitMeta: defaultSubmitMode,
     validators: {
       onSubmit: ({ value }) => {
         if (value.transport !== 'stdio') return undefined;

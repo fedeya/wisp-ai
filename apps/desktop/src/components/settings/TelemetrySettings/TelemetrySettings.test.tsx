@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { desktop } from '../../../api';
+import { fakeDesktop } from '../../../desktop-test-helpers';
 import TelemetrySettings from './TelemetrySettings';
 
 vi.mock('../../../api', () => ({ native: true, desktop: vi.fn() }));
@@ -9,12 +10,17 @@ afterEach(cleanup);
 
 test('usage analytics can be disabled before the server is configured', async () => {
   vi.mocked(desktop).mockImplementation(
-    async (_command, args) => ({ enabled: args?.enabled ?? true }) as never,
+    fakeDesktop({
+      telemetry_settings: (args) => {
+        const enabled = args?.enabled ?? true;
+        return { enabled: enabled === true, active: true };
+      },
+    }),
   );
   render(<TelemetrySettings />);
-  const toggle = (await screen.findByRole('switch', {
+  const toggle = await screen.findByRole<HTMLButtonElement>('switch', {
     name: 'Share usage analytics',
-  })) as HTMLButtonElement;
+  });
   await vi.waitFor(() => expect(toggle.disabled).toBe(false));
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   await fireEvent.click(toggle);
@@ -27,9 +33,9 @@ test('failed preference writes keep the saved value and report the error', async
   vi.mocked(desktop).mockResolvedValueOnce({ enabled: false });
   vi.mocked(desktop).mockRejectedValueOnce(Error('read-only'));
   render(<TelemetrySettings />);
-  const toggle = (await screen.findByRole('switch', {
+  const toggle = await screen.findByRole<HTMLButtonElement>('switch', {
     name: 'Share usage analytics',
-  })) as HTMLButtonElement;
+  });
   await vi.waitFor(() => expect(toggle.disabled).toBe(false));
   await fireEvent.click(toggle);
   await screen.findByRole('alert');

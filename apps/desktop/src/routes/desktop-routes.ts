@@ -26,6 +26,16 @@ export const integrationsPage = {
   title: 'Integrations',
 } as const;
 
+export const settingsPage = {
+  name: 'Settings',
+  Component: Settings,
+  path: '/settings',
+  group: 'application',
+  icon: 'settings',
+  title: 'Settings',
+  caption: 'Updates and preferences for the desktop app.',
+} as const;
+
 export const desktopPages = [
   {
     name: 'Overview',
@@ -65,15 +75,7 @@ export const desktopPages = [
     title: 'Routines',
     caption: 'Manage routines created in chat and review their runs.',
   },
-  {
-    name: 'Settings',
-    Component: Settings,
-    path: '/settings',
-    group: 'application',
-    icon: 'settings',
-    title: 'Settings',
-    caption: 'Updates and preferences for the desktop app.',
-  },
+  settingsPage,
 ] as const;
 
 /** Troubleshooting page, reached from Settings and from failing checks, not the sidebar. */
