@@ -7,7 +7,7 @@ import { FeatureFlags, useFeature } from '../features';
 import Experimental from './Experimental';
 import Settings from './Settings';
 
-vi.mock('../api', () => ({ native: false, desktop: vi.fn(), bridge: {}, call: vi.fn() }));
+vi.mock('../api', () => ({ native: false, desktop: vi.fn(), callServer: {}, call: vi.fn() }));
 afterEach(cleanup);
 
 const initial = desktopStore.getState();
@@ -93,7 +93,7 @@ function Probe() {
   return <p>{useFeature('new_panel' as never) ? 'on' : 'off'}</p>;
 }
 
-test('useFeature mirrors the value the bridge resolved', async () => {
+test('useFeature mirrors the value the server resolved', async () => {
   show({ channel: 'nightly', flags: [{ ...flag, enabled: false }] });
   render(
     <FeatureFlags>

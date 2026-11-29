@@ -263,7 +263,7 @@ test('an update waits for WoW to stay closed for the whole idle window', async (
   expect(installCalls()).toHaveLength(0);
   expect(desktop).toHaveBeenCalledWith('game_running');
 
-  // Closing WoW starts the wait; the bridge may still report the game connected.
+  // Closing WoW starts the wait; the server may still report the game connected.
   gameRunning = false;
   await act(() => vi.advanceTimersByTimeAsync(GAME_CHECK_MS));
   await act(() => vi.advanceTimersByTimeAsync(AUTO_INSTALL_IDLE_MS - 1000));

@@ -23,7 +23,7 @@ export type FeatureRegistry = Readonly<Record<string, FeatureDefinition>>;
  * Unfinished features that can merge to `main` without reaching Stable.
  *
  * Add one as `my_feature: { name: 'My feature', description: '…', channels: ['development', 'nightly'] }`,
- * then check it with `features.enabled('my_feature')` in the bridge,
+ * then check it with `features.enabled('my_feature')` in the server,
  * `useFeature('my_feature')` in the desktop, `featureEnabled('my_feature')` in
  * the agent or `ns.Core.FeatureEnabled("my_feature")` in the addon. A tool that
  * belongs to the feature goes in `toolFeatures` (`@wisp/protocol/capabilities`).

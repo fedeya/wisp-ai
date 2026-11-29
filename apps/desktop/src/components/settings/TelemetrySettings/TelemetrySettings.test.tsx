@@ -7,7 +7,7 @@ vi.mock('../../../api', () => ({ native: true, desktop: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-test('usage analytics can be disabled before the bridge is configured', async () => {
+test('usage analytics can be disabled before the server is configured', async () => {
   vi.mocked(desktop).mockImplementation(
     async (_command, args) => ({ enabled: args?.enabled ?? true }) as never,
   );

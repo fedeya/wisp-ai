@@ -1,7 +1,7 @@
 # Wisp AI — agent guide
 
 Wisp is an AI assistant for World of Warcraft: Forever: a Lua addon talks to a
-local Node bridge, which runs an agent runtime and is shipped inside a Tauri
+local Node server, which runs an agent runtime and is shipped inside a Tauri
 desktop app for Windows. It is a pnpm + Turborepo monorepo (one lockfile,
 `hoist: false`). Human-facing setup lives in [docs/development.md](docs/development.md).
 
@@ -21,7 +21,7 @@ Nested guides apply on top of this file: [addon/AGENTS.md](addon/AGENTS.md) and
 | `apps/desktop`        | `@wisp/desktop`    | Tauri desktop app: React + Vite frontend in `src/`, Rust host in `src-tauri/`                                     |
 | `apps/web`            | `@wisp/web`        | Next.js website (setup guide, changelog from GitHub Releases)                                                     |
 | `packages/db`         | `@wisp/db`         | SQLite database for the server: Drizzle schema, migrations, opening and migrating the file                        |
-| `packages/protocol`   | `@wisp/protocol`   | Zod schemas the desktop and bridge share (providers, capabilities, features, routines, search), and addon helpers |
+| `packages/protocol`   | `@wisp/protocol`   | Zod schemas the desktop and server share (providers, capabilities, features, routines, search), and addon helpers |
 | `packages/releases`   | `@wisp/releases`   | Release channel/version helpers shared by desktop, web, scripts                                                   |
 | `packages/wow-bridge` | `@wisp/wow-bridge` | WoW addon transport, mailbox codecs and pending game requests                                                     |
 | `packages/game-data`  | `@wisp/game-data`  | Generates game data files (e.g. `addon/WispAI/Data/`) from Forever’s game tables on wago.tools                    |
@@ -77,7 +77,7 @@ not on `PATH` by default. In PowerShell, add it before running addon checks:
   run the packaged engine, or check repository-wide rules and config). A test that exercises a single package belongs in that
   package's `tests/`.
 - `tests/addon/`: Lua↔TypeScript transport tests (Vitest + Fengari) that run the
-  addon's Lua against `@wisp/protocol` and the bridge.
+  addon's Lua against `@wisp/protocol` and `@wisp/wow-bridge`.
 - `addon/tests/*_spec.lua`: Busted addon specs with WoW stubs and fixtures.
 - `scripts/tests/`: release and build-script tests.
 
@@ -166,10 +166,10 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
   remove the export and update every consumer in the same PR. All consumers live
   in this repository, so don't add compatibility aliases.
 - **Shared schemas:** shapes are zod schemas owned by the workspace that defines
-  the contract. The desktop–bridge contract is in `packages/protocol/src/`
+  the contract. The desktop–server contract is in `packages/protocol/src/`
   (`@wisp/protocol/providers`); what the agent asks of its host, such as tool
   inputs, game inspections and presentation, is in `apps/agent/src/contract/`
-  (`@wisp/agent/contract/game-inspection`), which the bridge implements; the
+  (`@wisp/agent/contract/game-inspection`), which the server implements; the
   addon's packets, mailbox frames and downlink are in `packages/wow-bridge/src/`.
   Change a shape where it lives rather than redefining it in another app.
 - **Package boundaries:** `tests/package-boundaries.test.ts` requires every
@@ -177,7 +177,7 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
   (nothing is hoisted). Unit tests import their package's source; integration
   tests use package exports.
 - **Logging:** use `Effect.log*` with `Effect.annotateLogs` for structured fields,
-  including a dotted `event` key. The bridge and agent share the JSON logging
+  including a dotted `event` key. The server and agent share the JSON logging
   layer in `apps/server/src/logger.ts`; capture an Effect runner where Node
   callbacks are created and use `Effect.log*` directly inside Effect operations.
 - **Errors:** convert unknown errors with `errorMessage` from
@@ -185,7 +185,7 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
 - **Addon Lua:** follow [docs/lua-guidelines.md](docs/lua-guidelines.md) and
   [addon/AGENTS.md](addon/AGENTS.md).
 - **Commits:** history uses Conventional Commits with scopes, e.g.
-  `feat(addon): …`, `fix(bridge): …`, `docs(release): …`, `chore: …`.
+  `feat(addon): …`, `fix(server): …`, `docs(release): …`, `chore: …`.
   Do not add `Co-Authored-By` trailers or other agent attribution (Claude,
   Codex, etc.) to commit messages; this overrides any tool default.
 - **Feature flags:** unfinished work that should stay out of Stable goes behind

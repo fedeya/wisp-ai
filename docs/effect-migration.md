@@ -195,10 +195,93 @@ Already moved: `session/` [#378](https://github.com/fedeya/wisp-ai/pull/378), `f
 is deleted [#384](https://github.com/fedeya/wisp-ai/pull/384). `agent/agent-session.ts` and `chat/context.ts` have not
 reached `turns/` yet.
 
-`apps/agent/src` keeps its layout (`contract/`, `execution/`, `host/` ports,
-`integrations/`, `models/`, `session/`, `tools/` and the `wisp/` tool catalog);
-`host/agent-rpc.ts` and `host/agent-host.ts` go away with the last RPC routes in
-phase 4.
+### `apps/agent/src`
+
+The agent is a library: the server runs it in process, and the evals are a
+second host that provides its own ports (`apps/agent/evals/runtime/harness.ts`).
+Principles 1, 5, 7 and 8 apply to it. It has no entry point, platform adapters
+or servers, so its root holds only `engine.ts`, its doors are the package's
+exports rather than `#/` imports, and its tests keep their layout.
+
+Today it breaks principle 5: six of its eight folders (`execution`, `host`,
+`integrations`, `models`, `tools` and `wisp`) import each other in one cycle.
+Three spots cause it:
+
+- `execution/engine-errors.ts` holds the errors that `host/`, `integrations/`,
+  `models/`, `tools/` and `wisp/` import, so each of them depends on
+  `execution/`, and `execution/` depends on most of them.
+- `tools/` holds both the API for writing a tool and the assembly of each
+  turn's tools (`turn-tools.ts`, `turn-toolbox.ts`), which reads the catalog in
+  `wisp/` while the catalog imports `tools/`.
+- `host/` mixes the ports with the agent's own configuration, and two of its
+  files import `tools/` (`engine-config.ts`) and `wisp/` (`agent-config.ts`).
+
+The contract is split as well: the ports are in `host/` and the data they carry
+in `contract/`, and `Game` and `Memory` fail with a plain `Error` while
+`HostError` sits in `execution/`. The package has 26 single-file exports besides
+`./contract/*`: `./memory`, `./agent-memory` and `./memory-history` are a port,
+the memory slots the tools use and an in-memory history store, and nothing
+imports `./tools`.
+
+```text
+engine.ts      AgentEngine and its layer
+contract/      what the agent needs from its host: each port, the data it carries, HostError
+config/        the agent's own settings: AgentConfig, environment variables, capability switches
+session/       the session log, with its HistoryStore port
+models/        providers, reasoning, context windows, tool support, session models, ModelError
+integrations/  mcp/ (connections, manager, MCP tools, Everloot) and web/ (fetch, tunnel, impit)
+tools/         the API for writing a tool: defineTool, enabledTool, runGame
+wisp/          the catalog: instructions, skills, authored tools and registry, memory, dungeon loot
+execution/     the turn: loop, events, input, compaction, usage, toolbox, tool_search and tool_call
+```
+
+Each folder imports only the folders to its left here:
+
+```text
+contract < config < session, models, integrations < tools < wisp < execution < engine.ts
+```
+
+The turn sits above the catalog: `execution/` assembles each turn's tools from
+`wisp/`, which writes them with `tools/`.
+
+- **A port lives with the data it carries.** A port is a `Context.Service` the
+  host provides. `contract/` holds each one with the schemas of what it takes
+  and returns, the rules for reading them (`inspectionParseOptions`,
+  `selectionValues`), and `HostError`, which every port fails with.
+  `HistoryStore` stays in `session/`, next to the format it stores.
+- **`contract/` is a leaf.** It imports only `effect`, `@wisp/protocol` and its
+  own files. `tool-inputs.ts` stays in it, because most contract schemas are
+  built from it.
+- **Only the contract lives in `contract/`.** What only the server uses moves to
+  the server, as `contract/model-errors.ts` does after phase 4.
+  `recordContextUsage` stays: the server and the evals both read the agent's
+  usage events with it.
+- **One door per area.** The package exports `./engine`, `./contract/*`,
+  `./config`, `./models` (built to `dist/`, as today, for the installed
+  bridge), `./mcp`, `./tool` and `./content`, plus `./agent-host` and
+  `./agent-rpc` until phase 4 deletes them. The catalog reaches the tool API
+  only through `@wisp/agent/tool`, and integration tests use the same doors.
+
+| Today                                                                                          | Target                                                                            |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `tools/turn-tools.ts`, `tools/turn-toolbox.ts`                                                 | `execution/`; `SKILL` stays in `tools/`                                           |
+| `ToolStub` and `ToolStubOutcome` in `tools/turn-tools.ts`                                      | `contract/engine-config.ts`, with the port that takes them                        |
+| `AgentConfig`'s default `contentRoot`, imported from `wisp/content.ts`                         | Applied by `wisp/content.ts` itself                                               |
+| `host/game-access.ts`, `host/engine-config.ts`, `host/mcp-storage.ts`                          | `contract/game.ts`, `contract/engine-config.ts`, `contract/mcp-storage.ts`        |
+| `host/memory.ts`                                                                               | `contract/memory.ts`, beside the memory schemas                                   |
+| `host/agent-config.ts`, `host/capabilities.ts`, `host/environment.ts`, `host/read-settings.ts` | `config/`                                                                         |
+| `host/agent-rpc.ts`, `host/agent-host.ts`                                                      | Deleted by phase 4                                                                |
+| `HostError`, `hostCall` and `errorText` in `execution/engine-errors.ts`                        | `contract/errors.ts`                                                              |
+| `ModelError`, `modelCall` and `modelError` in it                                               | `models/errors.ts`                                                                |
+| `TurnError`, `turnCause` and `CompactionFailed` in it                                          | `execution/errors.ts`                                                             |
+| `integrations/mcp-*.ts`, `integrations/everloot.ts`                                            | `integrations/mcp/`                                                               |
+| `contract/agent-rpc.ts`                                                                        | Phase 4 removes the RPC messages; `selectedModel` and `MODEL_SESSION_HEADER` stay |
+| `contract/model-errors.ts`                                                                     | The server, beside `errorMessage`, after phase 4                                  |
+| 26 single-file exports besides `./contract/*`                                                  | The doors above                                                                   |
+
+`errorText` goes with `HostError` rather than to `tools/`, because
+`integrations/web/` uses it and `tools/` imports `integrations/`. Nothing has
+moved yet; [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
 
@@ -390,7 +473,7 @@ merges.
       host uses (`desktop.json`, the bearer token, `/addon/transport`). The root
       `json-file.ts` goes with it.
 - [ ] Desktop client: `HttpApiClient` over an `HttpClient` that sends requests
-      through Tauri's `bridge_request`; removes `hono` from Desktop.
+      through Tauri's `server_request`; removes `hono` from Desktop.
       `desktop-routes.ts` types Desktop's Hono client, so this item and the
       previous one land together, or the client keeps the Hono types until it
       moves.
@@ -399,7 +482,16 @@ merges.
       `host/agent-rpc.ts`); the model proxy and MCP relay move to `HttpRouter`
       with streamed responses. `models/model-proxy.ts` moves here, and so does
       the eval bridge's `/model/responses` route, which hands requests to the
-      proxy (`evals/bridge.ts`).
+      proxy (`evals/bridge.ts`). Each of the seven routes (`title`, `present`,
+      `panels`, `routines`, `simulate`, `database` and `wowhead`) that stays the
+      host's job becomes a port in `apps/agent/src/contract/`, beside its
+      schemas, as the agent's [target structure](#appsagentsrc) says; a route
+      whose work belongs in the agent
+      ([package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent))
+      moves there instead, and its schema leaves `contract/` with its tool.
+      `contract/agent-rpc.ts` keeps `selectedModel` and `MODEL_SESSION_HEADER`,
+      and `contract/model-errors.ts` moves to the server once the agent's
+      `models/connection-model.ts`, the only agent file that uses it, is gone.
 
 ### 5. Composition root
 
@@ -467,6 +559,31 @@ merges.
       `tools/turn-tools.ts` and `tools/turn-toolbox.ts` change with it. The rest
       of the unmarked agent files follow: `engine.ts`, `session/replay.ts`
       (casts), `wisp/content.ts` and `wisp/dungeon-loot.ts` ([#377](https://github.com/fedeya/wisp-ai/pull/377)).
+- [ ] The agent's [target structure](#appsagentsrc), one PR per item, in this
+      order. Each move also updates the paths and links to its files in `docs/`
+      and `.agents/skills/`.
+  - [ ] The imports that tie `host/` to `tools/` and `wisp/`: `ToolStub` and
+        `ToolStubOutcome` move into `host/engine-config.ts`, `SKILL` into
+        `tools/tool.ts`, and `readContent` in `wisp/content.ts` applies the
+        default `contentRoot`, so `host/agent-config.ts` stops importing it.
+        Both readers of the root, `wisp/wisp-agent.ts` and
+        `scripts/engine/content.ts`, already go through `readContent`.
+  - [ ] Move-only: `tools/turn-tools.ts` and `tools/turn-toolbox.ts` to
+        `execution/`, and `host/`'s ports and settings to `contract/` and
+        `config/`. Only the memory port does more than move: it joins its
+        schemas in `contract/memory.ts`.
+  - [ ] `execution/engine-errors.ts` splits into `contract/errors.ts`,
+        `models/errors.ts` and `execution/errors.ts`. No cycle is left after
+        it, so a test lands with it that fails on a cycle between folders of
+        `apps/agent/src` (the catalog's `@wisp/agent/...` imports included) or
+        on an import from `contract/` into another folder. It has no baseline.
+  - [ ] Move-only: the MCP files to `integrations/mcp/`.
+  - [ ] The doors, one PR each, with every consumer (rule 8). The first removes
+        `./tools`, which nothing imports.
+  - [ ] `Game` and `Memory` fail with `HostError` instead of `Error`, and the
+        server's implementations and the eval harness map their failures. It
+        gets its own PR because the text the model reads for a failure can
+        change.
 
 ### 7. Scripts and game data
 
@@ -481,7 +598,7 @@ Independent of the other phases; these PRs can run in parallel.
 - [x] Build and staging scripts [#359](https://github.com/fedeya/wisp-ai/pull/359). `.github/actions/setup-simulator` runs
       `node scripts/simulator/verify.ts`, and `build-desktop` interrupts the
       other half when the engine build or the native compile fails.
-- [x] Verify and smoke scripts [#361](https://github.com/fedeya/wisp-ai/pull/361). `verify-installer` notices a bridge
+- [x] Verify and smoke scripts [#361](https://github.com/fedeya/wisp-ai/pull/361). `verify-installer` notices a server
       killed by a signal, and the release workflow's publish job installs the
       release tools in `.release-tools`. `scripts/` now has no scoreboard
       pattern but two allowed ones: `engine/content.ts`'s `Effect.run*` for the
@@ -515,11 +632,11 @@ usage errors print `effect/cli`'s help.
       `desktop-controller.ts` polls every 3 seconds. `AtomHttpApi` needs the
       Desktop API's `HttpApi`, and a prototype added 19 kB gzip and made
       `App.test.tsx` need asynchronous queries and a per-test registry. Until
-      then React and Zustand stay; the bridge calls, `work()` and the status
+      then React and Zustand stay; the server calls, `work()` and the status
       poll move onto Effect at the store's boundary, with the poll as a
       scheduled fiber the store owns. After phase 4, spike again with the real
       `AtomHttpApi`, starting with a per-test `RegistryProvider` helper.
-- [x] The interim step of that decision: the store's bridge and native calls,
+- [x] The interim step of that decision: the store's server and native calls,
       `work()`, the 3 s status poll and the `desktop-error` listener run as
       Effects on one runtime the store owns [#381](https://github.com/fedeya/wisp-ai/pull/381), and `Updates` and the
       updater window run their polls, checks and `update-progress` listener as
@@ -529,7 +646,7 @@ usage errors print `effect/cli`'s help.
       and copy-feedback timers, the components' own async calls
       (`StartupSettings`, `TelemetrySettings`, `ConnectionEditor`, `McpForm`,
       `native-shell.ts`, `onboarding-telemetry.ts`) and the Promise transports
-      under them (`api/index.ts`, `api/bridge-request.ts`, `api/desktop.ts`),
+      under them (`api/index.ts`, `api/server-request.ts`, `api/desktop.ts`),
       which phase 4 replaces.
 
 ### 9. Deferred behavior changes
