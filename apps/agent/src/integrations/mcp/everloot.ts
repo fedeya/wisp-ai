@@ -87,10 +87,11 @@ export const profile = {
 } satisfies BundledMcp;
 
 export type LookupTool = 'item_categories' | 'entity_relations';
-export type Lookup = (
+/** One Everloot lookup's structured answer, as `read` gives it. */
+export type Lookup<E> = (
   tool: LookupTool,
   args: Record<string, unknown>,
-) => Promise<Record<string, unknown>>;
+) => Effect.Effect<Readonly<Record<string, unknown>>, E>;
 
 /** Everloot is switched off, or did not answer a lookup with data. */
 export class EverlootError extends Schema.TaggedError<EverlootError>()('EverlootError', {

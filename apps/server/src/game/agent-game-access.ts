@@ -22,8 +22,7 @@ import type { Connection, GameCall } from '@wisp/wow-bridge';
 import { queryCharacterSections } from '#/chat';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
-import { searchGear } from '../integrations/gear-search.ts';
-import { itemSources } from '../integrations/item-sources.ts';
+import { itemSources, searchGear } from '#/integrations/everloot';
 import { GameConnection } from './connection.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
 import { errorMessage } from '#/platform/errors';
@@ -73,6 +72,7 @@ const decodeGearSearch = Schema.decodeUnknownEffect(gearSearchInspectionSchema);
 const decodeSections = Schema.decodeUnknownEffect(characterSections);
 const decodeItemSources = Schema.decodeUnknownEffect(itemSourcesInput);
 const decodeAction = Schema.decodeUnknownEffect(actionSchema);
+const decodeCandidates = Schema.decodeUnknownEffect(inspectionResults.gear_candidates);
 
 /** The agent's game port, for the working chat of the session that asks, on `SessionState`. */
 export const make = Effect.fnUntraced(function* (deps: Dependencies) {
@@ -120,6 +120,9 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
       capabilitySettings.enabled('mcp_tool:' + Everloot.name + ':' + tool),
       (server, lookup) => server && lookup,
     );
+  /** Everloot's catalog, on the shared MCP connection, while its capability is on. */
+  const readEverloot = (tool: Everloot.LookupTool, args: Record<string, unknown>) =>
+    Everloot.read(deps.mcpManager, tool, args, everlootAllowed(tool));
 
   type InspectionKind = GameInspection['kind'];
   type InspectionArgs<K extends InspectionKind> = Extract<GameInspection, { kind: K }>['args'];
@@ -150,25 +153,14 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
           ),
         );
       }
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) =>
-          searchGear(
-            inspection,
-            (candidateRead) =>
-              run(
-                readLoadedItems(request({ kind: 'inspect', inspection: candidateRead })).pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(inspectionResults.gear_candidates)),
-                ),
-                { signal },
-              ),
-            (tool, args) =>
-              run(Everloot.read(deps.mcpManager, tool, args, everlootAllowed(tool)), {
-                signal,
-              }),
+      return yield* searchGear(
+        inspection,
+        (candidateRead) =>
+          readLoadedItems(request({ kind: 'inspect', inspection: candidateRead })).pipe(
+            Effect.flatMap(decodeCandidates),
           ),
-        catch: asError,
-      }).pipe(Effect.tap(Schema.decodeUnknownEffect(inspectionResults[kind])));
+        readEverloot,
+      ).pipe(Effect.tap(Schema.decodeUnknownEffect(inspectionResults[kind])));
     }, hostFailure);
 
   return Game.Service.of({
@@ -185,29 +177,16 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     itemSources: Effect.fn('GameAccess.itemSources')(function* (session, input) {
       const { itemIds } = yield* decodeItemSources(input, rejectUnknownKeys);
       const { request } = yield* authorize(session, 'item_sources');
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
       const everloot = yield* everlootAllowed('entity_relations');
       const questie = yield* capabilitySettings.enabled('integration:questie');
       const auctionator =
         (yield* capabilitySettings.enabled('integration:auctionator')) &&
         (yield* capabilitySettings.enabled('tool:get_item_prices'));
-      return yield* Effect.tryPromise({
-        try: (signal) =>
-          itemSources(
-            itemIds,
-            (input) => run(request({ kind: 'inspect', inspection: input }), { signal }),
-            {
-              everloot,
-              questie,
-              auctionator,
-              readEverloot: (tool, args) =>
-                run(Everloot.read(deps.mcpManager, tool, args, everlootAllowed(tool)), {
-                  signal,
-                }),
-            },
-          ),
-        catch: asError,
-      }).pipe(Effect.tap(Schema.decodeUnknownEffect(itemSourcesResult)));
+      return yield* itemSources(
+        itemIds,
+        (input) => request({ kind: 'inspect', inspection: input }),
+        { everloot, questie, auctionator, readEverloot },
+      ).pipe(Effect.tap(Schema.decodeUnknownEffect(itemSourcesResult)));
     }, hostFailure),
     readSettings: inspectionMethod('settings', inspectionResults.settings),
     findNpcLocations: inspectionMethod('npc_locations', inspectionResults.npc_locations),
