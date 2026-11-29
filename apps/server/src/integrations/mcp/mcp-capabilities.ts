@@ -1,7 +1,8 @@
 // @effect-migrated
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
-import { Context, Effect, Layer, Result } from 'effect';
+import { Context, Effect, Layer, Stream } from 'effect';
 import { CapabilitySettings } from '#/capabilities';
+import { errorMessage } from '#/platform/errors';
 import { McpManager } from '@wisp/agent/mcp';
 import type { SavedServer } from '@wisp/agent/contract/mcp-storage';
 
@@ -50,7 +51,7 @@ export function mcpCapabilityCatalog(
 /** Keeps capability settings and the MCP servers they switch on and off in step. */
 export function createMcpCapabilities(
   mcpManager: Pick<McpManager.Interface, 'list' | 'setEnabled' | 'disconnect' | 'bundled'>,
-  capabilitySettings: Pick<CapabilitySettings['Service'], 'configured' | 'set' | 'setCatalog'>,
+  capabilitySettings: Pick<CapabilitySettings['Service'], 'configured' | 'setCatalog'>,
 ) {
   return {
     /** Rebuild the capability catalog after the MCP server list changed. */
@@ -59,7 +60,11 @@ export function createMcpCapabilities(
         capabilitySettings.setCatalog(mcpCapabilityCatalog(servers, mcpManager.bundled)),
       ),
     ),
-    /** Start or stop each MCP server as its saved capability setting says. */
+    /**
+     * Starts or stops each MCP server as its saved capability switch says: a
+     * custom server is switched in `mcp.json`, and a bundled one that is off
+     * loses its connection. Stops at the first server that cannot be switched.
+     */
     applySavedSettings: Effect.fn('McpCapabilities.applySavedSettings')(function* () {
       for (const server of yield* mcpManager.list()) {
         yield* mcpManager.setEnabled(
@@ -67,28 +72,10 @@ export function createMcpCapabilities(
           yield* capabilitySettings.configured('mcp:' + server.name),
         );
       }
-    }),
-    /** Save a capability; for an MCP server, switch it first and undo that if saving fails. */
-    setCapability: Effect.fn('McpCapabilities.setCapability')(function* (
-      id: string,
-      enabled: boolean,
-    ) {
-      const server = id.startsWith('mcp:')
-        ? (yield* mcpManager.list()).find((server) => id === 'mcp:' + server.name)
-        : undefined;
-      if (server) {
-        yield* mcpManager.setEnabled(server.name, enabled);
-      }
-      const result = yield* Effect.result(capabilitySettings.set(id, enabled));
-      if (Result.isFailure(result)) {
-        if (server) {
-          yield* mcpManager.setEnabled(server.name, server.enabled);
+      for (const { definition } of mcpManager.bundled) {
+        if (!(yield* capabilitySettings.configured('mcp:' + definition.name))) {
+          yield* mcpManager.disconnect(definition.name);
         }
-        return yield* Effect.fail(result.failure);
-      }
-      const bundled = mcpManager.bundled.find(({ definition }) => id === 'mcp:' + definition.name);
-      if (bundled && !enabled) {
-        yield* mcpManager.disconnect(bundled.definition.name);
       }
     }),
   };
@@ -103,7 +90,10 @@ export class McpCapabilities extends Context.Service<
 /**
  * Loads the saved MCP servers, lists them and their tools as capabilities,
  * switches each on or off as its saved setting says, and publishes the
- * capabilities to the agent.
+ * capabilities to the agent. Until the scope closes, each change of the
+ * capabilities, such as a switch the player saved, switches the servers again;
+ * a server that cannot be switched is logged and tried again with the next
+ * change.
  */
 export const layer = Layer.effect(
   McpCapabilities,
@@ -115,6 +105,20 @@ export const layer = Layer.effect(
     yield* capabilities.refreshCatalog;
     yield* capabilities.applySavedSettings();
     yield* settings.publish;
+    yield* settings.changes.pipe(
+      Stream.runForEach(() =>
+        capabilities
+          .applySavedSettings()
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning('MCP server could not be switched').pipe(
+                Effect.annotateLogs({ event: 'mcp.switch_failed', error: errorMessage(error) }),
+              ),
+            ),
+          ),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
     return McpCapabilities.of(capabilities);
   }),
 );

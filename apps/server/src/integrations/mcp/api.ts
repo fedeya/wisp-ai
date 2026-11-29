@@ -9,8 +9,9 @@ import { McpCapabilities } from './mcp-capabilities.ts';
 
 /**
  * The Desktop API's MCP servers: testing, saving and removing one, and the
- * capability switches, which start and stop the servers they name. The new
- * catalog and switches reach the addon through `CapabilitySettings.changes`.
+ * capability switches. `McpCapabilities` starts and stops the servers a
+ * saved switch names, and the new catalog and switches reach the addon,
+ * through `CapabilitySettings.changes`.
  */
 export const mcpHandlers = HttpApiBuilder.group(
   DesktopApi,
@@ -21,8 +22,8 @@ export const mcpHandlers = HttpApiBuilder.group(
     const capabilitySettings = yield* CapabilitySettings;
     return handlers.handleAll({
       setCapability: ({ payload: { id, enabled } }) =>
-        mcpCapabilities
-          .setCapability(id, enabled)
+        capabilitySettings
+          .set(id, enabled)
           .pipe(Effect.as({ ok: true } as const), Effect.mapError(refused)),
       test: ({ payload }) => mcpManager.test(payload).pipe(Effect.mapError(refused)),
       save: ({ payload }) =>

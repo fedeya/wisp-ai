@@ -127,8 +127,6 @@ const doubles = Layer.unwrap(
         McpCapabilities.of({
           refreshCatalog: Effect.void,
           applySavedSettings: () => Effect.void,
-          setCapability: (id, enabled) =>
-            Effect.as(record(`capability ${id} ${String(enabled)}`), undefined),
         }),
       ),
       Layer.succeed(
@@ -161,7 +159,10 @@ const doubles = Layer.unwrap(
       }),
       Layer.mock(WebSearch, {}),
       Layer.mock(McpManager.Service, { bundled: [] }),
-      Layer.mock(CapabilitySettings, { agentFile: '' }),
+      Layer.mock(CapabilitySettings, {
+        agentFile: '',
+        set: (id, enabled) => record(`capability ${id} ${String(enabled)}`),
+      }),
       Layer.mock(RoutineRepository, {}),
     );
   }),
@@ -406,8 +407,8 @@ layer(
     }),
   );
 
-  // The addon hears about it from `CapabilitySettings.changes`, not from the handler.
-  it.effect('switches a capability', () =>
+  // The addon and the MCP servers hear about it from `CapabilitySettings.changes`.
+  it.effect('saves a capability switch', () =>
     Effect.gen(function* () {
       expect(yield* send('/integrations/set', { body: { id: 'tool:x', enabled: false } })).toEqual(
         ok,

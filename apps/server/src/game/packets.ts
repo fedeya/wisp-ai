@@ -3,7 +3,6 @@ import { Context, Effect, Layer, Option, Schedule } from 'effect';
 import type { GameEvent } from '@wisp/wow-bridge';
 import { CapabilitySettings, IntegrationState } from '#/capabilities';
 import { createCharacterAdoption } from '#/chat';
-import { McpCapabilities } from '#/integrations/mcp';
 import { ModelCatalog, ModelConnections } from '#/models';
 import { AppConfig } from '#/platform/config';
 import { SessionState } from '#/session';
@@ -39,18 +38,19 @@ export const layer = Layer.effect(
     const connection = yield* GameConnection;
     const panels = yield* PanelRepository;
     const memory = yield* MemoryRepository;
+    const capabilitySettings = yield* CapabilitySettings;
     const receivePacket = yield* createPacketReceiver({
       telemetry,
       engine: (yield* Engine).sessions,
       request: connection.request,
       integrationState: yield* IntegrationState,
-      capabilitySettings: yield* CapabilitySettings,
+      capabilitySettings,
       models: yield* ModelConnections,
       routineRepository: yield* RoutineRepository,
       panelRepository: panels,
       memoryRepository: memory,
       catalog: yield* ModelCatalog,
-      setCapability: (yield* McpCapabilities).setCapability,
+      setCapability: capabilitySettings.set,
       turns: yield* TurnRunner,
       adoptCharacter: yield* createCharacterAdoption({ panels }),
       runtime: (yield* AppConfig).paths.runtime,
