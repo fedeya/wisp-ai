@@ -6,6 +6,7 @@ import type { EngineEvent } from '@wisp/agent/engine';
 import type { Chat } from '#/session';
 import { rebuildHistory } from '../src/chat/history.ts';
 import { settleTurn } from '../src/chat/chat-lifecycle.ts';
+import { defined, first } from './support.ts';
 
 /** A chat whose events apply as the turn runner stores them. */
 function turn(fields: Partial<Chat> = {}) {
@@ -45,8 +46,8 @@ test('UI gets tool states and final text, never hidden reasoning', () => {
     },
     parts,
   );
-  assert.equal(t.chat.activity[0].status, 'running');
-  assert.equal(t.chat.messages[0].tool?.inputPreview, '{"sections":["spells"]}');
+  assert.equal(first(t.chat.activity).status, 'running');
+  assert.equal(first(t.chat.messages).tool?.inputPreview, '{"sections":["spells"]}');
   t.apply(
     {
       type: 'call.settled',
@@ -74,13 +75,13 @@ test('UI gets tool states and final text, never hidden reasoning', () => {
     parts,
   );
   const { chat } = t;
-  assert.equal(chat.activity[0].status, 'completed');
+  assert.equal(first(chat.activity).status, 'completed');
   assert.equal(chat.messages.length, 2);
-  assert.equal(chat.messages[0].role, 'tool');
-  assert.equal(chat.messages[0].tool?.status, 'completed');
-  assert.match(chat.messages[0].tool?.resultPreview ?? '', /^Spells: .*…$/);
-  assert.equal(chat.messages[0].tool?.resultPreview?.length, 720);
-  assert.equal(chat.messages[1].text, 'Ya conocés Nova de Escarcha.');
+  assert.equal(first(chat.messages).role, 'tool');
+  assert.equal(first(chat.messages).tool?.status, 'completed');
+  assert.match(first(chat.messages).tool?.resultPreview ?? '', /^Spells: .*…$/);
+  assert.equal(first(chat.messages).tool?.resultPreview?.length, 720);
+  assert.equal(defined(chat.messages[1]).text, 'Ya conocés Nova de Escarcha.');
 });
 test('tool calls stay in chronological history across subsequent turns', () => {
   const t = turn({ messages: [{ role: 'user', text: 'first' }] });
@@ -130,7 +131,7 @@ test('tool calls stay in chronological history across subsequent turns', () => {
     t.chat.messages.map((m) => m.role),
     ['user', 'tool', 'assistant', 'user', 'assistant'],
   );
-  assert.equal(t.chat.messages[1].tool?.name, 'query_character');
+  assert.equal(defined(t.chat.messages[1]).tool?.name, 'query_character');
 });
 test('new-format event history reconstructs historical tool calls without duplicating user messages', () => {
   const chat: Chat = {

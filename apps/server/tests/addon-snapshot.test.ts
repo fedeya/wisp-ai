@@ -104,6 +104,7 @@ test('shortens routine trigger and instruction text for the addon', () => {
     }),
   );
   const [projected] = snapshot.routines;
+  assert.ok(projected);
   assert.equal(projected.trigger.length, ROUTINE_TRIGGER_MAX_LENGTH);
   assert.equal(projected.instruction, 'x'.repeat(ROUTINE_INSTRUCTION_MAX_LENGTH));
   assert.deepEqual(Object.keys(projected), [
