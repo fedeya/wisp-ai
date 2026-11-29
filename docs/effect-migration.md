@@ -160,8 +160,8 @@ and `auth/`; and `integrations/` holds settings that every domain reads.
 ```text
 main.ts           process entry: Layer.launch(ServerLayer) with NodeRuntime.runMain
 server.ts         ServerLayer, the layer graph (was runtime.ts)
-platform/         config, http-client, json-file, logger, errors, secret-vault
-http/             desktop (Desktop HttpApi server), loopback (its listener)
+platform/         config, http-client, json-file, logger, errors, secret-vault, loopback
+http/             desktop (Desktop HttpApi server)
 routines/         index (Routines service), repo, scheduler, gate, api
 chat/             index, repo, lifecycle, projection, history, titles, references, replies, api
 session/          index: SessionState on SubscriptionRef and its change stream
@@ -378,11 +378,18 @@ merges.
       agent folders that are clean now: `config/`, `models/`, `tools/`, `wisp/`
       and `integrations/mcp/` ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#470](https://github.com/fedeya/wisp-ai/pull/470)). `integrations/web/` keeps its Node
       socket in `public-web-tunnel.ts`, an allowed edge.
-- [ ] Count the Effect language service's warnings. `pnpm typecheck` reports
-      `effect(globalErrorInEffectFailure)` for a failure channel typed `Error`
-      (`packages/wow-bridge/src/game-requests.ts` has three), and no ratchet
-      counts it. Ratchet them like the lint rules, or give those failures tagged
-      errors.
+- [x] Count the Effect language service's warnings.
+      `tests/effect-diagnostics.test.ts` typechecks each workspace and fails when
+      the count of a diagnostic, such as `effect(globalErrorInEffectFailure)` for a
+      failure channel typed `Error` (`packages/wow-bridge/src/game-requests.ts` has
+      seven), rises above `tests/effect-diagnostics-baseline.json`. Lower the
+      baseline after merging with `pnpm --filter @wisp/tests effect-diagnostics:baseline`,
+      and make a diagnostic an error in `tsconfig.base.json` once it has none
+      ([#501](https://github.com/fedeya/wisp-ai/pull/501)). `unstableApiUsage` is off
+      there and not counted: this plan builds on `effect/unstable/*` (`HttpApi`,
+      `HttpClient`, `HttpRouter`, `effect/cli`, `effect/ai`, `effect/process`) on purpose.
+      Suggestions are not counted: `schemaClassMissingBrand` fires on every new tagged
+      error and `schemaNumber` on every number schema, which the migration adds.
 
 ### 1. Schema
 
@@ -548,8 +555,8 @@ merges.
       `Effect.tryPromise` ([#414](https://github.com/fedeya/wisp-ai/pull/414), [#460](https://github.com/fedeya/wisp-ai/pull/460)); the unused root `json-file.ts` is deleted
       ([#448](https://github.com/fedeya/wisp-ai/pull/448)); and `errors.ts` and `logger.ts` moved to `platform/` ([#458](https://github.com/fedeya/wisp-ai/pull/458)). The
       record helpers (`routines/routine-record.ts`, `panels/panel-record.ts`) go
-      with row validation in phase 9. `auth/callback-server.ts` keeps its Node
-      HTTP server, an allowed edge.
+      with row validation in phase 9. The Node HTTP server of the callback, the Desktop API
+      and the eval bridge are made in `platform/loopback.ts`, the one allowed edge.
 
 ### 4. HTTP
 
@@ -557,7 +564,7 @@ merges.
       replacing `desktop-routes.ts`): `HttpApiBuilder` handlers in each domain's
       `api.ts`, and `http/desktop.ts` for the listener, the bearer, `Origin` and
       body-limit middleware and `desktop.json`, on the port fallback of
-      `http/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
+      `platform/loopback.ts` ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Compatible with what the Rust host uses
       (`desktop.json`, the bearer token, `/addon/transport`). Replies are encoded
       with their schema, so keys follow its order and fields it does not declare
       are no longer sent (in `/status`, each panel's `ui`, `references` and

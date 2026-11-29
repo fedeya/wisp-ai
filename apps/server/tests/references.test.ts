@@ -6,10 +6,12 @@ test('user-linked skills retain their verified identity and exact localized labe
   const text =
     'por ahora lo mejor a subir es |cff71d5ff|Hspell:11070:0|h[Descarga de Escarcha mejorada]|h|r?';
   const references = linkedReferences(text);
-  assert.equal(references[0].id, 11070);
-  assert.equal(references[0].name, 'Descarga de Escarcha mejorada');
-  assert.ok(!('reference' in references[0]), 'context contains facts, not ready-made reply markup');
-  assert.match(references[0].nativeLink!, /spell:11070:0/);
+  const [reference] = references;
+  assert.ok(reference);
+  assert.equal(reference.id, 11070);
+  assert.equal(reference.name, 'Descarga de Escarcha mejorada');
+  assert.ok(!('reference' in reference), 'context contains facts, not ready-made reply markup');
+  assert.match(reference.nativeLink ?? '', /spell:11070:0/);
   const packed = turnInput(text, undefined, { id: 'chat', title: 'Talents', titleGenerated: true });
   const linked = packed.context?.find((block) => block.name === 'linked_references');
   assert.match(JSON.stringify(linked?.data), /"source":"user_link"/);
