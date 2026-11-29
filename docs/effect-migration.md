@@ -278,8 +278,9 @@ The turn sits above the catalog: `execution/` assembles each turn's tools from
 | 24 single-file exports besides `./contract/*`                                                  | The doors above                                                            |
 
 `errorText` goes with `HostError` rather than to `tools/`, because
-`integrations/web/` uses it and `tools/` imports `integrations/`. Nothing has
-moved yet; [phase 6](#6-agent) lists the PRs.
+`integrations/web/` uses it and `tools/` imports `integrations/`. Already
+moved: the turn's tool assembly to `execution/`, and `host/` to `contract/` and
+`config/` ([#436](https://github.com/fedeya/wisp-ai/pull/436), [#437](https://github.com/fedeya/wisp-ai/pull/437)); [phase 6](#6-agent) lists the PRs.
 
 ### Moving files
 
