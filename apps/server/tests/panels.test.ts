@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Effect, Ref, Schema, Stream } from 'effect';
 import { panelContent } from '@wisp/agent/contract/panels';
 import { PanelRepository } from '#/panels';
-import { temporaryDatabase, withStorage } from './storage-fixture.ts';
+import { seedPanels, temporaryDatabase, withStorage } from './storage-fixture.ts';
 
 const decodePanel = Schema.decodeUnknownSync(panelContent);
 const example = {
@@ -19,6 +19,35 @@ const example = {
   references: {},
 };
 layer(NodeServices.layer)('PanelRepository', (it) => {
+  it.effect('reads what another writer saved, with no copy to refresh', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* withStorage(
+        file,
+        Effect.gen(function* () {
+          const store = yield* PanelRepository;
+          assert.deepEqual(yield* store.all, []);
+          // Another writer (character adoption, the desktop import) changes the rows.
+          yield* seedPanels([
+            { ...decodePanel(example), characterKey: 'mage', updatedAt: 1 },
+            { ...decodePanel({ ...example, id: 'other' }), characterKey: 'warrior', updatedAt: 2 },
+          ]);
+          assert.deepEqual(
+            (yield* store.all).map((panel) => [panel.characterKey, panel.id]),
+            [
+              ['mage', 'materials'],
+              ['warrior', 'other'],
+            ],
+          );
+          assert.deepEqual(
+            (yield* store.list('warrior')).map((panel) => panel.id),
+            ['other'],
+          );
+        }),
+      );
+    }),
+  );
+
   it.effect(
     'persistent panels isolate characters, survive restart and update by ID without duplication',
     () =>
@@ -80,7 +109,6 @@ layer(NodeServices.layer)('PanelRepository', (it) => {
           assert.equal(yield* count, 1);
           yield* store.mutate('mage', { operation: 'list' });
           yield* store.mutate('mage', { operation: 'get', id: 'materials' });
-          yield* store.refresh;
           assert.equal(yield* count, 1);
           for (let i = 0; i < 11; i++) {
             yield* store.mutate('warrior', {

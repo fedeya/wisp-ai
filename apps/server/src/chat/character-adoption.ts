@@ -3,24 +3,18 @@ import { Effect } from 'effect';
 import { SessionState } from '#/session';
 import { CharacterKeys } from './character-keys.ts';
 import { errorMessage } from '#/platform/errors';
-import type { PanelRepository } from '#/panels';
 import type { CharacterProfile } from './context.ts';
-
-interface CharacterAdoptionDependencies {
-  panels: Pick<PanelRepository['Service'], 'refresh'>;
-}
 
 /**
  * The first time a character shows up with a GUID key in this server, save
  * its name for labels and move what was saved under its pre-GUID keys to it,
  * the chats in `SessionState` included. GUID keys never change, so this
- * happens once per character.
+ * happens once per character. The panels and routines are read from the
+ * database, so the next snapshot shows them under the GUID key.
  *
  * Packet handling waits for the move, so subsequent packets see the GUID key.
  */
-export const createCharacterAdoption = Effect.fnUntraced(function* (
-  deps: CharacterAdoptionDependencies,
-) {
+export const createCharacterAdoption = Effect.fnUntraced(function* () {
   const session = yield* SessionState;
   const keys = yield* CharacterKeys;
   const seen = new Map<string, string>();
@@ -33,7 +27,7 @@ export const createCharacterAdoption = Effect.fnUntraced(function* (
       session.get.pipe(Effect.map(({ chats }) => chats.map((chat) => chat.characterKey))),
     );
     seen.set(character.key, label);
-    // Staged, so the chats moved and the panels refreshed reach the subscribers together.
+    // Staged, so the chats and the panels moved reach the subscribers together.
     yield* session.stage((state) => ({
       ...state,
       chats: state.chats.map((chat) =>
@@ -43,7 +37,6 @@ export const createCharacterAdoption = Effect.fnUntraced(function* (
       ),
     }));
     if (merged.length) {
-      yield* deps.panels.refresh;
       yield* Effect.logInfo('Saved character data moved to its GUID key').pipe(
         Effect.annotateLogs({ event: 'character.keys_merged', count: merged.length }),
       );

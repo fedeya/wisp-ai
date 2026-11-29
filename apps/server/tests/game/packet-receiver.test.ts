@@ -116,7 +116,6 @@ const fixture = Effect.fnUntraced(function* (
       all: unused(),
       list: unused,
       mutate: unused,
-      refresh: unused(),
       changes: Stream.empty,
     }),
     memoryRepository: { read: () => Effect.succeed([]), update: () => Effect.succeed([]) },

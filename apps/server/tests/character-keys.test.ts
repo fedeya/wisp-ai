@@ -219,7 +219,7 @@ layer(NodeServices.layer)('character keys', (it) => {
             CREATE TRIGGER reject_adoption BEFORE DELETE ON memory_scopes
             BEGIN SELECT RAISE(ABORT, 'memory move rejected'); END
           `);
-          const adopt = yield* createCharacterAdoption({ panels: { refresh: Effect.void } }).pipe(
+          const adopt = yield* createCharacterAdoption().pipe(
             Effect.provideService(SessionState, sessionState()),
           );
           yield* adopt(fedrath);
@@ -246,15 +246,15 @@ layer(NodeServices.layer)('character keys', (it) => {
           yield* seedPanels([panel('farm', oldRealm)]);
           const chat = { ...newChat('unsaved', 'addon'), characterKey: noRealm };
           const other = { ...newChat('other', 'addon'), characterKey: someoneElse };
-          let refreshes = 0,
-            changes = 0;
+          const panels = yield* PanelRepository;
+          let changes = 0;
           // The chats are replaced, then committed.
           const session = sessionState(initialSession([chat, other]), () => void changes++);
-          const adopt = yield* createCharacterAdoption({
-            panels: { refresh: Effect.sync(() => void refreshes++) },
-          }).pipe(Effect.provideService(SessionState, session));
+          const adopt = yield* createCharacterAdoption().pipe(
+            Effect.provideService(SessionState, session),
+          );
           yield* adopt({ ...fedrath, key: oldRealm, guid: undefined });
-          expect([refreshes, changes]).toEqual([0, 0]);
+          expect(changes).toBe(0);
           yield* adopt(fedrath);
           yield* adopt(fedrath);
           expect([chat.id, other.id].map((id) => currentChat(session, id)?.characterKey)).toEqual([
@@ -262,8 +262,11 @@ layer(NodeServices.layer)('character keys', (it) => {
             someoneElse,
           ]);
           expect((yield* savedPanels).map((p) => p.characterKey)).toEqual([current]);
+          // The repository reads the moved panels without being told.
+          expect((yield* panels.list(current)).map((p) => p.id)).toEqual(['farm']);
+          expect(yield* panels.list(oldRealm)).toEqual([]);
           expect(yield* names).toEqual({ [current]: { name: 'Fedrath', realm: '' } });
-          expect([refreshes, changes]).toEqual([1, 1]);
+          expect(changes).toBe(1);
 
           // A damaged name row is skipped instead of breaking every label.
           yield* db.insert(metadata).values({ key: 'character-name:broken', value: '{' });
@@ -272,7 +275,7 @@ layer(NodeServices.layer)('character keys', (it) => {
           // A rename keeps the key and only updates the saved name.
           yield* adopt({ ...fedrath, name: 'Fedrath Vorn' });
           expect((yield* names)[current]).toEqual({ name: 'Fedrath Vorn', realm: '' });
-          expect([refreshes, changes]).toEqual([1, 2]);
+          expect(changes).toBe(2);
         }),
       );
     }),
