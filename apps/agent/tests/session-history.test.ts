@@ -113,6 +113,70 @@ it.effect('a row that does not decode fails the load instead of replaying it', (
   ),
 );
 
+/** A logged step whose one tool answered with the content parts `value`. */
+const contentStep = (value: unknown) => ({
+  type: 'assistant',
+  content: [
+    {
+      type: 'tool',
+      id: 'c1',
+      name: 'map',
+      state: { status: 'completed', input: {}, output: { type: 'content', value } },
+    },
+  ],
+  time: { created: 0 },
+});
+
+it.effect('content parts the AI SDK accepts load as their schema reads them', () =>
+  Effect.gen(function* () {
+    const history = yield* SessionHistory.Service;
+    const { messages } = yield* history.load('content');
+    expect(messages.map(({ message }) => message)).toEqual([
+      contentStep([
+        { type: 'text', text: 'Elwynn Forest', providerOptions: { openai: { itemId: 'x' } } },
+        { type: 'image-data', data: 'iVBORw0KGgo=', mediaType: 'image/png' },
+        { type: 'custom' },
+      ]),
+    ]);
+  }).pipe(
+    Effect.provide(
+      storedRows([
+        {
+          seq: 0,
+          model: 'gpt-a',
+          data: contentStep([
+            { type: 'text', text: 'Elwynn Forest', providerOptions: { openai: { itemId: 'x' } } },
+            { type: 'image-data', data: 'iVBORw0KGgo=', mediaType: 'image/png' },
+            // A key the AI SDK's part does not have is not kept.
+            { type: 'custom', extra: true },
+          ]),
+        },
+      ]),
+    ),
+  ),
+);
+
+it.effect('content parts the AI SDK would reject fail the load, as any broken row does', () =>
+  Effect.gen(function* () {
+    for (const parts of [
+      // A `URL` comes back from JSON as a string, which the AI SDK rejects.
+      [{ type: 'file', data: { type: 'url', url: 'https://x.test/a.png' }, mediaType: 'image' }],
+      [{ type: 'image-data', data: 1, mediaType: 'image/png' }],
+      ['Elwynn Forest'],
+    ]) {
+      const failure = yield* Effect.flip(
+        Effect.flatMap(SessionHistory.Service, (history) => history.load('broken')).pipe(
+          Effect.provide(storedRows([{ seq: 0, model: 'gpt-a', data: contentStep(parts) }])),
+        ),
+      );
+      expect(failure, JSON.stringify(parts)).toMatchObject({
+        _tag: 'HistoryError',
+        operation: 'load',
+      });
+    }
+  }),
+);
+
 it.effect('a failed store call reaches the engine as its HistoryError', () => {
   const cause = new Error('The disk is full.');
   return Effect.gen(function* () {

@@ -64,12 +64,87 @@ export const Synthetic = Schema.Union([
 ]);
 export type Synthetic = typeof Synthetic.Type;
 
+const partOptions = Schema.optionalKey(Schema.Record(Schema.String, Schema.JsonObject));
+const ProviderReference = Schema.Record(Schema.String, Schema.String);
+const FileId = Schema.Union([Schema.String, ProviderReference]);
+
+/**
+ * A content output's parts as the AI SDK checks them before it sends a prompt,
+ * for parts that go through the log's JSON: file data is base64 text, a
+ * provider reference or inline text, never bytes or a `URL`, which JSON cannot
+ * hold.
+ */
+export const ContentParts = Schema.mutable(
+  Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        type: Schema.tag('text'),
+        text: Schema.String,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('file'),
+        data: Schema.Union([
+          Schema.Struct({ type: Schema.tag('data'), data: Schema.String }),
+          Schema.Struct({ type: Schema.tag('reference'), reference: ProviderReference }),
+          Schema.Struct({ type: Schema.tag('text'), text: Schema.String }),
+        ]),
+        mediaType: Schema.String,
+        filename: Schema.optionalKey(Schema.String),
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('file-data'),
+        data: Schema.String,
+        mediaType: Schema.String,
+        filename: Schema.optionalKey(Schema.String),
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('file-url'),
+        url: Schema.String,
+        mediaType: Schema.optionalKey(Schema.String),
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({ type: Schema.tag('file-id'), fileId: FileId, providerOptions: partOptions }),
+      Schema.Struct({
+        type: Schema.tag('file-reference'),
+        providerReference: ProviderReference,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-data'),
+        data: Schema.String,
+        mediaType: Schema.String,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-url'),
+        url: Schema.String,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-file-id'),
+        fileId: FileId,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-file-reference'),
+        providerReference: ProviderReference,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({ type: Schema.tag('custom'), providerOptions: partOptions }),
+    ]),
+  ),
+);
+export type ContentParts = typeof ContentParts.Type;
+
 /** What the model sees of a tool's result. */
 export const ToolOutput = Schema.Union([
   Schema.Struct({ type: Schema.tag('text'), text: Schema.String }),
   Schema.Struct({ type: Schema.tag('json'), value: Schema.Unknown }),
   /** Multimodal parts (text, images, files), as the AI SDK's content output carries them. */
-  Schema.Struct({ type: Schema.tag('content'), value: Schema.Array(Schema.Unknown) }),
+  Schema.Struct({ type: Schema.tag('content'), value: ContentParts }),
 ]);
 export type ToolOutput = typeof ToolOutput.Type;
 
