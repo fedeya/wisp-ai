@@ -6,7 +6,7 @@ import { TestClock } from 'effect/testing';
 import type { DatabaseRequest } from '../src/integrations/thewowdb/request.ts';
 import * as TheWoWDB from '../src/integrations/thewowdb/thewowdb.ts';
 import searchTool from '../src/wisp/tools/thewowdb__search_database.ts';
-import { defined } from './support.ts';
+import { defined, runTool } from './support.ts';
 
 const spell = {
   id: 122,
@@ -265,11 +265,12 @@ it.effect('the search tool reads the catalog itself, for a session no host knows
     Response.json({ version: 'forever', kind: 'spell', results: [spell] }),
   );
   return Effect.gen(function* () {
-    const result = yield* searchTool.execute(
-      { kind: 'spell', query: 'Frost Nova', page: 1, limit: 10 },
+    const result = yield* runTool(
+      searchTool,
+      { kind: 'spell', query: 'Frost Nova' },
       { session: { id: 'no-live-chat' }, callId: 'call-1' },
     );
-    assert.strictEqual(result.status, 'available');
+    assert.isTrue(Predicate.hasProperty(result, 'status') && result.status === 'available');
     assert.lengthOf(sent, 1);
   }).pipe(Effect.provide(layer));
 });
