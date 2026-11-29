@@ -874,8 +874,8 @@ its description; it is added here, with a link to that PR, after the PR merges.
   - [ ] The legacy JSON import (`importProductData`) runs once as a startup step
         instead of lazily in every store method.
   - [ ] Panels are read from SQLite on every call instead of an in-memory copy.
-  - [ ] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
-        `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383)).
+  - [x] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
+        `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383), done in [#517](https://github.com/fedeya/wisp-ai/pull/517)).
   - [ ] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`
         (`Digest`), which can reject legacy files it accepts today ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
 - [ ] Capabilities: keep the capability state in a `SubscriptionRef`, and
