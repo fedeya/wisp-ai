@@ -60,7 +60,7 @@ test('adds MCP servers and tools after the built-in capabilities without URL sec
  * The MCP capabilities over capability settings kept in memory and a manager
  * with one custom server, `notes`, and the bundled Everloot. `events` gets
  * each save of `capabilities.json` and each server switch, in order, and
- * `failSwitch` makes the next switch fail as a full disk would.
+ * `failSwitch` makes the switches fail as a full disk would while it is on.
  */
 const services = Effect.gen(function* () {
   const events = yield* Queue.unbounded<string>();
@@ -76,7 +76,7 @@ const services = Effect.gen(function* () {
     list: () => Effect.map(Ref.get(enabled), (on) => [{ ...server, enabled: on }]),
     setEnabled: (key, on) =>
       Effect.gen(function* () {
-        if (yield* Ref.getAndSet(failSwitch, false)) {
+        if (yield* Ref.get(failSwitch)) {
           return yield* new McpManager.McpConfigurationError({
             message: 'ENOSPC: no space left on device',
           });
@@ -122,32 +122,48 @@ const services = Effect.gen(function* () {
 });
 
 describe('McpCapabilities', () => {
-  it.effect('switches an MCP server once its switch is saved', () =>
+  it.effect('saves a switch, and then switches its MCP server', () =>
+    Effect.gen(function* () {
+      const { mcp, events, next } = yield* services;
+      yield* Queue.clear(events);
+      yield* mcp.setCapability('mcp:notes', false);
+      // Saved first; the server is switched before the request ends.
+      expect(
+        (yield* Queue.clear(events)).filter((event) => event !== 'save agent-capabilities.json'),
+      ).toEqual(['save capabilities.json', 'switch notes false']);
+      yield* mcp.setCapability('mcp:notes', true);
+      expect(yield* next).toBe('save capabilities.json');
+      expect(yield* next).toBe('switch notes true');
+      // A bundled server has nothing to switch; switched off, it loses its connection.
+      yield* mcp.setCapability('mcp:everloot', false);
+      expect(yield* next).toBe('save capabilities.json');
+      expect(yield* next).toBe('disconnect everloot');
+    }),
+  );
+
+  it.effect('switches an MCP server whose switch was saved elsewhere', () =>
     Effect.gen(function* () {
       const { settings, events, next } = yield* services;
       yield* Queue.clear(events);
       yield* settings.set('mcp:notes', false);
       expect(yield* next).toBe('save capabilities.json');
       expect(yield* next).toBe('switch notes false');
-      yield* settings.set('mcp:notes', true);
-      expect(yield* next).toBe('save capabilities.json');
-      expect(yield* next).toBe('switch notes true');
-      // A bundled server has nothing to switch; switched off, it loses its connection.
-      yield* settings.set('mcp:everloot', false);
-      expect(yield* next).toBe('save capabilities.json');
-      expect(yield* next).toBe('disconnect everloot');
     }),
   );
 
   it.effect(
-    'keeps a switch whose server could not be switched, logs it and tries with the next change',
+    'fails a switch whose server cannot be switched, keeps it saved and switches with the next change',
     () =>
       Effect.gen(function* () {
-        const { settings, events, next, failSwitch } = yield* services;
+        const { mcp, settings, events, next, failSwitch } = yield* services;
         yield* Queue.clear(events);
         yield* Ref.set(failSwitch, true);
-        // Saved, so the request succeeds; the server stays as it was.
-        yield* settings.set('mcp:notes', false);
+        const error = yield* Effect.flip(mcp.setCapability('mcp:notes', false));
+        expect(error).toMatchObject({
+          _tag: 'McpConfigurationError',
+          message: 'ENOSPC: no space left on device',
+        });
+        // Nothing is undone: the switch stays saved, and the server as it was.
         expect(yield* next).toBe('save capabilities.json');
         assert.equal(yield* settings.configured('mcp:notes'), false);
         yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }));
@@ -158,9 +174,21 @@ describe('McpCapabilities', () => {
           [],
         );
         // The next change switches it.
+        yield* Ref.set(failSwitch, false);
         yield* settings.set('tool:get_quest', false);
         expect(yield* next).toBe('save capabilities.json');
         expect(yield* next).toBe('switch notes false');
       }).pipe(Effect.provide(serverLogging)),
+  );
+
+  it.effect('fails a switch that cannot be saved, and switches nothing', () =>
+    Effect.gen(function* () {
+      const { mcp, events } = yield* services;
+      yield* Queue.clear(events);
+      const error = yield* Effect.flip(mcp.setCapability('tool:query_character', false));
+      expect(error._tag).toBe('UnknownCapability');
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }));
+      expect(yield* Queue.clear(events)).toEqual([]);
+    }),
   );
 });

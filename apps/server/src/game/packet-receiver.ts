@@ -9,6 +9,7 @@ import { SecureRandom } from 'effect/crypto';
 import { replaceChat, SessionState } from '#/session';
 import type { AccountModel, Chat, Message, Session } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
+import type { McpCapabilities } from '#/integrations/mcp';
 import type { ModelCatalog, ModelConnections } from '#/models';
 import type { RoutineRepository } from '#/routines';
 import type { PanelRepository } from '#/panels';
@@ -79,11 +80,11 @@ interface ReceiverDependencies {
   /** Memory as the addon's memory page reads and edits it. */
   memoryRepository: MemoryRepository['Service'];
   catalog: Pick<ModelCatalog['Service'], 'refresh'>;
-  /**
-   * Saves a capability the player switched in the addon. `McpCapabilities`
-   * starts or stops its MCP server when it hears of the switch.
-   */
-  setCapability: CapabilitySettings['Service']['set'];
+  /** Saves a capability the player switched in the addon, starting or stopping its MCP server. */
+  setCapability: (
+    id: string,
+    enabled: boolean,
+  ) => Effect.Effect<void, Effect.Error<ReturnType<McpCapabilities['Service']['setCapability']>>>;
   /** Runs the chats' turns; a cancel packet stops a turn as cancelled. */
   turns: Pick<TurnRunner['Service'], 'start' | 'run' | 'interrupt' | 'cancel'>;
   /** The folder the latest quick question's diagnostic is written to. */
