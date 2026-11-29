@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createAgentHandler } from '../src/agent/agent-server.ts';
 import { initialSession, layer as SessionStateLayer, SessionState } from '#/session';
 import { sessionState } from './session-fixture.ts';
-import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
+import { makeAgentGameAccess as makeGameAccess } from '#/game';
 import { make as makeMemoryAccess } from '../src/memory/agent-access.ts';
 import { runBridgeEffect } from './capture-logs.ts';
 import { newChat } from '../src/chat/chat-lifecycle.ts';

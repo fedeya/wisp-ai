@@ -23,7 +23,19 @@ import { releaseRuntimeResource, RuntimeResources } from './runtime-resources.ts
 import * as UsageTelemetry from './telemetry/index.ts';
 import { ModelFailures } from './models/model-failures.ts';
 import * as RoutineScheduler from './routines/scheduler.ts';
-import { createPacketReceiver } from './game/packet-receiver.ts';
+import {
+  addonHandlers,
+  addonVersionFromToc,
+  appUpdateHandlers,
+  createPacketReceiver,
+  createTransportConnection,
+  GameControl,
+  makeAgentGameAccess,
+  makeSnapshotPublisher,
+  PUBLISH_MIN_INTERVAL_MS,
+  SnapshotPublisher,
+} from '#/game';
+import type { TransportConnection } from '#/game';
 import { createCharacterAdoption } from './chat/character-adoption.ts';
 import * as CharacterKeys from './chat/character-keys.ts';
 import * as SessionState from './session/index.ts';
@@ -42,7 +54,6 @@ import { mcpHandlers, mcpLayer, createMcpCapabilities, McpCapabilities } from '#
 import { panelHandlers } from './panels/api.ts';
 import { routineHandlers } from './routines/api.ts';
 import { SimulationCharacter, simulatorHandlers } from './integrations/simulation/api.ts';
-import { addonHandlers, appUpdateHandlers, GameControl } from './game/api.ts';
 import { featureHandlers } from './features/api.ts';
 import { createAgentHandler } from './agent/agent-server.ts';
 import * as WowBridge from '@wisp/wow-bridge';
@@ -50,8 +61,6 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createTransportConnection } from './game/transport-connection.ts';
-import type { TransportConnection } from './game/transport-connection.ts';
 import * as Chats from './chat/repo.ts';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import * as Turns from './turns/index.ts';
@@ -62,8 +71,6 @@ import * as AgentMemoryAccess from './memory/agent-access.ts';
 import * as Sql from '@wisp/db/sql-database';
 import * as ProductImport from './migrations/product-json.ts';
 import * as Capabilities from './capabilities/index.ts';
-import { PUBLISH_MIN_INTERVAL_MS } from './game/publish-scheduler.ts';
-import * as SnapshotPublisher from './game/snapshot-publisher.ts';
 import * as Panels from './panels/repo.ts';
 import * as McpManager from '@wisp/agent/mcp-manager';
 import * as SecretVault from './platform/secret-vault.ts';
@@ -81,7 +88,6 @@ import * as HttpClient from './platform/http-client.ts';
 import * as Simulation from './integrations/simulation/simulator.ts';
 import * as AppConfig from './platform/config.ts';
 import * as AppVersion from './platform/app-version.ts';
-import { addonVersionFromToc } from './game/addon-version.ts';
 import * as Features from './features/index.ts';
 import { setAgentHost } from '@wisp/agent/agent-host';
 import * as Agent from '@wisp/agent/engine';
@@ -90,7 +96,6 @@ import * as AgentCapabilities from '@wisp/agent/capabilities';
 import * as AgentMcp from '@wisp/agent/mcp-tools';
 import * as Game from '@wisp/agent/game-access';
 import * as Memory from '@wisp/agent/memory';
-import * as AgentGameAccess from './game/agent-game-access.ts';
 
 const wowPlatform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 const appVersion = AppVersion.layer.pipe(Layer.provide([AppConfig.layer, wowPlatform]));
@@ -372,7 +377,7 @@ export const makeServer = Effect.fn('Server.make')(
     });
     // The app update the desktop last reported; the desktop resends it after a restart.
     let appUpdateVersion: string | null = null;
-    const publisher = yield* SnapshotPublisher.make({
+    const publisher = yield* makeSnapshotPublisher({
       transport: Effect.sync(() => Option.fromNullishOr(transport.current())),
       // A routine read that fails is a defect here, as its throw was before.
       inputs: Effect.gen(function* () {
@@ -425,7 +430,7 @@ export const makeServer = Effect.fn('Server.make')(
       capabilities: capabilitySettings,
       snapshot: memorySnapshot,
     });
-    const gameAccess = AgentGameAccess.make({
+    const gameAccess = makeAgentGameAccess({
       getChats: () => session().chats,
       currentTransport: () => session().activeTransport,
       requestGame: (call) => transport.request(call),
@@ -743,7 +748,7 @@ export const makeServer = Effect.fn('Server.make')(
         }),
       ),
       Layer.succeed(McpCapabilities, mcpCapabilities),
-      Layer.succeed(SnapshotPublisher.SnapshotPublisher, publisher),
+      Layer.succeed(SnapshotPublisher, publisher),
     );
     // End of adapters.
     // Stops with the scope, before the work it serves.

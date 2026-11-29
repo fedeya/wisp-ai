@@ -22,7 +22,7 @@ import type { Simulator } from '../integrations/simulation/simulator.ts';
 import type { PromiseModelConnections } from '../models/connections.ts';
 import type { ModelFailures } from '../models/model-failures.ts';
 import { SessionState } from '#/session';
-import type { SnapshotPublisher } from '../game/snapshot-publisher.ts';
+import type { SnapshotPublisher } from '#/game';
 import { proxyConnectionModel } from '../models/model-proxy.ts';
 import { createModelProxy } from '../models/model-proxy.ts';
 import type { WebSearch } from '#/integrations/search';
