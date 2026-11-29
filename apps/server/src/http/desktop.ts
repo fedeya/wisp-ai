@@ -24,8 +24,8 @@ import type { Status } from '@wisp/protocol/desktop';
 import { SessionState } from '#/session';
 import { write as writeJson } from '#/platform/json-file';
 import { isWorking } from '#/chat';
-import { refused } from '../errors.ts';
-import type { HostOperationError } from '../errors.ts';
+import { refused } from '#/platform/errors';
+import type { HostOperationError } from '#/platform/errors';
 import { listener } from './loopback.ts';
 
 /** What the Desktop API serves that only the composition root has yet. */

@@ -15,7 +15,7 @@ import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
 import { newChat, projectChats, queryCharacterSections } from '#/chat';
-import { serverLogging } from '../../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 import {
   httpFailureKind,
   ModelConnectionError,

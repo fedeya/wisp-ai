@@ -28,7 +28,7 @@ import {
   settleTurn,
 } from '#/chat';
 import type { CharacterProfile } from '#/chat';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
 import type { SnapshotPublisher } from './snapshot-publisher.ts';

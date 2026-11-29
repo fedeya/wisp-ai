@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Context } from 'effect';
 import type { Effect } from 'effect';
-import type { HostOperationError } from '../errors.ts';
+import type { HostOperationError } from '#/platform/errors';
 
 /**
  * The account work the composition root still runs: the queue that runs one

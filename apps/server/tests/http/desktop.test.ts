@@ -12,7 +12,7 @@ import { WebSearch } from '#/integrations/search';
 import { initialSession, layerFrom, SessionState } from '#/session';
 import { authHandlers } from '../../src/auth/api.ts';
 import { ChatGPTAuth } from '../../src/auth/chatgpt.ts';
-import { HostOperationError } from '../../src/errors.ts';
+import { HostOperationError } from '#/platform/errors';
 import { featureHandlers } from '../../src/features/api.ts';
 import { Features } from '../../src/features/flags.ts';
 import { addonHandlers, appUpdateHandlers, GameControl, SnapshotPublisher } from '#/game';

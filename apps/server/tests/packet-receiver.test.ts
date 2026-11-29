@@ -4,7 +4,7 @@ import { Deferred, Effect, Latch, Layer, Stream } from 'effect';
 import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
 import { captureLogs, runServerEffect } from './capture-logs.ts';
 import { createPacketReceiver } from '../src/game/packet-receiver.ts';
-import { serverLogging } from '../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 import { ModelConnections, ModelFailures } from '#/models';
 import { newChat } from '#/chat';
 import type { AccountModel, Chat } from '#/session';

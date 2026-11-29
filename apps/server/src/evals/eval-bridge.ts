@@ -8,7 +8,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { Cause, Console, Effect, Exit, Option } from 'effect';
 import { Argument, Command } from 'effect/cli';
-import { serverLogging } from '../logger.ts';
+import { serverLogging } from '#/platform/logger';
 import { authLayer, EvalBridgeError, failureMessage, options, serve, signIn } from './bridge.ts';
 
 const evalBridge = Command.make(

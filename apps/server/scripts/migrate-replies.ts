@@ -9,7 +9,7 @@ import { preparePrivateDatabase } from '@wisp/db/private-file';
 import { applicationDatabaseFile } from '@wisp/db/application-file';
 import { ChatRepository, layer as chatLayer } from '../src/chat/repo.ts';
 import { migrateReplies } from '../src/migrations/replies.ts';
-import { errorMessage } from '../src/errors.ts';
+import { errorMessage } from '#/platform/errors';
 
 /** The database could not be backed up before the migration; nothing was changed. */
 class BackupFailed extends Schema.TaggedError<BackupFailed>()('BackupFailed', {

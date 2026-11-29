@@ -3,8 +3,8 @@ import { Context, Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
 import type { WowTransportInput } from '@wisp/protocol/desktop-api';
-import { refused } from '../errors.ts';
-import type { HostOperationError } from '../errors.ts';
+import { refused } from '#/platform/errors';
+import type { HostOperationError } from '#/platform/errors';
 import { SnapshotPublisher } from './snapshot-publisher.ts';
 
 /** The game connection's state the composition root still keeps. */
