@@ -2,7 +2,7 @@
 import { Effect, Option, Schema, SchemaGetter } from 'effect';
 import type { ChatGPTAuth } from '#/auth';
 import type { searchBudget } from '@wisp/protocol/search';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
+import { safeErrorMessage } from '#/platform/errors';
 import { searchResponses, withDeadline } from './responses.ts';
 import type { SearchResponse } from './responses.ts';
 
