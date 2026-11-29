@@ -11,7 +11,7 @@ import { UsageTelemetry } from '#/telemetry';
 import { Engine, TurnRunner } from '#/turns';
 import { MemoryRepository, memoryView } from '#/memory';
 import { PanelRepository } from '#/panels';
-import { RoutineRepository } from '../routines/repo.ts';
+import { RoutineRepository } from '#/routines';
 import { GameConnection } from './connection.ts';
 import { createPacketReceiver } from './packet-receiver.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './publish-scheduler.ts';

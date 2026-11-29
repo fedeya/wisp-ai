@@ -10,7 +10,7 @@ import {
   savedRoutine,
 } from '@wisp/protocol/routines';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { RoutineRepository } from '../src/routines/repo.ts';
+import { RoutineRepository } from '#/routines';
 import { storage, temporaryDatabase } from './storage-fixture.ts';
 
 const decodeDefinition = Schema.decodeUnknownSync(routineDefinition);
