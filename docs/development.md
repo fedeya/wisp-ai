@@ -248,10 +248,9 @@ Chats also report `model_provider`: the provider id of the API connection that
 answers (from `@wisp/protocol/providers`, for example `anthropic` or
 `compatible`) or `chatgpt` for the subscription sign-in, never model ids,
 endpoints or connection names. Failed and timed-out chats add `failure_kind` when
-a model request that the server proxied for that chat failed during the turn.
-The agent names its session in an `x-wisp-session` header that the server
-does not forward, so concurrent chats on one connection keep their own
-failures (`apps/server/src/models/model-failures.ts`). It comes from the provider's
+the turn failed on a model request that the server proxied; the turn runner reads
+it from the turn's error (`apps/server/src/models/model-failures.ts`), so each
+chat reports only its own failure. It comes from the provider's
 HTTP status (`bad_request`, `auth`, `not_found`, `rate_limited`, `provider_error`,
 `http_other`) or the kind of thrown error (`network`, `timeout`, or
 `wisp_rejected` when the server refused the request), never from the provider's

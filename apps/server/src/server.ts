@@ -182,16 +182,16 @@ const agentPorts = Layer.mergeAll(
   TheWoWDB.agentLayer,
   WebSearch.agentLayer,
   SimulationAccess.layer.pipe(Layer.provide(simulationCharacter)),
-  Models.agentLayer.pipe(Layer.provide(Models.modelFailuresLayer)),
+  Models.agentLayer,
 );
 const turns = Turns.engineLayer.pipe(
   Layer.provide([
     agentPorts,
     Game.replyPublisherLayer.pipe(Layer.provide(publisher)),
     Turns.readyLayer,
-    Models.modelFailuresLayer,
     chats,
     mcpCapabilities,
+    NodeCrypto.layerSecureRandom,
   ]),
 );
 const packets = Game.packetsLayer.pipe(
