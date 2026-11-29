@@ -9,6 +9,7 @@ import { CompactionFailed, turnCause, type TurnError } from './execution/errors.
 import { runTurn } from './execution/turn.ts';
 import type { Emit, EngineEvent } from './execution/turn-events.ts';
 import type { TurnInput } from './execution/turn-input.ts';
+import * as MemoryHistory from './session/memory-history.ts';
 import * as SessionHistory from './session/session-history.ts';
 import type { HistoryError } from './session/session-history.ts';
 import { TurnToolbox } from './execution/turn-toolbox.ts';
@@ -29,14 +30,14 @@ export { stepUsage } from './execution/usage.ts';
 export type { ReplayTarget } from './session/replay.ts';
 export {
   HistoryError,
-  type HistoryStore,
+  HistoryStore,
   type LoadedHistory,
   type LoggedMessage,
   type SessionStart,
   type StoredRow,
   type TokenUsage,
 } from './session/session-history.ts';
-export { SessionHistory };
+export { MemoryHistory, SessionHistory };
 export {
   FORMAT as SESSION_FORMAT,
   type Compaction,

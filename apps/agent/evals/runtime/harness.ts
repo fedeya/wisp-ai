@@ -20,12 +20,12 @@ import {
   layer as agentLayer,
   EngineConfig,
   HostError,
+  MemoryHistory,
   SessionHistory,
-} from '../../src/engine.ts';
-import type { ToolStubOutcome } from '../../src/engine.ts';
+} from '@wisp/agent/engine';
+import type { ToolStubOutcome } from '@wisp/agent/engine';
 import { ModelHost } from '../../src/contract/agent-rpc.ts';
 import { evalModelHost, type EvalModels } from './model-host.ts';
-import * as MemoryHistory from '../../src/session/memory-history.ts';
 import { itemSourcesFixture, playerMessage } from '../fixtures/fedrath.ts';
 import { gameItemReadings } from '../fixtures/dungeon-loot.ts';
 
