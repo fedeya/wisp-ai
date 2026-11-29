@@ -1,0 +1,3 @@
+kind: Improved
+body: 'Wisp now fixes your AddOns.txt itself when the game lists one of its helper lines twice: it removes the repeated line, keeps the first and leaves every other line alone, so replies reach the game without you editing the file.'
+time: 2026-11-29T13:16:30.6573793-03:00

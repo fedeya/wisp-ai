@@ -4,6 +4,7 @@ import { HttpClient, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';
 import { TestClock } from 'effect/testing';
 import * as TheWoWDB from '../../src/integrations/thewowdb/index.ts';
+import { defined } from '../support.ts';
 
 const spell = {
   id: 122,
@@ -74,7 +75,7 @@ it.effect(
             url.origin === 'https://thewowdb.com' && url.pathname.startsWith('/api/v1/forever/'),
         ),
       );
-      const searchUrl = sent[1].url;
+      const searchUrl = defined(sent[1]).url;
       assert.strictEqual(searchUrl.searchParams.get('q'), 'Frost Nova & version=retail');
       assert.isNull(searchUrl.searchParams.get('version'));
       assert.strictEqual(searchUrl.searchParams.get('page'), '2');
@@ -125,11 +126,11 @@ it.effect('catalog cache is shared, bounded in time and revalidates with ETags',
     const hit = yield* query(get);
     assert.isTrue('cacheHit' in hit && hit.cacheHit);
     assert.lengthOf(sent, 1);
-    assert.isUndefined(sent[0].request.headers['if-none-match']);
+    assert.isUndefined(defined(sent[0]).request.headers['if-none-match']);
     yield* TestClock.adjust('6 seconds');
     const validated = yield* query(get);
     assert.lengthOf(sent, 2);
-    assert.strictEqual(sent[1].request.headers['if-none-match'], '"one"');
+    assert.strictEqual(defined(sent[1]).request.headers['if-none-match'], '"one"');
     assert.deepStrictEqual('data' in validated && validated.data, spell);
     assert.isTrue('cacheHit' in validated && validated.cacheHit);
   }).pipe(Effect.provide(layer));
