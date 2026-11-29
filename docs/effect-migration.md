@@ -901,9 +901,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
 - [ ] The turn runner's default message id comes from `node:crypto`'s
       `randomUUID`; `SecureRandom.uuidV4` needs the runner's layer to provide it,
       as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495)).
-- [ ] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
+- [x] Simulation: `StringRecord` keeps an own `__proto__` key that zod dropped.
       Nothing reaches it today, because WoWSims requests have no such field
-      ([#356](https://github.com/fedeya/wisp-ai/pull/356)).
+      ([#356](https://github.com/fedeya/wisp-ai/pull/356), done in [#515](https://github.com/fedeya/wisp-ai/pull/515)). It drops the key under any parse
+      options, as zod did, and still decodes the value under it.
 - [x] Reply presentation: a reference keyed `toString`, `valueOf` or
       `hasOwnProperty` was rejected as "already identifies something else",
       because `validatePresentation` read a plain object through its
