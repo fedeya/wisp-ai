@@ -1026,12 +1026,15 @@ its description; it is added here, with a link to that PR, after the PR merges.
       move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
       ask. That drops the check for a live connection every lookup makes today
       ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
-- [ ] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
+- [x] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
       the registry mixes tools of different types. Replace them with an erased
       tool built by `defineTool`, whose labels read decoded input, so a label
       never sees the model's raw `tool_call` input; that changes when labels show
       ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#419](https://github.com/fedeya/wisp-ai/pull/419)). `wisp/dungeon-loot.json` is typed by its JSON import,
-      not decoded with `Schema` ([#410](https://github.com/fedeya/wisp-ai/pull/410)).
+      not decoded with `Schema` ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#545](https://github.com/fedeya/wisp-ai/pull/545)). `defineTool`
+      returns a `Tool` that opens its definition with `use`, and a call whose
+      input does not decode shows no label; the loot catalog decodes with
+      `LootData`.
 - [x] Model proxy: when a provider's stream breaks after its status, the agent
       reads what the transport failed with, or the deadline's `TimeoutError`,
       where the closed loopback socket read "terminated"; a model request that
