@@ -5,6 +5,7 @@ import {
   inspectionSchema,
   itemSourcesInput,
 } from '@wisp/agent/contract/game-inspection';
+import { HostError } from '@wisp/agent/engine';
 import { Effect, Schema } from 'effect';
 import {
   inspectionResults,
@@ -64,6 +65,8 @@ interface Dependencies {
   mcpManager: Pick<McpManager.Interface, 'call'>;
 }
 
+/** A failure of the game port: the agent reads the message of the error it carries. */
+const hostFailure = Effect.mapError((cause: unknown) => new HostError({ cause }));
 const asError = (cause: unknown) =>
   cause instanceof Error ? cause : new Error(errorMessage(cause));
 const parseReading = Schema.decodeUnknownEffect(gameReading);
@@ -134,7 +137,7 @@ export function make(deps: Dependencies) {
         try: (signal) => readLoadedItems(() => run(read, { signal }), signal),
         catch: asError,
       }).pipe(Effect.flatMap(decode));
-    });
+    }, hostFailure);
   };
 
   const gearSearchMethod = <K extends 'search_armor' | 'search_weapons'>(kind: K) =>
@@ -170,7 +173,7 @@ export function make(deps: Dependencies) {
           ),
         catch: asError,
       }).pipe(Effect.tap(Schema.decodeUnknownEffect(inspectionResults[kind])));
-    });
+    }, hostFailure);
 
   return Game.Service.of({
     readCharacter: Effect.fn('GameAccess.readCharacter')(function* (session, input, refresh) {
@@ -190,7 +193,7 @@ export function make(deps: Dependencies) {
           ),
         catch: asError,
       });
-    }),
+    }, hostFailure),
     itemSources: Effect.fn('GameAccess.itemSources')(function* (session, input) {
       const { itemIds } = yield* decodeItemSources(input, rejectUnknownKeys);
       const { request } = yield* authorize(session, 'item_sources');
@@ -215,7 +218,7 @@ export function make(deps: Dependencies) {
           ),
         catch: asError,
       }).pipe(Effect.tap(Schema.decodeUnknownEffect(itemSourcesResult)));
-    }),
+    }, hostFailure),
     readSettings: inspectionMethod('settings', inspectionResults.settings),
     findNpcLocations: inspectionMethod('npc_locations', inspectionResults.npc_locations),
     readQuestieQuest: inspectionMethod('questie_quest', inspectionResults.questie_quest),
@@ -249,6 +252,6 @@ export function make(deps: Dependencies) {
         kind: 'act',
         action: { ...action, expectedCharacter: expectedCharacter(character) },
       }).pipe(Effect.flatMap(parseReading));
-    }),
+    }, hostFailure),
   });
 }

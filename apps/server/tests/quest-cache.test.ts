@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import { make as makeGameAccess } from '../src/game/agent-game-access.ts';
 import type { CharacterSections } from '@wisp/agent/game-access';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
+import { failureText } from './failure-text.ts';
 import { characterIdentity, rememberTurnQuests } from '../src/chat/context.ts';
 
 test('GameAccess serves quests locally, fetches only missing sections, and respects refresh and permissions', async () => {
@@ -72,6 +73,8 @@ test('GameAccess serves quests locally, fetches only missing sections, and respe
     operation: { kind: 'read', sections: ['quests'] },
   });
   allowed = false;
-  await expect(read(['quests'])).rejects.toThrow('disabled');
+  await expect(failureText(game.readCharacter('eve', ['quests']))).resolves.toBe(
+    'This tool is disabled in Settings',
+  );
   expect(request).toHaveBeenCalledTimes(2);
 });

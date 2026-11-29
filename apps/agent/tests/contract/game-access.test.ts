@@ -7,9 +7,13 @@ import {
   type InspectionResult,
 } from '../../src/contract/game.ts';
 import * as Game from '../../src/contract/game.ts';
+import { errorText, HostError } from '../../src/contract/errors.ts';
 
 const input = { itemIds: [14149] };
-const decode = Schema.decodeUnknownEffect(itemSourcesResult);
+const decode = (value: unknown) =>
+  Schema.decodeUnknownEffect(itemSourcesResult)(value).pipe(
+    Effect.mapError((cause) => new HostError({ cause })),
+  );
 
 test('item source inspections return a typed and validated item list', async () => {
   const result: ItemSourcesResult = {
@@ -23,15 +27,15 @@ test('item source inspections return a typed and validated item list', async () 
     itemSources: () => Effect.succeed(result).pipe(Effect.tap(decode)),
   });
   const reading = game.itemSources('turn', input);
-  expectTypeOf(reading).toEqualTypeOf<Effect.Effect<ItemSourcesResult, Error>>();
+  expectTypeOf(reading).toEqualTypeOf<Effect.Effect<ItemSourcesResult, HostError>>();
   expect((await Effect.runPromise(reading)).items).toEqual(result.items);
 });
 
 test('inspection methods declare distinct caller and implementation contracts', () => {
   const target = unavailableGameAccess.readTarget('turn', {});
-  expectTypeOf(target).toEqualTypeOf<Effect.Effect<InspectionResult<'target'>, Error>>();
+  expectTypeOf(target).toEqualTypeOf<Effect.Effect<InspectionResult<'target'>, HostError>>();
   const gear = unavailableGameAccess.readGearCandidates('turn', { itemIds: [14149] });
-  expectTypeOf(gear).toEqualTypeOf<Effect.Effect<InspectionResult<'gear_candidates'>, Error>>();
+  expectTypeOf(gear).toEqualTypeOf<Effect.Effect<InspectionResult<'gear_candidates'>, HostError>>();
   expectTypeOf<
     Extract<
       InspectionResult<'gear_candidates'>,
@@ -61,5 +65,7 @@ test('item source inspections reject an object with malformed items', async () =
     // @ts-expect-error Runtime validation must not hide a wrong producer type.
     itemSources: () => Effect.succeed(malformed).pipe(Effect.tap(decode)),
   });
-  await expect(Effect.runPromise(game.itemSources('turn', input))).rejects.toThrow('number');
+  const failure = await Effect.runPromise(Effect.flip(game.itemSources('turn', input)));
+  expect(failure).toBeInstanceOf(HostError);
+  expect(errorText(failure)).toContain('number');
 });

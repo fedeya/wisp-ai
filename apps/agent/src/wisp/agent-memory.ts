@@ -2,12 +2,11 @@
 import { Effect } from 'effect';
 import type { CapabilitySnapshot } from '../config/capabilities.ts';
 import type * as Memory from '../contract/memory.ts';
-import { HostError } from '../contract/errors.ts';
 import {
   defineTool,
   effectToolInput,
   interruptAfter,
-  toolError,
+  hostToolError,
   type ToolContext,
   type TurnTool,
 } from '../tools/tool.ts';
@@ -29,7 +28,7 @@ export function localMemory(slot: MemorySlot, access: Memory.Service['Service'])
   const edit = (input: MemoryEdit, ctx: ToolContext) =>
     access.update(ctx.session.id, slot, input).pipe(
       Effect.map((entries) => ({ entries })),
-      Effect.mapError(toolError),
+      Effect.mapError(hostToolError),
       interruptAfter(35_000),
     );
   return {
@@ -45,15 +44,11 @@ export function localMemory(slot: MemorySlot, access: Memory.Service['Service'])
       if (slot === 'preferences') {
         return 'local-player';
       }
-      return yield* access
-        .characterKey(session)
-        .pipe(Effect.mapError((cause) => new HostError({ cause })));
+      return yield* access.characterKey(session);
     }),
     /** The saved entries as context for a new turn, or null when there are none. */
     recall: Effect.fnUntraced(function* (session: string) {
-      const entries = yield* access
-        .read(session, slot)
-        .pipe(Effect.mapError((cause) => new HostError({ cause })));
+      const entries = yield* access.read(session, slot);
       return entries.length
         ? 'Saved ' +
             slot +
