@@ -607,7 +607,7 @@ describe('TurnRunner', () => {
       );
       yield* f.run('Question');
       yield* settle;
-      expect(failure).toMatchObject({ message: 'This operation was aborted' });
+      expect(failure).toMatchObject({ message: 'The reply was stopped.' });
       expect(f.chat.status).toBe('interrupted');
       expect(f.chat.messages.at(-1)).toEqual({
         role: 'system',
