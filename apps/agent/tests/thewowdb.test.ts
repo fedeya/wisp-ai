@@ -253,7 +253,7 @@ it.effect('a source that does not answer within 20 seconds is reported unavailab
     yield* TestClock.adjust('20 seconds');
     assert.deepInclude(yield* Fiber.join(pending), {
       status: 'unavailable',
-      error: 'The operation was aborted due to timeout',
+      error: 'TheWoWDB did not answer within 20 seconds.',
     });
   }).pipe(Effect.provide(database(() => Effect.never).layer)),
 );

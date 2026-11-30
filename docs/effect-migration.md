@@ -959,9 +959,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
       prototype ([#400](https://github.com/fedeya/wisp-ai/pull/400), done in [#464](https://github.com/fedeya/wisp-ai/pull/464)). It collects the staged references in a
       `Map` now, as the legacy reader does. The agent's `reference` node check had
       the same bug and tests for an own key ([#466](https://github.com/fedeya/wisp-ai/pull/466)).
-- [ ] Reply presentation: say what happened instead of the DOM abort wordings
+- [x] Reply presentation: say what happened instead of the DOM abort wordings
       the model reads today, "The operation was aborted due to timeout" and "This
-      operation was aborted" ([#400](https://github.com/fedeya/wisp-ai/pull/400)).
+      operation was aborted" ([#400](https://github.com/fedeya/wisp-ai/pull/400), done in [#552](https://github.com/fedeya/wisp-ai/pull/552)): "The reply did not request
+      this presentation within 5 seconds." and "The reply was stopped."; the
+      player's interruption notice keeps its wording.
 - [x] Transport: a duplicated downlink helper line in `AddOns.txt` killed the
       background fiber that reached `writeControl` (the poll loop, the control
       loop or a folder watcher). `writeControl` now fails with `MailboxError`,
@@ -1009,9 +1011,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       35 seconds." instead of Effect's "All fibers interrupted without error"
       ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#462](https://github.com/fedeya/wisp-ai/pull/462)); stopping the turn still interrupts the call and
       the model reads no timeout.
-- [ ] Host port deadlines: a call to a host port past its `hostDeadline` still
+- [x] Host port deadlines: a call to a host port past its `hostDeadline` still
       reads "The operation was aborted due to timeout"; say which port did not
-      answer, as game and memory calls do ([#423](https://github.com/fedeya/wisp-ai/pull/423), [#462](https://github.com/fedeya/wisp-ai/pull/462)).
+      answer, as game and memory calls do ([#423](https://github.com/fedeya/wisp-ai/pull/423), [#462](https://github.com/fedeya/wisp-ai/pull/462), done in [#551](https://github.com/fedeya/wisp-ai/pull/551)): "Web search did not
+      answer within 45 seconds."
 - [x] Host ports: stopping a turn lets a routine, panel or title change finish
       (`finishing`), as the old routes finished a request after the agent hung
       up; decide whether stopping the turn should interrupt it. The 32 KiB and
