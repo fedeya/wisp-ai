@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect, Layer, Ref } from 'effect';
+import { Effect, Layer, SubscriptionRef } from 'effect';
 import { McpManager } from '@wisp/agent/mcp';
 import { characterLabel } from '@wisp/protocol/character-key';
 import type { Status } from '@wisp/protocol/desktop';
@@ -67,7 +67,7 @@ export const layer = Layer.effect(
         routines: yield* routines.list(),
         routineRuns: yield* routines.history({ includeSilent: false, limit: 200 }),
         characters,
-        appUpdate: yield* Ref.get(appUpdate),
+        appUpdate: yield* SubscriptionRef.get(appUpdate),
         features: yield* features.state,
       };
       return status;

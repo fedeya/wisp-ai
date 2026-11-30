@@ -10,6 +10,7 @@ import {
   Ref,
   Schedule,
   Stream,
+  SubscriptionRef,
 } from 'effect';
 import type { Connection } from '@wisp/wow-bridge';
 import { CapabilitySettings } from '#/capabilities';
@@ -31,18 +32,11 @@ import * as PublishScheduler from './publish-scheduler.ts';
 /**
  * Publishes the addon snapshot to the current transport: after each change of
  * `SessionState` and of the other sources' change streams, coalesced by
- * `PublishScheduler`, and when told that something else the snapshot shows
- * changed.
+ * `PublishScheduler`.
  */
 export class SnapshotPublisher extends Context.Service<
   SnapshotPublisher,
   {
-    /**
-     * Something the snapshot shows that has no change stream changed: the
-     * app update, or the routines a routine event changed. Publishes with the next coalesced snapshot. Each source moves
-     * to a change stream of its own as it migrates.
-     */
-    readonly invalidate: Effect.Effect<void>;
     /**
      * Publishes now, skipping the coalescing window. Call it after the update
      * it should show: the snapshot is built from the session as it is.
@@ -58,8 +52,8 @@ export interface SnapshotSources {
   readonly inputs: Effect.Effect<Omit<AddonSnapshotInputs, 'state'>>;
   /**
    * The change streams of what `inputs` reads, such as the panels, routines
-   * and capabilities: each element marks the snapshot stale as `invalidate`
-   * does. Each is subscribed to before `make` returns.
+   * and capabilities: each element marks the snapshot stale and schedules it.
+   * Each is subscribed to before `make` returns.
    */
   readonly changes: readonly Stream.Stream<unknown>[];
 }
@@ -140,7 +134,6 @@ export const make = Effect.fn('SnapshotPublisher.make')(function* (sources: Snap
   );
 
   return SnapshotPublisher.of({
-    invalidate,
     flush: Ref.set(dirty, true).pipe(Effect.andThen(publish('flush'))),
   });
 });
@@ -187,7 +180,7 @@ export const layer = Layer.effect(
           connected: ready.isOpen(),
           bridgeVersion,
           expectedAddonVersion,
-          appUpdateVersion: yield* Ref.get(appUpdate),
+          appUpdateVersion: yield* SubscriptionRef.get(appUpdate),
           contextWindowTokens: catalog.find((m) => m.slug === model)?.contextWindow,
           defaultModel: model,
           panels: character ? yield* panels.list(character) : [],
@@ -208,6 +201,8 @@ export const layer = Layer.effect(
         routines.changes,
         // A saved override changed a flag; the capabilities write the agent's file.
         features.changes,
+        // The desktop reported an app update.
+        SubscriptionRef.changes(appUpdate).pipe(Stream.drop(1)),
         // The agent finished loading.
         Stream.fromEffect(ready.await),
       ],

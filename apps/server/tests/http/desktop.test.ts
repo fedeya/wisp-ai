@@ -122,10 +122,7 @@ const doubles = Layer.unwrap(
           requestStop: record('stop'),
         }),
       ),
-      Layer.succeed(
-        SnapshotPublisher,
-        SnapshotPublisher.of({ invalidate: record('invalidate'), flush: Effect.void }),
-      ),
+      Layer.succeed(SnapshotPublisher, SnapshotPublisher.of({ flush: Effect.void })),
       Layer.succeed(
         McpCapabilities,
         McpCapabilities.of({
@@ -462,6 +459,7 @@ layer(
     }),
   );
 
+  // The addon hears about it from `AppUpdate`'s changes, not from the handler.
   it.effect('records the app update the game announces', () =>
     Effect.gen(function* () {
       expect(yield* send('/app-update', { body: { version: '0.0.9' } })).toEqual(ok);
@@ -469,12 +467,7 @@ layer(
       expect(yield* send('/app-update', { body: { version: '' } })).toEqual(
         refusal(400, 'Expected a value with a length of at least 1 at ["version"]'),
       );
-      expect(yield* takeCalls).toEqual([
-        'appUpdate 0.0.9',
-        'invalidate',
-        'appUpdate null',
-        'invalidate',
-      ]);
+      expect(yield* takeCalls).toEqual(['appUpdate 0.0.9', 'appUpdate null']);
     }),
   );
 

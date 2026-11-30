@@ -1065,12 +1065,14 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `400 { error }` instead of the text 415, so the host can show it; a chunked
       body over the limit answers "Request is too large" again; and an invalid
       reply stays a 500, now `{ error }` and logged as `desktop.reply_invalid`.
-- [ ] Snapshot publishing: `invalidate` still follows what has no change stream
+- [x] Snapshot publishing: `invalidate` still follows what has no change stream
       (the app update and the game's reports; the flags, health checks and
       engine readiness became publisher change streams in [#465](https://github.com/fedeya/wisp-ai/pull/465)), and
       the packet receiver's `invalidate` after a `routine_action` is redundant
       now that `RoutineRepository` announces its changes; give each a stream and
-      drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422)).
+      drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422), done in [#528](https://github.com/fedeya/wisp-ai/pull/528)). `AppUpdate` is a
+      `SubscriptionRef`, `RoutineRepository.observe` announces a routine it left
+      pending, and `SnapshotPublisher` keeps only `flush`.
 - [x] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
       MCP server before it saves the switch, undoes that when the save fails and
       fails the request when the server cannot be switched. Reacting to
