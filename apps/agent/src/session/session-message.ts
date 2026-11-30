@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Schema } from 'effect';
+import { Schema, SchemaTransformation } from 'effect';
 
 /**
  * Wisp's session log format (`wisp-1`), as `agent_entries.data` stores it.
@@ -64,12 +64,104 @@ export const Synthetic = Schema.Union([
 ]);
 export type Synthetic = typeof Synthetic.Type;
 
+const partOptions = Schema.optionalKey(Schema.Record(Schema.String, Schema.JsonObject));
+const ProviderReference = Schema.Record(Schema.String, Schema.String);
+const FileId = Schema.Union([Schema.String, ProviderReference]);
+
+/**
+ * A content output's parts as the AI SDK checks them before it sends a prompt,
+ * for parts that go through the log's JSON: file data is base64 text, a
+ * provider reference or inline text, never bytes or a `URL`, which JSON cannot
+ * hold.
+ */
+export const ContentParts = Schema.mutable(
+  Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        type: Schema.tag('text'),
+        text: Schema.String,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('file'),
+        data: Schema.Union([
+          Schema.Struct({ type: Schema.tag('data'), data: Schema.String }),
+          Schema.Struct({ type: Schema.tag('reference'), reference: ProviderReference }),
+          Schema.Struct({ type: Schema.tag('text'), text: Schema.String }),
+        ]),
+        mediaType: Schema.String,
+        filename: Schema.optionalKey(Schema.String),
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('file-data'),
+        data: Schema.String,
+        mediaType: Schema.String,
+        filename: Schema.optionalKey(Schema.String),
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('file-url'),
+        url: Schema.String,
+        mediaType: Schema.optionalKey(Schema.String),
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({ type: Schema.tag('file-id'), fileId: FileId, providerOptions: partOptions }),
+      Schema.Struct({
+        type: Schema.tag('file-reference'),
+        providerReference: ProviderReference,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-data'),
+        data: Schema.String,
+        mediaType: Schema.String,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-url'),
+        url: Schema.String,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-file-id'),
+        fileId: FileId,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({
+        type: Schema.tag('image-file-reference'),
+        providerReference: ProviderReference,
+        providerOptions: partOptions,
+      }),
+      Schema.Struct({ type: Schema.tag('custom'), providerOptions: partOptions }),
+    ]),
+  ),
+);
+export type ContentParts = typeof ContentParts.Type;
+
+/** What the model reads for a content output whose parts the AI SDK would reject. */
+export const UNREADABLE_CONTENT = 'The stored tool result is not valid content.';
+
 /** What the model sees of a tool's result. */
 export const ToolOutput = Schema.Union([
   Schema.Struct({ type: Schema.tag('text'), text: Schema.String }),
   Schema.Struct({ type: Schema.tag('json'), value: Schema.Unknown }),
   /** Multimodal parts (text, images, files), as the AI SDK's content output carries them. */
-  Schema.Struct({ type: Schema.tag('content'), value: Schema.Array(Schema.Unknown) }),
+  Schema.Struct({ type: Schema.tag('content'), value: ContentParts }),
+  /**
+   * A logged content output whose parts the AI SDK would reject. It loads, so
+   * one damaged result never stops the rest of the session, keeps its value as
+   * logged, and replays as an error; nothing logs it under this name.
+   */
+  Schema.Struct({ type: Schema.tag('content'), value: Schema.Unknown }).pipe(
+    Schema.decodeTo(
+      Schema.Struct({ type: Schema.tag('unreadable-content'), value: Schema.Unknown }),
+      SchemaTransformation.transform({
+        decode: ({ value }) => ({ type: 'unreadable-content' as const, value }),
+        encode: ({ value }) => ({ type: 'content' as const, value }),
+      }),
+    ),
+  ),
 ]);
 export type ToolOutput = typeof ToolOutput.Type;
 
