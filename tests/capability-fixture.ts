@@ -1,7 +1,7 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
-import { Context, Effect, FileSystem, Layer, Path } from 'effect';
+import { Context, Effect, FileSystem, Layer, Path, Stream } from 'effect';
 import { AgentCapabilities } from '@wisp/agent/config';
 import { defaultCapabilities, toolFeatures } from '@wisp/protocol/capabilities';
 import type { Capability } from '@wisp/protocol/capabilities';
@@ -35,7 +35,13 @@ export const capabilitiesIn = Effect.fn('capabilitiesIn')(function* (
       Layer.provideMerge(
         Capabilities.settingsLayerWith({ ...files, catalog, toolFlags: toolFeatures }),
       ),
-      Layer.provide(Layer.mock(Features, { channel: 'development', values: Effect.succeed({}) })),
+      Layer.provide(
+        Layer.mock(Features, {
+          channel: 'development',
+          values: Effect.succeed({}),
+          changes: Stream.never,
+        }),
+      ),
       Layer.provide([platform, NodeCrypto.layerSecureRandom]),
     ),
   );

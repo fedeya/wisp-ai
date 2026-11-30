@@ -36,7 +36,6 @@ export const mcpHandlers = HttpApiBuilder.group(
         Effect.gen(function* () {
           yield* mcpManager.remove(payload.name);
           yield* mcpCapabilities.refreshCatalog;
-          yield* capabilitySettings.publish;
           return { ok: true } as const;
         }).pipe(Effect.mapError(refused)),
     });

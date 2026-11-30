@@ -925,11 +925,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
         `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383)).
   - [ ] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`
         (`Digest`), which can reject legacy files it accepts today ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
-- [ ] Capabilities: keep the capability state in a `SubscriptionRef`, and
+- [x] Capabilities: keep the capability state in a `SubscriptionRef`, and
       publish the agent's file and call `changed()` from one subscriber instead
       of the explicit `publish` calls and the before and after comparisons in
       the packet receiver and the health check. It changes when the addon and
-      the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360)).
+      the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360), done in [#508](https://github.com/fedeya/wisp-ai/pull/508)). An availability that says
+      something new is a change too; `publish` stays only where the file has to be
+      current first, the agent's start and a turn's start.
 - [ ] Model connections: decode a provider's discovery body strictly, per
       provider, instead of reading each listed model through lenient fields,
       and keep the connection state in a `SubscriptionRef`, so the catalog

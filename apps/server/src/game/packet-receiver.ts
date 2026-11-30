@@ -89,7 +89,7 @@ interface ReceiverDependencies {
   turns: Pick<TurnRunner['Service'], 'start' | 'run' | 'interrupt' | 'cancel'>;
   /** The folder the latest quick question's diagnostic is written to. */
   runtime: string;
-  /** Told when routines or capabilities the snapshot shows change. */
+  /** Told when routines the snapshot shows change. */
   snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
   /** Records a character's name and moves its pre-GUID data before the packet is handled. */
   adoptCharacter?: (character: CharacterProfile) => Effect.Effect<void>;
@@ -151,7 +151,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       return;
     }
     // The server has already selected the window that owns the connection.
-    const beforeIntegrations = JSON.stringify(yield* capabilitySettings.snapshot);
     const newTransport = establishesSession && before.activeTransport !== packet.session;
     if (newTransport) {
       yield* Effect.logInfo('Game window connected').pipe(
@@ -203,20 +202,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if ((yield* integrationState.receive(packet.integrations)) && deps.telemetry) {
       const report = yield* integrationState.report;
       if (Option.isSome(report)) yield* deps.telemetry.game(report.value.version);
-    }
-    if (JSON.stringify(yield* capabilitySettings.snapshot) !== beforeIntegrations) {
-      yield* capabilitySettings.publish.pipe(
-        Effect.catch((error) =>
-          Effect.logWarning('Integration update failed').pipe(
-            Effect.annotateLogs({
-              event: 'integration.update_failed',
-              error: errorMessage(error),
-            }),
-          ),
-        ),
-        Effect.forkDetach,
-      );
-      yield* snapshot.invalidate;
     }
     if (packet.heartbeat && !newTransport) {
       return;
