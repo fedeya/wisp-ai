@@ -1,9 +1,8 @@
 import { describeEval, toolCalls } from 'vitest-evals';
 import { fedrathStubs } from '../fixtures/fedrath.ts';
 import { noLookupStubs, pvpStubs } from '../fixtures/world.ts';
-import { keepsFormatting } from '../judges/checks.ts';
+import { keepsFormatting, turnView, visibleText } from '../judges/checks.ts';
 import { qualityJudges } from '../judges/quality-scorer.ts';
-import { presentedText } from '../judges/tool-calls.ts';
 import { wispHarness } from '../runtime/harness.ts';
 
 const name = 'world-pvp-rank';
@@ -23,7 +22,8 @@ describeEval(
         question: 'Does killing Alliance players in the open world get me out of Civilian?',
         stubs: [...pvpStubs(), ...noLookupStubs(), ...fedrathStubs()],
       });
-      const presented = presentedText(result);
+      // What the player reads: hidden button prompts and unused references do not count.
+      const presented = visibleText(turnView(result));
       expect.soft(result.output.reply.trim()).not.toBe('');
       expect.soft(toolCalls(result).map((call) => call.name)).toContain('wow__query_character');
       // Whether the answer gets the rank rule right is left to the
