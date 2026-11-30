@@ -7,7 +7,6 @@ import * as Capabilities from '../config/capabilities.ts';
 import * as Game from '../contract/game.ts';
 import * as Memory from '../contract/memory.ts';
 import * as ConversationTitle from '../contract/conversation-title.ts';
-import * as Database from '../contract/database.ts';
 import * as Panels from '../contract/panels.ts';
 import * as ReplyPresentation from '../contract/reply-presentation.ts';
 import * as Routines from '../contract/routines.ts';
@@ -15,8 +14,9 @@ import * as Simulation from '../contract/simulation.ts';
 import * as WebSearch from '../contract/web-search.ts';
 import type { HostError } from '../contract/errors.ts';
 import { Mcp } from '../integrations/mcp/tools.ts';
+import * as TheWoWDB from '../integrations/thewowdb/thewowdb.ts';
 import * as WebFetch from '../integrations/web/web-fetch.ts';
-import { hostToolError } from '../tools/tool.ts';
+import { bindTool, hostToolError } from '../tools/tool.ts';
 import type { ToolServices, TurnTool } from '../tools/tool.ts';
 import { authoredTools } from '../wisp/tool-registry.ts';
 import { authored, stubbed } from './turn-tools.ts';
@@ -53,7 +53,7 @@ export class TurnToolbox extends Context.Service<
       ).pipe(
         Context.add(WebFetch.Service, yield* WebFetch.Service),
         Context.add(ConversationTitle.Service, yield* ConversationTitle.Service),
-        Context.add(Database.Service, yield* Database.Service),
+        Context.add(TheWoWDB.Service, yield* TheWoWDB.Service),
         Context.add(Panels.Service, yield* Panels.Service),
         Context.add(ReplyPresentation.Service, yield* ReplyPresentation.Service),
         Context.add(Routines.Service, yield* Routines.Service),
@@ -68,10 +68,7 @@ export class TurnToolbox extends Context.Service<
         const memory: string[] = [];
         for (const [name, tool] of Object.entries(authoredTools)) {
           if (!toolOffered(tool, capabilities)) continue;
-          const bound: TurnTool = {
-            ...tool,
-            execute: (input, ctx) => tool.execute(input, ctx).pipe(Effect.provideContext(services)),
-          };
+          const bound = bindTool(tool, services);
           if (tool.deferred) deferred.push(authored(name, bound, stub));
           else direct[name] = bound;
         }

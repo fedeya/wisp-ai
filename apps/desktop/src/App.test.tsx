@@ -918,6 +918,26 @@ test('routines replace suggestion toggles and expose run history with character-
   );
   await fireEvent.click(screen.getByRole('button', { name: 'Open in game' }));
   await waitFor(() => expect(request).toHaveBeenCalledWith('/routines/open', { id: 'run-one' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete' }).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  const confirmation = within(await screen.findByRole('alertdialog'));
+  expect(confirmation.getByText('Delete “Mage review”?')).toBeTruthy();
+  expect(request).not.toHaveBeenCalledWith(
+    '/routines/action',
+    expect.objectContaining({ operation: 'remove' }),
+  );
+  fireEvent.click(confirmation.getByRole('button', { name: 'Confirm' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/routines/action', {
+      characterKey: routine.characterKey,
+      id: 'mage-review',
+      operation: 'remove',
+    }),
+  );
+  await screen.findByText('Routine deleted.');
 });
 
 test('provider-neutral navigation and per-chat default model controls use the server contract', async () => {
@@ -1179,6 +1199,26 @@ test('MCP transport changes do not leave hidden local validation errors blocking
     }),
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('a refused MCP save keeps the dialog open with the server message', async () => {
+  renderApp();
+  await screen.findByRole('heading', { name: 'Wisp is ready' });
+  fireEvent.click(screen.getByRole('link', { name: 'Integrations' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add MCP' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add an MCP' }));
+  fireEvent.input(dialog.getByLabelText('Name'), { target: { value: 'remote_tools' } });
+  fireEvent.input(dialog.getByLabelText('Endpoint URL'), {
+    target: { value: 'https://example.com/mcp' },
+  });
+  vi.mocked(request).mockImplementation(async (route, body) =>
+    route === '/mcps/save'
+      ? Promise.reject(new Error('A connection named remote_tools already exists.'))
+      : defaultRequest(route, body),
+  );
+  fireEvent.click(dialog.getByRole('button', { name: 'Save connection' }));
+  await dialog.findByText('A connection named remote_tools already exists.');
+  expect(screen.getByRole('dialog', { name: 'Add an MCP' })).toBeTruthy();
 });
 
 test('sign-in URL is handed to the native allowlisted opener', async () => {

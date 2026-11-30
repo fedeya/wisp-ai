@@ -1,5 +1,7 @@
+// @effect-migrated
 import type { CapabilityView } from '@wisp/protocol/capabilities';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useCopyFeedback } from '../../use-copy-feedback';
 import { Button } from '../ui/Controls';
 import Icon from '../ui/Icon';
 import { groupLabel } from '../ui/Rows';
@@ -72,28 +74,21 @@ export function IntegrationTools({
 }
 
 function ExamplePrompt({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  }
+  const { message, copy } = useCopyFeedback({ copied: 'Copied', failed: '', clearAfter: 2000 });
+  const copied = message !== '';
 
   return (
     <li className="flex items-center gap-3 bg-surface py-1.5 pr-2 pl-4">
       <span className="min-w-0 flex-1 text-base text-foreground">“{text}”</span>
       <span role="status" className="text-sm text-muted">
-        {copied ? 'Copied' : ''}
+        {message}
       </span>
-      <Button intent="quiet" size="icon" aria-label={`Copy “${text}”`} onClick={copy}>
+      <Button
+        intent="quiet"
+        size="icon"
+        aria-label={`Copy “${text}”`}
+        onClick={() => void copy(text)}
+      >
         <Icon name={copied ? 'check' : 'copy'} size={14} />
       </Button>
     </li>
