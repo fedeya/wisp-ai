@@ -6,6 +6,7 @@ import * as Panels from '../src/contract/panels.ts';
 import * as WebSearch from '../src/contract/web-search.ts';
 import managePanel from '../src/wisp/tools/wisp__manage_panel.ts';
 import webSearch from '../src/wisp/tools/web__web_search.ts';
+import { runTool } from './support.ts';
 
 const context = { session: { id: 'session' }, callId: 'call' };
 
@@ -13,13 +14,11 @@ it.effect('a host port past its deadline says which port did not answer', () =>
   Effect.gen(function* () {
     const asked = yield* Deferred.make<void>();
     const never = Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never));
-    const call = yield* managePanel
-      .execute({ operation: 'list' }, context)
-      .pipe(
-        Effect.provideService(Panels.Service, Panels.Service.of({ manage: () => never })),
-        Effect.flip,
-        Effect.forkChild,
-      );
+    const call = yield* runTool(managePanel, { operation: 'list' }, context).pipe(
+      Effect.provideService(Panels.Service, Panels.Service.of({ manage: () => never })),
+      Effect.flip,
+      Effect.forkChild,
+    );
     yield* Deferred.await(asked);
     yield* TestClock.adjust('34 seconds');
     expect(call.pollUnsafe()).toBeUndefined();
@@ -36,13 +35,11 @@ it.effect('a web search past its budget says so in its own seconds', () =>
     const search = { query: 'Thunderfury', depth: 'quick' as const, queries: [] };
     const asked = yield* Deferred.make<void>();
     const never = Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never));
-    const call = yield* webSearch
-      .execute(search, context)
-      .pipe(
-        Effect.provideService(WebSearch.Service, WebSearch.Service.of({ search: () => never })),
-        Effect.flip,
-        Effect.forkChild,
-      );
+    const call = yield* runTool(webSearch, search, context).pipe(
+      Effect.provideService(WebSearch.Service, WebSearch.Service.of({ search: () => never })),
+      Effect.flip,
+      Effect.forkChild,
+    );
     yield* Deferred.await(asked);
     yield* TestClock.adjust('10 minutes');
     const failure = yield* Fiber.join(call);

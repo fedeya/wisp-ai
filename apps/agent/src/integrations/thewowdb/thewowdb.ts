@@ -1,10 +1,8 @@
 // @effect-migrated
-import { Context, DateTime, Effect, Layer, Predicate, Ref, Schema } from 'effect';
+import { Context, DateTime, Duration, Effect, Layer, Predicate, Ref, Schema } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import type { HttpClientError } from 'effect/http';
-import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { databaseRequest } from '@wisp/agent/contract/database';
-import type { DatabaseRequest, DatabaseRequestInput } from '@wisp/agent/contract/database';
+import type { DatabaseRequest } from './request.ts';
 
 const API = 'https://thewowdb.com/api/v1/forever/';
 const REQUEST_TIMEOUT = '20 seconds';
@@ -80,30 +78,25 @@ export type DatabaseResult =
       readonly note: string;
     };
 
-/** The request did not match the database contract, so nothing was sent. */
-export class InvalidDatabaseRequest extends Schema.TaggedError<InvalidDatabaseRequest>()(
-  'InvalidDatabaseRequest',
-  { message: Schema.String },
-) {}
-
 /** TheWoWDB could not be reached or returned data Wisp cannot verify. */
 class DatabaseUnavailable extends Schema.TaggedError<DatabaseUnavailable>()('DatabaseUnavailable', {
   message: Schema.String,
 }) {}
 
-export class TheWoWDB extends Context.Service<
-  TheWoWDB,
+/**
+ * TheWoWDB's Forever catalog, which the agent's lookups read directly: it is
+ * public data, so they need no session, player state or host credential.
+ */
+export class Service extends Context.Service<
+  Service,
   {
-    /** Reads TheWoWDB's Forever catalog; source failures are results the agent can act on. */
-    readonly query: (
-      input: DatabaseRequestInput,
-    ) => Effect.Effect<DatabaseResult, InvalidDatabaseRequest>;
+    /**
+     * Searches the catalog or reads one entity. Source failures are results
+     * the agent can act on, so the lookup itself never fails.
+     */
+    readonly query: (request: DatabaseRequest) => Effect.Effect<DatabaseResult>;
   }
->()('@wisp/server/integrations/TheWoWDB') {}
-
-// Strict, as the database contract is.
-const decodeRequest = (input: DatabaseRequestInput) =>
-  Schema.decodeEffect(databaseRequest)(input, rejectUnknownKeys);
+>()('@wisp/agent/TheWoWDB') {}
 
 function requestUrl(request: DatabaseRequest) {
   const url = new URL(request.kind + '/', API);
@@ -168,8 +161,9 @@ const decodeAnswer = Effect.fnUntraced(function* (
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
+/** The catalog on the `HttpClient` it is given. */
 export const layer = Layer.effect(
-  TheWoWDB,
+  Service,
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     // Insertion-ordered so the oldest entry is evicted first. A stale entry is
@@ -247,10 +241,7 @@ export const layer = Layer.effect(
       return cachedResult(source, entry, false);
     });
 
-    const query = Effect.fn('TheWoWDB.query')(function* (input: DatabaseRequestInput) {
-      const request = yield* decodeRequest(input).pipe(
-        Effect.mapError((error) => new InvalidDatabaseRequest({ message: error.message })),
-      );
+    const query = Effect.fn('TheWoWDB.query')(function* (request: DatabaseRequest) {
       const url = requestUrl(request);
       const source: Source = { name: 'TheWoWDB', version: 'forever', apiUrl: url.href };
       const cached = (yield* Ref.get(cache)).get(url.href);
@@ -263,7 +254,12 @@ export const layer = Layer.effect(
           duration: REQUEST_TIMEOUT,
           orElse: () =>
             Effect.fail(
-              new DatabaseUnavailable({ message: 'The operation was aborted due to timeout' }),
+              new DatabaseUnavailable({
+                message:
+                  'TheWoWDB did not answer within ' +
+                  Duration.toSeconds(REQUEST_TIMEOUT) +
+                  ' seconds.',
+              }),
             ),
         }),
         Effect.catchTag('DatabaseUnavailable', (error) =>
@@ -277,7 +273,18 @@ export const layer = Layer.effect(
       );
     });
 
-    return TheWoWDB.of({ query });
+    return Service.of({ query });
   }),
 );
-export { layer as agentLayer, make as makeAgentAccess } from './agent-access.ts';
+
+/**
+ * The catalog on Node's `fetch`, the transport the server's lookups used, with
+ * no trace headers: Wisp has no tracing backend, and TheWoWDB should not get them.
+ */
+export const fetchLayer = layer.pipe(
+  Layer.provide(
+    FetchHttpClient.layer.pipe(
+      Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
+    ),
+  ),
+);

@@ -16,8 +16,8 @@ test.each([true, false])(
           body = String(init?.body);
           throw Error('Captured search tool');
         });
-        const model = testModel(
-          {
+        const model = testModel({
+          selected: {
             model: 'test',
             effort: 'provider-default',
             webSearchAvailable: available,
@@ -29,9 +29,9 @@ test.each([true, false])(
                 }
               : {}),
           },
-          fetchSend('http://127.0.0.1:43187'),
-          searchEnabled(enabled),
-        );
+          send: fetchSend('http://127.0.0.1:43187'),
+          webSearchEnabled: searchEnabled(enabled),
+        });
         await expect(
           model.doGenerate({
             prompt: [{ role: 'user', content: [{ type: 'text', text: 'Find a guide.' }] }],

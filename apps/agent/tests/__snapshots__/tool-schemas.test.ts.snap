@@ -6,14 +6,14 @@ exports[`the model sees the same auctionator__get_item_prices input schema 1`] =
   "type": "object",
   "properties": {
     "itemIds": {
-      "minItems": 1,
-      "maxItems": 20,
       "type": "array",
       "items": {
         "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
-      }
+        "maximum": 9007199254740991,
+        "exclusiveMinimum": 0
+      },
+      "minItems": 1,
+      "maxItems": 20
     }
   },
   "required": [
@@ -29,9 +29,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
   "type": "object",
   "properties": {
     "id": {
-      "description": "The id of an earlier Wisp guide to replace its steps in place; omit for a new guide.",
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+      "description": "The id of an earlier Wisp guide to replace its steps in place; omit for a new guide."
     },
     "title": {
       "type": "string",
@@ -39,8 +39,6 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
       "maxLength": 80
     },
     "steps": {
-      "minItems": 1,
-      "maxItems": 30,
       "type": "array",
       "items": {
         "type": "object",
@@ -56,17 +54,17 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
             "maxLength": 300
           },
           "goals": {
-            "minItems": 1,
-            "maxItems": 8,
             "type": "array",
             "items": {
-              "oneOf": [
+              "anyOf": [
                 {
                   "type": "object",
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "accept"
+                      "enum": [
+                        "accept"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -83,8 +81,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -98,8 +96,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "questTitle": {
                       "type": "string",
@@ -108,8 +106,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -129,7 +127,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "turnin"
+                      "enum": [
+                        "turnin"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -146,8 +146,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -161,8 +161,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "questTitle": {
                       "type": "string",
@@ -171,8 +171,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -192,7 +192,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "complete"
+                      "enum": [
+                        "complete"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -209,8 +211,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -224,8 +226,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "questTitle": {
                       "type": "string",
@@ -245,7 +247,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "kill"
+                      "enum": [
+                        "kill"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -262,8 +266,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -277,8 +281,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "objective": {
                       "type": "integer",
@@ -292,8 +296,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "count": {
                       "type": "integer",
@@ -312,7 +316,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "collect"
+                      "enum": [
+                        "collect"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -329,8 +335,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -344,8 +350,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "objective": {
                       "type": "integer",
@@ -354,8 +360,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "itemId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "itemName": {
                       "type": "string",
@@ -380,7 +386,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "goto"
+                      "enum": [
+                        "goto"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -397,8 +405,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -424,7 +432,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "talk"
+                      "enum": [
+                        "talk"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -441,8 +451,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -456,8 +466,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -477,7 +487,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "interact"
+                      "enum": [
+                        "interact"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -494,8 +506,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -509,8 +521,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "objective": {
                       "type": "integer",
@@ -519,8 +531,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "objectId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "objectName": {
                       "type": "string",
@@ -540,7 +552,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "use"
+                      "enum": [
+                        "use"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -557,8 +571,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -572,8 +586,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "questId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "objective": {
                       "type": "integer",
@@ -582,8 +596,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "itemId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "itemName": {
                       "type": "string",
@@ -603,7 +617,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "buy"
+                      "enum": [
+                        "buy"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -620,8 +636,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -635,8 +651,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "itemId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "itemName": {
                       "type": "string",
@@ -645,8 +661,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -671,7 +687,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "vendor"
+                      "enum": [
+                        "vendor"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -688,8 +706,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -703,8 +721,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -722,7 +740,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "train"
+                      "enum": [
+                        "train"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -739,8 +759,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -754,8 +774,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -773,7 +793,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "getfp"
+                      "enum": [
+                        "getfp"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -790,8 +812,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -810,8 +832,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -830,7 +852,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "fly"
+                      "enum": [
+                        "fly"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -847,8 +871,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -877,7 +901,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "hearth"
+                      "enum": [
+                        "hearth"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -894,8 +920,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -924,7 +950,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "sethome"
+                      "enum": [
+                        "sethome"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -941,8 +969,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -961,8 +989,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "npcId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "npcName": {
                       "type": "string",
@@ -981,7 +1009,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "level"
+                      "enum": [
+                        "level"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -998,8 +1028,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -1028,7 +1058,9 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "properties": {
                     "type": {
                       "type": "string",
-                      "const": "note"
+                      "enum": [
+                        "note"
+                      ]
                     },
                     "text": {
                       "type": "string",
@@ -1045,8 +1077,8 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                     },
                     "mapId": {
                       "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
                     },
                     "x": {
                       "type": "number",
@@ -1066,19 +1098,23 @@ exports[`the model sees the same polestar__create_guide input schema 1`] = `
                   "additionalProperties": false
                 }
               ]
-            }
+            },
+            "minItems": 1,
+            "maxItems": 8
           }
         },
         "required": [
           "goals"
         ],
         "additionalProperties": false
-      }
+      },
+      "minItems": 1,
+      "maxItems": 30
     },
     "open": {
-      "default": true,
+      "type": "boolean",
       "description": "Show the guide in Polestar’s active tab.",
-      "type": "boolean"
+      "default": true
     }
   },
   "required": [
@@ -1095,11 +1131,11 @@ exports[`the model sees the same polestar__get_guide_step input schema 1`] = `
   "type": "object",
   "properties": {
     "upcoming": {
-      "default": 2,
-      "description": "How many steps after the current one to include.",
       "type": "integer",
       "minimum": 0,
-      "maximum": 5
+      "maximum": 5,
+      "description": "How many steps after the current one to include.",
+      "default": 2
     }
   },
   "additionalProperties": false
@@ -1112,13 +1148,13 @@ exports[`the model sees the same questie__find_npc_locations input schema 1`] = 
   "type": "object",
   "properties": {
     "mode": {
-      "default": "npc",
       "type": "string",
       "enum": [
         "npc",
         "class_trainers",
         "services"
-      ]
+      ],
+      "default": "npc"
     },
     "service": {
       "type": "string",
@@ -1137,8 +1173,8 @@ exports[`the model sees the same questie__find_npc_locations input schema 1`] = 
     },
     "npcId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "name": {
       "type": "string",
@@ -1161,14 +1197,14 @@ exports[`the model sees the same questie__find_npc_locations input schema 1`] = 
     },
     "mapId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "limit": {
-      "default": 5,
       "type": "integer",
       "minimum": 1,
-      "maximum": 10
+      "maximum": 10,
+      "default": 5
     }
   },
   "additionalProperties": false
@@ -1182,8 +1218,8 @@ exports[`the model sees the same questie__find_object_locations input schema 1`]
   "properties": {
     "objectId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "name": {
       "type": "string",
@@ -1192,14 +1228,14 @@ exports[`the model sees the same questie__find_object_locations input schema 1`]
     },
     "mapId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "limit": {
-      "default": 5,
       "type": "integer",
       "minimum": 1,
-      "maximum": 10
+      "maximum": 10,
+      "default": 5
     }
   },
   "additionalProperties": false
@@ -1213,8 +1249,8 @@ exports[`the model sees the same questie__get_quest input schema 1`] = `
   "properties": {
     "questId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     }
   },
   "required": [
@@ -1231,29 +1267,29 @@ exports[`the model sees the same questie__get_quest_chain input schema 1`] = `
   "properties": {
     "questId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "direction": {
-      "default": "both",
       "type": "string",
       "enum": [
         "prerequisites",
         "followups",
         "both"
-      ]
+      ],
+      "default": "both"
     },
     "maxDepth": {
-      "default": 2,
       "type": "integer",
       "minimum": 1,
-      "maximum": 4
+      "maximum": 4,
+      "default": 2
     },
     "limit": {
-      "default": 15,
       "type": "integer",
       "minimum": 1,
-      "maximum": 30
+      "maximum": 30,
+      "default": 15
     }
   },
   "required": [
@@ -1270,18 +1306,18 @@ exports[`the model sees the same syndicator__find_item input schema 1`] = `
   "properties": {
     "itemId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "includeGuild": {
-      "default": false,
-      "type": "boolean"
+      "type": "boolean",
+      "default": false
     },
     "limit": {
-      "default": 20,
       "type": "integer",
       "minimum": 1,
-      "maximum": 40
+      "maximum": 40,
+      "default": 20
     }
   },
   "required": [
@@ -1308,8 +1344,8 @@ exports[`the model sees the same thewowdb__get_database_entity input schema 1`] 
     },
     "id": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     }
   },
   "required": [
@@ -1341,16 +1377,16 @@ exports[`the model sees the same thewowdb__search_database input schema 1`] = `
       "maxLength": 64
     },
     "page": {
-      "default": 1,
       "type": "integer",
       "minimum": 1,
-      "maximum": 200
+      "maximum": 200,
+      "default": 1
     },
     "limit": {
-      "default": 10,
       "type": "integer",
       "minimum": 1,
-      "maximum": 20
+      "maximum": 20,
+      "default": 10
     }
   },
   "required": [
@@ -1431,8 +1467,8 @@ exports[`the model sees the same web_fetch input schema 1`] = `
   "properties": {
     "url": {
       "type": "string",
-      "format": "uri",
-      "description": "Public HTTPS URL. For continuation, reuse the original or returned URL."
+      "description": "Public HTTPS URL. For continuation, reuse the original or returned URL.",
+      "format": "uri"
     },
     "format": {
       "type": "string",
@@ -1443,14 +1479,14 @@ exports[`the model sees the same web_fetch input schema 1`] = `
       ]
     },
     "timeout": {
-      "description": "Timeout in seconds; default 30, maximum 120.",
       "type": "number",
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "description": "Timeout in seconds; default 30, maximum 120."
     },
     "cursor": {
-      "description": "Copy nextCursor from the previous result to continue the same snapshot. Omit to fetch a fresh page.",
       "type": "string",
-      "maxLength": 100
+      "maxLength": 100,
+      "description": "Copy nextCursor from the previous result to continue the same snapshot. Omit to fetch a fresh page."
     }
   },
   "required": [
@@ -1463,25 +1499,30 @@ exports[`the model sees the same web_fetch input schema 1`] = `
 exports[`the model sees the same wisp__manage_panel input schema 1`] = `
 "{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "oneOf": [
+  "anyOf": [
     {
       "type": "object",
       "properties": {
         "operation": {
           "type": "string",
-          "const": "list"
+          "enum": [
+            "list"
+          ]
         }
       },
       "required": [
         "operation"
-      ]
+      ],
+      "additionalProperties": true
     },
     {
       "type": "object",
       "properties": {
         "operation": {
           "type": "string",
-          "const": "get"
+          "enum": [
+            "get"
+          ]
         },
         "id": {
           "type": "string",
@@ -1491,14 +1532,17 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
       "required": [
         "operation",
         "id"
-      ]
+      ],
+      "additionalProperties": true
     },
     {
       "type": "object",
       "properties": {
         "operation": {
           "type": "string",
-          "const": "save"
+          "enum": [
+            "save"
+          ]
         },
         "panel": {
           "type": "object",
@@ -1513,11 +1557,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
               "maxLength": 100
             },
             "ui": {
-              "minItems": 1,
-              "maxItems": 48,
               "type": "array",
               "items": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "type": "object",
                     "properties": {
@@ -1531,7 +1573,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "column"
+                        "enum": [
+                          "column"
+                        ]
                       },
                       "title": {
                         "type": "string",
@@ -1541,7 +1585,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                     "required": [
                       "id",
                       "kind"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1556,7 +1601,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "row"
+                        "enum": [
+                          "row"
+                        ]
                       },
                       "title": {
                         "type": "string",
@@ -1566,7 +1613,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                     "required": [
                       "id",
                       "kind"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1581,7 +1629,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "card"
+                        "enum": [
+                          "card"
+                        ]
                       },
                       "title": {
                         "type": "string",
@@ -1591,7 +1641,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                     "required": [
                       "id",
                       "kind"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1606,15 +1657,15 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "table"
+                        "enum": [
+                          "table"
+                        ]
                       },
                       "title": {
                         "type": "string",
                         "maxLength": 120
                       },
                       "columns": {
-                        "minItems": 2,
-                        "maxItems": 6,
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -1635,22 +1686,25 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                           },
                           "required": [
                             "label"
-                          ]
-                        }
+                          ],
+                          "additionalProperties": true
+                        },
+                        "minItems": 2,
+                        "maxItems": 6
                       },
                       "rows": {
-                        "minItems": 1,
-                        "maxItems": 20,
                         "type": "array",
                         "items": {
-                          "minItems": 2,
-                          "maxItems": 6,
                           "type": "array",
                           "items": {
                             "type": "string",
                             "maxLength": 300
-                          }
-                        }
+                          },
+                          "minItems": 2,
+                          "maxItems": 6
+                        },
+                        "minItems": 1,
+                        "maxItems": 20
                       }
                     },
                     "required": [
@@ -1658,7 +1712,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "kind",
                       "columns",
                       "rows"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1673,7 +1728,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "comparison"
+                        "enum": [
+                          "comparison"
+                        ]
                       },
                       "title": {
                         "type": "string",
@@ -1689,8 +1746,6 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                         "maximum": 4
                       },
                       "items": {
-                        "minItems": 2,
-                        "maxItems": 8,
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -1717,8 +1772,11 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                             "id",
                             "label",
                             "value"
-                          ]
-                        }
+                          ],
+                          "additionalProperties": true
+                        },
+                        "minItems": 2,
+                        "maxItems": 8
                       },
                       "winner": {
                         "type": "string",
@@ -1738,7 +1796,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "id",
                       "kind",
                       "items"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1753,7 +1812,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "text"
+                        "enum": [
+                          "text"
+                        ]
                       },
                       "text": {
                         "type": "string",
@@ -1764,7 +1825,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "id",
                       "kind",
                       "text"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1779,7 +1841,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "stat"
+                        "enum": [
+                          "stat"
+                        ]
                       },
                       "label": {
                         "type": "string",
@@ -1799,7 +1863,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "kind",
                       "label",
                       "value"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1814,7 +1879,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "reference"
+                        "enum": [
+                          "reference"
+                        ]
                       },
                       "reference": {
                         "type": "string",
@@ -1825,7 +1892,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "id",
                       "kind",
                       "reference"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1840,7 +1908,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "button"
+                        "enum": [
+                          "button"
+                        ]
                       },
                       "label": {
                         "type": "string",
@@ -1848,13 +1918,15 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                         "maxLength": 80
                       },
                       "action": {
-                        "oneOf": [
+                        "anyOf": [
                           {
                             "type": "object",
                             "properties": {
                               "kind": {
                                 "type": "string",
-                                "const": "ask"
+                                "enum": [
+                                  "ask"
+                                ]
                               },
                               "prompt": {
                                 "type": "string",
@@ -1865,14 +1937,17 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                             "required": [
                               "kind",
                               "prompt"
-                            ]
+                            ],
+                            "additionalProperties": true
                           },
                           {
                             "type": "object",
                             "properties": {
                               "kind": {
                                 "type": "string",
-                                "const": "apply_settings"
+                                "enum": [
+                                  "apply_settings"
+                                ]
                               },
                               "transactionId": {
                                 "type": "string",
@@ -1883,14 +1958,17 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                             "required": [
                               "kind",
                               "transactionId"
-                            ]
+                            ],
+                            "additionalProperties": true
                           },
                           {
                             "type": "object",
                             "properties": {
                               "kind": {
                                 "type": "string",
-                                "const": "undo_settings"
+                                "enum": [
+                                  "undo_settings"
+                                ]
                               },
                               "transactionId": {
                                 "type": "string",
@@ -1901,7 +1979,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                             "required": [
                               "kind",
                               "transactionId"
-                            ]
+                            ],
+                            "additionalProperties": true
                           }
                         ]
                       }
@@ -1911,7 +1990,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "kind",
                       "label",
                       "action"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1926,7 +2006,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "toggle"
+                        "enum": [
+                          "toggle"
+                        ]
                       },
                       "label": {
                         "type": "string",
@@ -1941,7 +2023,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "kind",
                       "label",
                       "value"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -1956,7 +2039,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "select"
+                        "enum": [
+                          "select"
+                        ]
                       },
                       "label": {
                         "type": "string",
@@ -1967,8 +2052,6 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                         "maxLength": 100
                       },
                       "options": {
-                        "minItems": 1,
-                        "maxItems": 12,
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -1985,8 +2068,11 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                           "required": [
                             "value",
                             "label"
-                          ]
-                        }
+                          ],
+                          "additionalProperties": true
+                        },
+                        "minItems": 1,
+                        "maxItems": 12
                       }
                     },
                     "required": [
@@ -1995,7 +2081,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "label",
                       "value",
                       "options"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -2010,7 +2097,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "slider"
+                        "enum": [
+                          "slider"
+                        ]
                       },
                       "label": {
                         "type": "string",
@@ -2038,7 +2127,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "min",
                       "max",
                       "step"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -2053,7 +2143,9 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "progress"
+                        "enum": [
+                          "progress"
+                        ]
                       },
                       "label": {
                         "type": "string",
@@ -2070,7 +2162,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       "kind",
                       "label",
                       "value"
-                    ]
+                    ],
+                    "additionalProperties": true
                   },
                   {
                     "type": "object",
@@ -2085,226 +2178,250 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                       },
                       "kind": {
                         "type": "string",
-                        "const": "divider"
+                        "enum": [
+                          "divider"
+                        ]
                       }
                     },
                     "required": [
                       "id",
                       "kind"
-                    ]
+                    ],
+                    "additionalProperties": true
                   }
                 ]
-              }
+              },
+              "minItems": 1,
+              "maxItems": 48
             },
             "references": {
-              "default": {},
               "type": "object",
+              "patternProperties": {
+                "^(?!__proto__$)": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "unit"
+                          ]
+                        },
+                        "guid": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 150,
+                          "pattern": "^[A-Za-z]+-[A-Za-z0-9-]+$"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "kind",
+                        "guid"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "spell"
+                          ]
+                        },
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "payload": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "item"
+                          ]
+                        },
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "payload": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "quest"
+                          ]
+                        },
+                        "id": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "payload": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "map"
+                          ]
+                        },
+                        "mapId": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "kind",
+                        "mapId"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "source": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "macro"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "kind",
+                        "name"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": true,
               "propertyNames": {
                 "type": "string",
                 "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
               },
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
-                      },
-                      "source": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "unit"
-                      },
-                      "guid": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 150,
-                        "pattern": "^[A-Za-z]+-[A-Za-z0-9-]+$"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "kind",
-                      "guid"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
-                      },
-                      "source": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "spell"
-                      },
-                      "id": {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "payload": {
-                        "type": "string",
-                        "maxLength": 1000,
-                        "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "kind",
-                      "id"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
-                      },
-                      "source": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "item"
-                      },
-                      "id": {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "payload": {
-                        "type": "string",
-                        "maxLength": 1000,
-                        "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "kind",
-                      "id"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
-                      },
-                      "source": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "quest"
-                      },
-                      "id": {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "payload": {
-                        "type": "string",
-                        "maxLength": 1000,
-                        "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "kind",
-                      "id"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
-                      },
-                      "source": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "map"
-                      },
-                      "mapId": {
-                        "type": "integer",
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "x": {
-                        "type": "number",
-                        "minimum": 0,
-                        "maximum": 100
-                      },
-                      "y": {
-                        "type": "number",
-                        "minimum": 0,
-                        "maximum": 100
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "kind",
-                      "mapId"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 160
-                      },
-                      "source": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "kind": {
-                        "type": "string",
-                        "const": "macro"
-                      },
-                      "name": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 16
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "kind",
-                      "name"
-                    ]
-                  }
-                ]
-              }
+              "default": {}
             },
             "bindings": {
-              "default": [],
-              "maxItems": 24,
               "type": "array",
               "items": {
                 "type": "object",
@@ -2324,13 +2441,13 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                   },
                   "itemId": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
                   },
                   "questId": {
                     "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
                   },
                   "target": {
                     "type": "number",
@@ -2340,28 +2457,35 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
                 "required": [
                   "nodeId",
                   "source"
-                ]
-              }
+                ],
+                "additionalProperties": true
+              },
+              "maxItems": 24,
+              "default": []
             }
           },
           "required": [
             "id",
             "title",
             "ui"
-          ]
+          ],
+          "additionalProperties": true
         }
       },
       "required": [
         "operation",
         "panel"
-      ]
+      ],
+      "additionalProperties": true
     },
     {
       "type": "object",
       "properties": {
         "operation": {
           "type": "string",
-          "const": "remove"
+          "enum": [
+            "remove"
+          ]
         },
         "id": {
           "type": "string",
@@ -2371,7 +2495,8 @@ exports[`the model sees the same wisp__manage_panel input schema 1`] = `
       "required": [
         "operation",
         "id"
-      ]
+      ],
+      "additionalProperties": true
     }
   ]
 }"
@@ -2655,12 +2780,12 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
   "type": "object",
   "properties": {
     "nodes": {
-      "default": [],
-      "description": "Complete native panel. Parent nodes precede their children. Omit for references only.",
-      "maxItems": 48,
       "type": "array",
+      "maxItems": 48,
+      "description": "Complete native panel. Parent nodes precede their children. Omit for references only.",
+      "default": [],
       "items": {
-        "oneOf": [
+        "anyOf": [
           {
             "type": "object",
             "properties": {
@@ -2674,7 +2799,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "column"
+                "enum": [
+                  "column"
+                ]
               },
               "title": {
                 "type": "string",
@@ -2700,7 +2827,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "row"
+                "enum": [
+                  "row"
+                ]
               },
               "title": {
                 "type": "string",
@@ -2726,7 +2855,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "card"
+                "enum": [
+                  "card"
+                ]
               },
               "title": {
                 "type": "string",
@@ -2752,16 +2883,18 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "table"
+                "enum": [
+                  "table"
+                ]
               },
               "title": {
                 "type": "string",
                 "maxLength": 120
               },
               "columns": {
+                "type": "array",
                 "minItems": 2,
                 "maxItems": 6,
-                "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -2786,13 +2919,13 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
                 }
               },
               "rows": {
+                "type": "array",
                 "minItems": 1,
                 "maxItems": 20,
-                "type": "array",
                 "items": {
+                  "type": "array",
                   "minItems": 2,
                   "maxItems": 6,
-                  "type": "array",
                   "items": {
                     "type": "string",
                     "maxLength": 300
@@ -2821,7 +2954,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "comparison"
+                "enum": [
+                  "comparison"
+                ]
               },
               "title": {
                 "type": "string",
@@ -2837,9 +2972,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
                 "maximum": 4
               },
               "items": {
+                "type": "array",
                 "minItems": 2,
                 "maxItems": 8,
-                "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -2903,7 +3038,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "text"
+                "enum": [
+                  "text"
+                ]
               },
               "text": {
                 "type": "string",
@@ -2930,7 +3067,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "stat"
+                "enum": [
+                  "stat"
+                ]
               },
               "label": {
                 "type": "string",
@@ -2966,7 +3105,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "reference"
+                "enum": [
+                  "reference"
+                ]
               },
               "reference": {
                 "type": "string",
@@ -2993,7 +3134,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "button"
+                "enum": [
+                  "button"
+                ]
               },
               "label": {
                 "type": "string",
@@ -3001,13 +3144,15 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
                 "maxLength": 80
               },
               "action": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "type": "object",
                     "properties": {
                       "kind": {
                         "type": "string",
-                        "const": "ask"
+                        "enum": [
+                          "ask"
+                        ]
                       },
                       "prompt": {
                         "type": "string",
@@ -3026,7 +3171,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
                     "properties": {
                       "kind": {
                         "type": "string",
-                        "const": "apply_settings"
+                        "enum": [
+                          "apply_settings"
+                        ]
                       },
                       "transactionId": {
                         "type": "string",
@@ -3045,7 +3192,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
                     "properties": {
                       "kind": {
                         "type": "string",
-                        "const": "undo_settings"
+                        "enum": [
+                          "undo_settings"
+                        ]
                       },
                       "transactionId": {
                         "type": "string",
@@ -3083,7 +3232,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "toggle"
+                "enum": [
+                  "toggle"
+                ]
               },
               "label": {
                 "type": "string",
@@ -3114,7 +3265,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "select"
+                "enum": [
+                  "select"
+                ]
               },
               "label": {
                 "type": "string",
@@ -3125,9 +3278,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
                 "maxLength": 100
               },
               "options": {
+                "type": "array",
                 "minItems": 1,
                 "maxItems": 12,
-                "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -3170,7 +3323,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "slider"
+                "enum": [
+                  "slider"
+                ]
               },
               "label": {
                 "type": "string",
@@ -3214,7 +3369,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "progress"
+                "enum": [
+                  "progress"
+                ]
               },
               "label": {
                 "type": "string",
@@ -3247,7 +3404,9 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
               },
               "kind": {
                 "type": "string",
-                "const": "divider"
+                "enum": [
+                  "divider"
+                ]
               }
             },
             "required": [
@@ -3260,217 +3419,232 @@ exports[`the model sees the same wisp__present_ui input schema 1`] = `
       }
     },
     "references": {
-      "default": {},
-      "description": "Verified entity references used by this panel or subsequent [[ref:key]] prose.",
       "type": "object",
+      "patternProperties": {
+        "^(?!__proto__$)": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "unit"
+                  ]
+                },
+                "guid": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 150,
+                  "pattern": "^[A-Za-z]+-[A-Za-z0-9-]+$"
+                }
+              },
+              "required": [
+                "label",
+                "kind",
+                "guid"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "spell"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "payload": {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
+                }
+              },
+              "required": [
+                "label",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "item"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "payload": {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
+                }
+              },
+              "required": [
+                "label",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "quest"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "payload": {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
+                }
+              },
+              "required": [
+                "label",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "map"
+                  ]
+                },
+                "mapId": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "label",
+                "kind",
+                "mapId"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "macro"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16
+                }
+              },
+              "required": [
+                "label",
+                "kind",
+                "name"
+              ],
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
       "propertyNames": {
         "type": "string",
         "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"
       },
-      "additionalProperties": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 500
-              },
-              "kind": {
-                "type": "string",
-                "const": "unit"
-              },
-              "guid": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 150,
-                "pattern": "^[A-Za-z]+-[A-Za-z0-9-]+$"
-              }
-            },
-            "required": [
-              "label",
-              "kind",
-              "guid"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 500
-              },
-              "kind": {
-                "type": "string",
-                "const": "spell"
-              },
-              "id": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "payload": {
-                "type": "string",
-                "maxLength": 1000,
-                "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
-              }
-            },
-            "required": [
-              "label",
-              "kind",
-              "id"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 500
-              },
-              "kind": {
-                "type": "string",
-                "const": "item"
-              },
-              "id": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "payload": {
-                "type": "string",
-                "maxLength": 1000,
-                "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
-              }
-            },
-            "required": [
-              "label",
-              "kind",
-              "id"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 500
-              },
-              "kind": {
-                "type": "string",
-                "const": "quest"
-              },
-              "id": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "payload": {
-                "type": "string",
-                "maxLength": 1000,
-                "pattern": "^(spell|item|quest):[\\\\d:+.-]+$"
-              }
-            },
-            "required": [
-              "label",
-              "kind",
-              "id"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 500
-              },
-              "kind": {
-                "type": "string",
-                "const": "map"
-              },
-              "mapId": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "x": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 100
-              },
-              "y": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 100
-              }
-            },
-            "required": [
-              "label",
-              "kind",
-              "mapId"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 160
-              },
-              "source": {
-                "type": "string",
-                "maxLength": 500
-              },
-              "kind": {
-                "type": "string",
-                "const": "macro"
-              },
-              "name": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 16
-              }
-            },
-            "required": [
-              "label",
-              "kind",
-              "name"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      }
+      "description": "Verified entity references used by this panel or subsequent [[ref:key]] prose.",
+      "default": {}
     }
   },
   "additionalProperties": false
@@ -3484,9 +3658,9 @@ exports[`the model sees the same wisp__set_conversation_title input schema 1`] =
   "properties": {
     "title": {
       "type": "string",
+      "description": "A short title in the user’s language.",
       "minLength": 1,
-      "maxLength": 60,
-      "description": "A short title in the user’s language."
+      "maxLength": 60
     }
   },
   "required": [
@@ -3500,7 +3674,6 @@ exports[`the model sees the same wisp__skip_tip input schema 1`] = `
 "{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "properties": {},
   "additionalProperties": false
 }"
 `;
@@ -3508,8 +3681,7 @@ exports[`the model sees the same wisp__skip_tip input schema 1`] = `
 exports[`the model sees the same wow__clear_map_waypoint input schema 1`] = `
 "{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {}
+  "type": "object"
 }"
 `;
 
@@ -3519,14 +3691,14 @@ exports[`the model sees the same wow__compare_items input schema 1`] = `
   "type": "object",
   "properties": {
     "itemIds": {
-      "minItems": 1,
-      "maxItems": 5,
       "type": "array",
       "items": {
         "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
-      }
+        "maximum": 9007199254740991,
+        "exclusiveMinimum": 0
+      },
+      "minItems": 1,
+      "maxItems": 5
     },
     "slot": {
       "type": "integer",
@@ -3536,7 +3708,8 @@ exports[`the model sees the same wow__compare_items input schema 1`] = `
   },
   "required": [
     "itemIds"
-  ]
+  ],
+  "additionalProperties": true
 }"
 `;
 
@@ -3556,14 +3729,15 @@ exports[`the model sees the same wow__create_macro input schema 1`] = `
       "maxLength": 255
     },
     "perCharacter": {
-      "default": true,
-      "type": "boolean"
+      "type": "boolean",
+      "default": true
     }
   },
   "required": [
     "name",
     "body"
-  ]
+  ],
+  "additionalProperties": true
 }"
 `;
 
@@ -3573,34 +3747,34 @@ exports[`the model sees the same wow__dungeon_loot input schema 1`] = `
   "type": "object",
   "properties": {
     "instanceMapId": {
-      "description": "instanceMapId from wow__query_dungeons; preferred.",
       "type": "integer",
+      "maximum": 9007199254740991,
       "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "description": "instanceMapId from wow__query_dungeons; preferred."
     },
     "dungeon": {
-      "description": "Part of the English instance name, when no instanceMapId is known.",
       "type": "string",
       "minLength": 1,
-      "maxLength": 80
+      "maxLength": 80,
+      "description": "Part of the English instance name, when no instanceMapId is known."
     },
     "boss": {
-      "description": "Part of an English boss name, to read one boss.",
       "type": "string",
       "minLength": 1,
-      "maxLength": 80
+      "maxLength": 80,
+      "description": "Part of an English boss name, to read one boss."
     },
     "detail": {
-      "description": "summary: every drop per boss with name, drop chance and required level, plus item level gain and stat changes for upgrades; full: also the stats of every item and the equipped item. Default: full with boss, summary without. A full answer too large for one read comes back as the summary.",
       "type": "string",
       "enum": [
         "summary",
         "full"
-      ]
+      ],
+      "description": "summary: every drop per boss with name, drop chance and required level, plus item level gain and stat changes for upgrades; full: also the stats of every item and the equipped item. Default: full with boss, summary without. A full answer too large for one read comes back as the summary."
     },
     "includeUnusable": {
-      "description": "Also list weapons and armor this character's class can never use. Leave it unset for the player's own gear; set it only for loot for another class.",
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Also list weapons and armor this character's class can never use. Leave it unset for the player's own gear; set it only for loot for another class."
     }
   },
   "additionalProperties": false
@@ -3613,11 +3787,6 @@ exports[`the model sees the same wow__get_settings input schema 1`] = `
   "type": "object",
   "properties": {
     "sections": {
-      "default": [
-        "options"
-      ],
-      "minItems": 1,
-      "maxItems": 4,
       "type": "array",
       "items": {
         "type": "string",
@@ -3627,16 +3796,21 @@ exports[`the model sees the same wow__get_settings input schema 1`] = `
           "action_bars",
           "keybindings"
         ]
-      }
+      },
+      "minItems": 1,
+      "maxItems": 4,
+      "default": [
+        "options"
+      ]
     },
     "provider": {
-      "default": "all",
       "type": "string",
       "enum": [
         "all",
         "game",
         "ace"
-      ]
+      ],
+      "default": "all"
     },
     "addon": {
       "type": "string",
@@ -3649,28 +3823,29 @@ exports[`the model sees the same wow__get_settings input schema 1`] = `
       "maxLength": 100
     },
     "ids": {
-      "default": [],
-      "maxItems": 30,
       "type": "array",
       "items": {
         "type": "string",
         "minLength": 1,
         "maxLength": 400
-      }
+      },
+      "maxItems": 30,
+      "default": []
     },
     "offset": {
-      "default": 0,
       "type": "integer",
       "minimum": 0,
-      "maximum": 10000
+      "maximum": 10000,
+      "default": 0
     },
     "limit": {
-      "default": 30,
       "type": "integer",
       "minimum": 1,
-      "maximum": 60
+      "maximum": 60,
+      "default": 30
     }
-  }
+  },
+  "additionalProperties": true
 }"
 `;
 
@@ -3681,16 +3856,17 @@ exports[`the model sees the same wow__inspect_auctions input schema 1`] = `
   "properties": {
     "itemId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "limit": {
-      "default": 20,
       "type": "integer",
       "minimum": 1,
-      "maximum": 50
+      "maximum": 50,
+      "default": 20
     }
-  }
+  },
+  "additionalProperties": true
 }"
 `;
 
@@ -3710,10 +3886,10 @@ exports[`the model sees the same wow__inspect_flight_paths input schema 1`] = `
       "maxLength": 120
     },
     "limit": {
-      "default": 20,
       "type": "integer",
       "minimum": 1,
-      "maximum": 40
+      "maximum": 40,
+      "default": 20
     }
   },
   "additionalProperties": false
@@ -3724,7 +3900,6 @@ exports[`the model sees the same wow__inspect_hearthstone input schema 1`] = `
 "{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "properties": {},
   "additionalProperties": false
 }"
 `;
@@ -3735,20 +3910,21 @@ exports[`the model sees the same wow__inspect_macros input schema 1`] = `
   "type": "object",
   "properties": {
     "names": {
-      "default": [],
-      "maxItems": 10,
       "type": "array",
       "items": {
         "type": "string",
         "minLength": 1,
         "maxLength": 32
-      }
+      },
+      "maxItems": 10,
+      "default": []
     },
     "includeBodies": {
-      "default": false,
-      "type": "boolean"
+      "type": "boolean",
+      "default": false
     }
-  }
+  },
+  "additionalProperties": true
 }"
 `;
 
@@ -3758,21 +3934,22 @@ exports[`the model sees the same wow__inspect_map input schema 1`] = `
   "type": "object",
   "properties": {
     "mapIds": {
-      "default": [],
-      "maxItems": 20,
       "type": "array",
       "items": {
         "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
-      }
+        "maximum": 9007199254740991,
+        "exclusiveMinimum": 0
+      },
+      "maxItems": 20,
+      "default": []
     },
     "query": {
       "type": "string",
       "minLength": 1,
       "maxLength": 80
     }
-  }
+  },
+  "additionalProperties": true
 }"
 `;
 
@@ -3792,12 +3969,12 @@ exports[`the model sees the same wow__inspect_reference input schema 1`] = `
     },
     "id": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "includeCooldown": {
-      "description": "Read the current timer for an item or spell.",
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Read the current timer for an item or spell."
     }
   },
   "required": [
@@ -3812,7 +3989,6 @@ exports[`the model sees the same wow__inspect_target input schema 1`] = `
 "{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "properties": {},
   "additionalProperties": false
 }"
 `;
@@ -3820,8 +3996,7 @@ exports[`the model sees the same wow__inspect_target input schema 1`] = `
 exports[`the model sees the same wow__inspect_trainer input schema 1`] = `
 "{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {}
+  "type": "object"
 }"
 `;
 
@@ -3831,13 +4006,13 @@ exports[`the model sees the same wow__item_sources input schema 1`] = `
   "type": "object",
   "properties": {
     "itemIds": {
+      "type": "array",
       "minItems": 1,
       "maxItems": 20,
-      "type": "array",
       "items": {
         "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
+        "maximum": 9007199254740991,
+        "exclusiveMinimum": 0
       }
     }
   },
@@ -3854,9 +4029,9 @@ exports[`the model sees the same wow__query_character input schema 1`] = `
   "type": "object",
   "properties": {
     "sections": {
+      "type": "array",
       "minItems": 1,
       "maxItems": 9,
-      "type": "array",
       "items": {
         "type": "string",
         "enum": [
@@ -3873,8 +4048,8 @@ exports[`the model sees the same wow__query_character input schema 1`] = `
       }
     },
     "refresh": {
-      "description": "Bypass the turn-verified quest cache only when an updated reading is needed.",
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Bypass the turn-verified quest cache only when an updated reading is needed."
     }
   },
   "required": [
@@ -3905,34 +4080,34 @@ exports[`the model sees the same wow__query_progression input schema 1`] = `
   "type": "object",
   "properties": {
     "questIds": {
-      "default": [],
-      "maxItems": 40,
       "type": "array",
       "items": {
         "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
-      }
+        "maximum": 9007199254740991,
+        "exclusiveMinimum": 0
+      },
+      "maxItems": 40,
+      "default": []
     },
     "factionIds": {
-      "default": [],
-      "maxItems": 20,
       "type": "array",
       "items": {
         "type": "integer",
-        "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
-      }
+        "maximum": 9007199254740991,
+        "exclusiveMinimum": 0
+      },
+      "maxItems": 20,
+      "default": []
     }
-  }
+  },
+  "additionalProperties": true
 }"
 `;
 
 exports[`the model sees the same wow__query_resources input schema 1`] = `
 "{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {}
+  "type": "object"
 }"
 `;
 
@@ -3962,34 +4137,35 @@ exports[`the model sees the same wow__query_training input schema 1`] = `
     },
     "spellId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "minLevel": {
-      "default": 0,
       "type": "integer",
       "minimum": 0,
-      "maximum": 60
+      "maximum": 60,
+      "default": 0
     },
     "maxLevel": {
-      "default": 60,
       "type": "integer",
       "minimum": 0,
-      "maximum": 60
+      "maximum": 60,
+      "default": 60
     },
     "offset": {
-      "default": 0,
       "type": "integer",
       "minimum": 0,
-      "maximum": 5000
+      "maximum": 5000,
+      "default": 0
     },
     "limit": {
-      "default": 30,
       "type": "integer",
       "minimum": 1,
-      "maximum": 100
+      "maximum": 100,
+      "default": 30
     }
-  }
+  },
+  "additionalProperties": true
 }"
 `;
 
@@ -3999,8 +4175,6 @@ exports[`the model sees the same wow__read_chat input schema 1`] = `
   "type": "object",
   "properties": {
     "channels": {
-      "default": [],
-      "maxItems": 9,
       "type": "array",
       "items": {
         "type": "string",
@@ -4015,19 +4189,21 @@ exports[`the model sees the same wow__read_chat input schema 1`] = `
           "whisper",
           "channel"
         ]
-      }
+      },
+      "maxItems": 9,
+      "default": []
     },
     "limit": {
-      "default": 30,
       "type": "integer",
       "minimum": 1,
-      "maximum": 50
+      "maximum": 50,
+      "default": 30
     },
     "lastSeconds": {
-      "default": 1800,
       "type": "integer",
       "minimum": 1,
-      "maximum": 1800
+      "maximum": 1800,
+      "default": 1800
     },
     "sender": {
       "type": "string",
@@ -4060,28 +4236,28 @@ exports[`the model sees the same wow__read_combat input schema 1`] = `
   "type": "object",
   "properties": {
     "view": {
-      "default": "deaths",
       "type": "string",
       "enum": [
         "deaths",
         "fight"
-      ]
+      ],
+      "default": "deaths"
     },
     "deaths": {
-      "default": 1,
       "type": "integer",
       "minimum": 1,
-      "maximum": 5
+      "maximum": 5,
+      "default": 1
     },
     "includeGroup": {
-      "default": false,
-      "type": "boolean"
+      "type": "boolean",
+      "default": false
     },
     "eventLimit": {
-      "default": 20,
       "type": "integer",
       "minimum": 1,
-      "maximum": 30
+      "maximum": 30,
+      "default": 20
     }
   },
   "additionalProperties": false
@@ -4111,14 +4287,14 @@ exports[`the model sees the same wow__search_armor input schema 1`] = `
       ]
     },
     "armorType": {
-      "description": "Required for body slots; ignored for neck, finger, trinket and back.",
       "type": "string",
       "enum": [
         "cloth",
         "leather",
         "mail",
         "plate"
-      ]
+      ],
+      "description": "Required for body slots; ignored for neck, finger, trinket and back."
     },
     "minRequiredLevel": {
       "type": "integer",
@@ -4126,21 +4302,21 @@ exports[`the model sees the same wow__search_armor input schema 1`] = `
       "maximum": 100
     },
     "maxRequiredLevel": {
-      "description": "Highest required level to keep; defaults to the character level.",
       "type": "integer",
       "minimum": 1,
-      "maximum": 100
+      "maximum": 100,
+      "description": "Highest required level to keep; defaults to the character level."
     },
     "quality": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "Item qualities to search.",
       "default": [
         "common",
         "uncommon",
         "rare"
       ],
-      "description": "Item qualities to search.",
-      "minItems": 1,
-      "maxItems": 5,
-      "type": "array",
       "items": {
         "type": "string",
         "enum": [
@@ -4193,21 +4369,21 @@ exports[`the model sees the same wow__search_weapons input schema 1`] = `
       "maximum": 100
     },
     "maxRequiredLevel": {
-      "description": "Highest required level to keep; defaults to the character level.",
       "type": "integer",
       "minimum": 1,
-      "maximum": 100
+      "maximum": 100,
+      "description": "Highest required level to keep; defaults to the character level."
     },
     "quality": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "Item qualities to search.",
       "default": [
         "common",
         "uncommon",
         "rare"
       ],
-      "description": "Item qualities to search.",
-      "minItems": 1,
-      "maxItems": 5,
-      "type": "array",
       "items": {
         "type": "string",
         "enum": [
@@ -4234,8 +4410,8 @@ exports[`the model sees the same wow__set_map_waypoint input schema 1`] = `
   "properties": {
     "mapId": {
       "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "exclusiveMinimum": 0
     },
     "x": {
       "type": "number",
@@ -4258,8 +4434,8 @@ exports[`the model sees the same wow__set_map_waypoint input schema 1`] = `
       "maxLength": 500
     },
     "navigate": {
-      "default": true,
-      "type": "boolean"
+      "type": "boolean",
+      "default": true
     }
   },
   "required": [
@@ -4268,7 +4444,8 @@ exports[`the model sees the same wow__set_map_waypoint input schema 1`] = `
     "y",
     "label",
     "source"
-  ]
+  ],
+  "additionalProperties": true
 }"
 `;
 
@@ -4285,24 +4462,25 @@ exports[`the model sees the same wow__undo_settings input schema 1`] = `
   },
   "required": [
     "transactionId"
-  ]
+  ],
+  "additionalProperties": true
 }"
 `;
 
 exports[`the model sees the same wow__update_settings input schema 1`] = `
 "{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "oneOf": [
+  "anyOf": [
     {
       "type": "object",
       "properties": {
         "operation": {
           "type": "string",
-          "const": "preview"
+          "enum": [
+            "preview"
+          ]
         },
         "changes": {
-          "minItems": 1,
-          "maxItems": 12,
           "type": "array",
           "items": {
             "type": "object",
@@ -4330,21 +4508,27 @@ exports[`the model sees the same wow__update_settings input schema 1`] = `
             "required": [
               "id",
               "value"
-            ]
-          }
+            ],
+            "additionalProperties": true
+          },
+          "minItems": 1,
+          "maxItems": 12
         }
       },
       "required": [
         "operation",
         "changes"
-      ]
+      ],
+      "additionalProperties": true
     },
     {
       "type": "object",
       "properties": {
         "operation": {
           "type": "string",
-          "const": "apply"
+          "enum": [
+            "apply"
+          ]
         },
         "transactionId": {
           "type": "string",
@@ -4355,7 +4539,8 @@ exports[`the model sees the same wow__update_settings input schema 1`] = `
       "required": [
         "operation",
         "transactionId"
-      ]
+      ],
+      "additionalProperties": true
     }
   ]
 }"
@@ -4367,17 +4552,13 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
   "type": "object",
   "properties": {
     "nativeRequest": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {}
+      "type": "object"
     },
     "startIndex": {
-      "default": 0,
       "type": "integer",
       "minimum": 0,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "default": 0
     },
     "character": {
       "type": "object",
@@ -4424,11 +4605,10 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
       "additionalProperties": false
     },
     "catalogOnly": {
-      "default": false,
-      "type": "boolean"
+      "type": "boolean",
+      "default": false
     },
     "plans": {
-      "default": [],
       "type": "array",
       "items": {
         "type": "object",
@@ -4445,8 +4625,8 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
               "properties": {
                 "id": {
                   "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
                 },
                 "rank": {
                   "type": "integer",
@@ -4462,15 +4642,14 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
             }
           },
           "opener": {
-            "default": [],
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "spellId": {
                   "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
                 },
                 "manaBelowPercent": {
                   "type": "number",
@@ -4506,7 +4685,8 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
                 "spellId"
               ],
               "additionalProperties": false
-            }
+            },
+            "default": []
           },
           "priority": {
             "type": "array",
@@ -4515,8 +4695,8 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
               "properties": {
                 "spellId": {
                   "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
                 },
                 "manaBelowPercent": {
                   "type": "number",
@@ -4560,14 +4740,14 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
           "priority"
         ],
         "additionalProperties": false
-      }
+      },
+      "default": []
     },
     "includeCurrentEquipment": {
-      "default": true,
-      "type": "boolean"
+      "type": "boolean",
+      "default": true
     },
     "equipmentSets": {
-      "default": [],
       "type": "array",
       "items": {
         "type": "object",
@@ -4578,12 +4758,12 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
             "maxLength": 80
           },
           "base": {
-            "default": "current",
             "type": "string",
             "enum": [
               "current",
               "empty"
-            ]
+            ],
+            "default": "current"
           },
           "replacements": {
             "type": "array",
@@ -4614,24 +4794,25 @@ exports[`the model sees the same wowsims__simulate_dps input schema 1`] = `
           "replacements"
         ],
         "additionalProperties": false
-      }
+      },
+      "default": []
     },
     "durationSeconds": {
-      "default": 30,
       "type": "number",
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "default": 30
     },
     "iterations": {
-      "default": 500,
       "type": "integer",
+      "maximum": 9007199254740991,
       "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
+      "default": 500
     },
     "targetLevelOffset": {
-      "default": 0,
       "type": "integer",
       "minimum": -9007199254740991,
-      "maximum": 9007199254740991
+      "maximum": 9007199254740991,
+      "default": 0
     },
     "targetDistanceYards": {
       "type": "number",
