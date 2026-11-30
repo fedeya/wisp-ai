@@ -1,6 +1,7 @@
 // @effect-migrated
 import type { ModelMessage, TextStreamPart, ToolSet } from 'ai';
-import { Predicate } from 'effect';
+import { Predicate, Schema } from 'effect';
+import { ContentParts, UNREADABLE_CONTENT } from './session-message.ts';
 import type { Assistant, AssistantPart, Native, Tool, ToolState } from './session-message.ts';
 
 /** A step's timing and outcome, recorded beside its content. */
@@ -16,6 +17,9 @@ type ToolResultOutput = Extract<
   Exclude<ModelMessage['content'], string>[number],
   { type: 'tool-result' }
 >['output'];
+
+/** Whether parts went through JSON as the AI SDK takes them, which is how the log stores them. */
+const isContent = Schema.is(ContentParts);
 
 const nativeOf = (options: unknown): { native?: Native } =>
   Predicate.isObject(options) && Object.keys(options).length ? { native: options } : {};
@@ -37,13 +41,22 @@ function settled(input: unknown, output: ToolResultOutput, options: unknown): To
         output: { type: 'json', value: output.value },
         ...native,
       };
+    // Parts JSON cannot hold, such as bytes or a `URL`, would not load again, so
+    // the call is logged as failed with what the model read for them before.
     case 'content':
-      return {
-        status: 'completed',
-        input,
-        output: { type: 'content', value: output.value },
-        ...native,
-      };
+      return isContent(output.value)
+        ? {
+            status: 'completed',
+            input,
+            output: { type: 'content', value: output.value },
+            ...native,
+          }
+        : {
+            status: 'error',
+            input,
+            error: UNREADABLE_CONTENT,
+            ...native,
+          };
     case 'error-text':
       return { status: 'error', input, error: output.value, ...native };
     case 'error-json':
