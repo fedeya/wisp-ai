@@ -528,7 +528,7 @@ layer(
 
     it.effect('refuses a chunked body over the limit like one that announces its size', () =>
       Effect.gen(function* () {
-        const chunk = 'x'.repeat(40_000);
+        const chunk = 'x'.repeat(200_000);
         const response = yield* send('/integrations/set', {
           chunks: ['{"padding":"', chunk, chunk, chunk, '"}'],
         });
