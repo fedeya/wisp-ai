@@ -5,8 +5,11 @@ import * as Sql from '@wisp/db/sql-database';
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect';
 import { Digest } from 'effect/crypto';
 import { HttpClient, HttpClientRequest } from 'effect/http';
+import type { PlatformError } from 'effect/PlatformError';
 import * as Reactivity from 'effect/reactivity/Reactivity';
+import type { SqlError } from 'effect/sql/SqlError';
 import { ChatRepository, chatRepositoryLayer, conversationInstanceId } from '#/chat';
+import type { ChatLoadFailed, ChatSaveFailed, ChatStoreMisuse } from '#/chat';
 import * as ProductImport from './product-json.ts';
 
 /** The import stopped; the message says why, and nothing was overwritten. */
@@ -21,26 +24,44 @@ export class DesktopStorageError extends Schema.TaggedError<DesktopStorageError>
   { message: Schema.String, cause: Schema.Defect() },
 ) {}
 
-/** The storage layers that wrap the driver's error without a message of their own. */
-const storageWrappers: ReadonlySet<string> = new Set([
-  'DatabaseError',
-  'EffectDrizzleQueryError',
-  'PlatformError',
-  'SqlError',
-]);
+/** What copying the previous database or preparing the imported one can fail with. */
+type StorageFailure =
+  | PlatformError
+  | SqlError
+  | Sql.DatabaseError
+  | ChatLoadFailed
+  | ChatSaveFailed
+  | ChatStoreMisuse
+  | ProductImport.ProductImportError;
+
+/** The innermost error `error` wraps. */
+const rootCause = (error: Error): Error =>
+  error.cause instanceof Error ? rootCause(error.cause) : error;
 
 /**
- * Reports a storage failure with the message of the error behind it: the
- * driver's or the file system's for the storage layers, Wisp's own otherwise.
+ * Reports a storage failure with the message Desktop shows: the driver's or
+ * the file system's for the storage layers, which wrap it without a message
+ * of their own, and Wisp's own for Wisp's errors. A new failure has to be
+ * placed here before the import compiles.
  */
-const storageError = (error: Error & { readonly _tag: string }) => {
-  let cause: Error = error;
-  if (storageWrappers.has(error._tag)) {
-    while (cause.cause instanceof Error) {
-      cause = cause.cause;
+const storageError = (error: StorageFailure) => {
+  switch (error._tag) {
+    case 'PlatformError':
+    case 'SqlError':
+    case 'DatabaseError': {
+      const cause = rootCause(error);
+      return new DesktopStorageError({ message: cause.message, cause });
+    }
+    case 'ChatLoadFailed':
+    case 'ChatSaveFailed':
+    case 'ChatStoreMisuse':
+    case 'ProductImportError':
+      return new DesktopStorageError({ message: error.message, cause: error });
+    default: {
+      const unplaced: never = error;
+      return unplaced;
     }
   }
-  return new DesktopStorageError({ message: cause.message, cause });
 };
 
 /** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
@@ -95,6 +116,14 @@ const importedRuntimeFiles = [
 
 const SavedData = Schema.Array(Schema.Struct({ present: Schema.Finite }));
 
+/**
+ * Whether a transport failure is a refused connection: Node's `fetch` fails
+ * with a `TypeError` whose cause carries the system error's `ECONNREFUSED`.
+ */
+const isConnectionRefused = Schema.is(
+  Schema.Struct({ cause: Schema.Struct({ code: Schema.Literal('ECONNREFUSED') }) }),
+);
+
 /** Asks a running server of the previous installation to stop and waits until it has. */
 const stopPreviousServer = Effect.fn('DesktopMigration.stopPreviousServer')(function* (
   source: string,
@@ -118,18 +147,25 @@ const stopPreviousServer = Effect.fn('DesktopMigration.stopPreviousServer')(func
   const response = yield* client.execute(stop).pipe(
     Effect.timeoutOrElse({
       duration: '15 seconds',
-      // The message fetch gave for its own timeout.
       orElse: () =>
         Effect.fail(
-          new DesktopMigrationError({ message: 'The operation was aborted due to timeout' }),
+          new DesktopMigrationError({
+            message: 'The previous Wisp application did not answer. Close it, then import again.',
+          }),
         ),
     }),
     Effect.asSome,
-    // Nothing listens on the port: the previous server is not running.
-    Effect.catchReason('HttpClientError', 'TransportError', (reason, error) =>
-      reason.cause instanceof TypeError && /fetch failed/i.test(reason.cause.message)
-        ? Effect.succeedNone
-        : Effect.fail(error),
+    Effect.catchReason('HttpClientError', 'TransportError', (reason) =>
+      isConnectionRefused(reason.cause)
+        ? // Nothing listens on the port: the previous server is not running.
+          Effect.succeedNone
+        : // Something listens but the request failed: it may still be the server.
+          Effect.fail(
+            new DesktopMigrationError({
+              message:
+                'Could not reach the previous Wisp application to stop it. Close it, then import again.',
+            }),
+          ),
     ),
   );
   if (Option.isNone(response)) {

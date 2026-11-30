@@ -27,13 +27,11 @@ import {
   promoteChat,
   isWorking,
   settleTurn,
-  reviseReplyMessage,
 } from '#/chat';
 import type { CharacterProfile } from '#/chat';
 import { errorMessage } from '#/platform/errors';
 import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
-import type { SnapshotPublisher } from './snapshot-publisher.ts';
 import type { TurnRunner } from '#/turns';
 
 // The addon's routine packets are strict, like the protocol schemas.
@@ -89,8 +87,6 @@ interface ReceiverDependencies {
   turns: Pick<TurnRunner['Service'], 'start' | 'run' | 'interrupt' | 'cancel'>;
   /** The folder the latest quick question's diagnostic is written to. */
   runtime: string;
-  /** Told when routines or capabilities the snapshot shows change. */
-  snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
   /** Records a character's name and moves its pre-GUID data before the packet is handled. */
   adoptCharacter?: (character: CharacterProfile) => Effect.Effect<void>;
 }
@@ -120,7 +116,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     setCapability,
     turns,
     runtime,
-    snapshot,
   } = deps;
   const chatFor = (state: Session, id: string | undefined) =>
     state.chats.find((chat) => chat.id === id);
@@ -151,7 +146,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       return;
     }
     // The server has already selected the window that owns the connection.
-    const beforeIntegrations = JSON.stringify(yield* capabilitySettings.snapshot);
     const newTransport = establishesSession && before.activeTransport !== packet.session;
     if (newTransport) {
       yield* Effect.logInfo('Game window connected').pipe(
@@ -203,20 +197,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if ((yield* integrationState.receive(packet.integrations)) && deps.telemetry) {
       const report = yield* integrationState.report;
       if (Option.isSome(report)) yield* deps.telemetry.game(report.value.version);
-    }
-    if (JSON.stringify(yield* capabilitySettings.snapshot) !== beforeIntegrations) {
-      yield* capabilitySettings.publish.pipe(
-        Effect.catch((error) =>
-          Effect.logWarning('Integration update failed').pipe(
-            Effect.annotateLogs({
-              event: 'integration.update_failed',
-              error: errorMessage(error),
-            }),
-          ),
-        ),
-        Effect.forkDetach,
-      );
-      yield* snapshot.invalidate;
     }
     if (packet.heartbeat && !newTransport) {
       return;
@@ -369,7 +349,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           yield* routineRepository
             .observe(identity, event.value)
             .pipe(
-              Effect.andThen(snapshot.invalidate),
               Effect.catch(logFailure),
               Effect.catchDefect(logFailure),
               Effect.forkDetach({ startImmediately: true }),
@@ -394,7 +373,6 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         yield* routineRepository
           .mutate(identity, input.value)
           .pipe(
-            Effect.andThen(snapshot.invalidate),
             Effect.catch(logFailure),
             Effect.catchDefect(logFailure),
             Effect.forkDetach({ startImmediately: true }),
@@ -541,7 +519,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
             const target = chat.messages[index];
             const messages =
               !undo && verified && target
-                ? chat.messages.with(index, reviseReplyMessage(target, offerUndo))
+                ? chat.messages.with(index, offerUndo(target))
                 : chat.messages;
             return { ...chat, lastUIResult: result, messages: [...messages, outcome] };
           };

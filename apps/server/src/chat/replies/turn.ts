@@ -2,7 +2,7 @@
 import { Clock, Context, Deferred, Duration, Effect, Option } from 'effect';
 import type { EngineEvent } from '@wisp/agent/engine';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
-import { SessionState } from '#/session';
+import { SessionState, withoutReplyPreviews, withReplyPreviews } from '#/session';
 import type { Chat } from '#/session';
 import { applyEvent } from '../events.ts';
 import { PresentationRejected, ReplyProjection, turnFinished } from './projection.ts';
@@ -51,8 +51,9 @@ export class TurnReply extends Context.Service<
       input: unknown,
     ) => Effect.Effect<ReplyPresentation, PresentationRejected>;
     /**
-     * Publishes the previews of messages that changed, a streaming one at most
-     * every 600 ms of the clock unless `force`. Says whether any did.
+     * Stores new previews of the messages that changed, a streaming one at
+     * most every 600 ms of the clock unless `force`, without telling the
+     * subscribers, who hear of them with the next commit. Says whether any did.
      */
     readonly flush: (force?: boolean) => Effect.Effect<boolean>;
     /** Finishes the reply's streams and presentations; calls still waiting fail. */
@@ -62,12 +63,16 @@ export class TurnReply extends Context.Service<
   }
 >()('@wisp/server/chat/replies/TurnReply') {}
 
-/** The reply of the turn on `chat`, until the scope closes. */
+/** The reply of the turn on `chat`, until the scope closes, which drops its previews. */
 export const make = Effect.fnUntraced(function* (chat: Chat) {
   const session = yield* SessionState;
   const projection = new ReplyProjection();
   const id = chat.id;
   let latest = chat;
+  // Once the turn is over its messages show themselves, as they were last
+  // published, so a change made to one after the turn shows as it is. The
+  // next tell carries it.
+  yield* Effect.addFinalizer(() => session.stage((state) => withoutReplyPreviews(state, id)));
   /** Presentation calls waiting for their requesting event, in the projection turn they wait in. */
   let waiting = new Map<string, Deferred.Deferred<void>>();
   /** Fails with `turnFinished` once the projection turn it belongs to finishes. */
@@ -94,9 +99,10 @@ export const make = Effect.fnUntraced(function* (chat: Chat) {
     }
   });
 
+  // The chat and its previews change together.
   const edit = (f: (chat: Chat) => Chat) =>
     Effect.map(
-      session.stageChat(id, f),
+      session.stageReply(id, f, () => projection.previews()),
       Option.match({
         onNone: () => {
           latest = f(latest);
@@ -148,7 +154,12 @@ export const make = Effect.fnUntraced(function* (chat: Chat) {
       return yield* Effect.fromResult(projection.reserve(callId, input));
     }),
     flush: Effect.fn('TurnReply.flush')(function* (force = false) {
-      return projection.flush(yield* Clock.currentTimeMillis, force);
+      const changed = projection.flush(yield* Clock.currentTimeMillis, force);
+      if (changed) {
+        const previews = projection.previews();
+        yield* session.stage((state) => withReplyPreviews(state, id, previews));
+      }
+      return changed;
     }),
     finish: Effect.andThen(
       edit((chat) => projection.finish(chat)),

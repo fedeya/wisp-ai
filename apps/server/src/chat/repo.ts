@@ -14,7 +14,6 @@ import {
   SynchronizedRef,
 } from 'effect';
 import { Digest, SecureRandom } from 'effect/crypto';
-import { SqlClient } from 'effect/sql';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import { writeMigrationBackup } from '@wisp/db/private-file';
 import {
@@ -440,52 +439,51 @@ const make = Effect.fnUntraced(function* (options: ChatRepositoryOptions) {
     );
   });
 
-  // The content and the optimistic revisions must describe one WAL snapshot,
-  // even when another connection commits between these SELECT statements. A
-  // deferred transaction reads one without taking the write lock.
-  const readChats = db.$client
-    .withTransaction(
-      Effect.gen(function* () {
-        const messages = new Map<string, MessageRow[]>();
-        for (const row of yield* db
-          .select()
-          .from(messageTable)
-          .orderBy(messageTable.chatId, messageTable.position)) {
-          const values = messages.get(row.chatId) ?? [];
-          if (row.position !== values.length) {
-            return yield* new ChatHistoryInvalid({
-              message: 'Conversation messages are not contiguous.',
-            });
-          }
-          values.push(row);
-          messages.set(row.chatId, values);
+  // The content and the optimistic revisions must describe one snapshot. The
+  // read takes the write lock (`BEGIN IMMEDIATE`, as every write here does),
+  // so another connection's writer waits for it instead of committing between
+  // these SELECT statements.
+  const readChats = db.$client.withTransaction(
+    Effect.gen(function* () {
+      const messages = new Map<string, MessageRow[]>();
+      for (const row of yield* db
+        .select()
+        .from(messageTable)
+        .orderBy(messageTable.chatId, messageTable.position)) {
+        const values = messages.get(row.chatId) ?? [];
+        if (row.position !== values.length) {
+          return yield* new ChatHistoryInvalid({
+            message: 'Conversation messages are not contiguous.',
+          });
         }
-        const states = new Map(
-          (yield* db
-            .select()
-            .from(chatInstanceState)
-            .where(eq(chatInstanceState.instanceId, instanceId))).map((row) => [row.chatId, row]),
-        );
-        const records = new Map<string, StoredChat>();
-        const chats: Chat[] = [];
-        for (const row of yield* db
+        values.push(row);
+        messages.set(row.chatId, values);
+      }
+      const states = new Map(
+        (yield* db
           .select()
-          .from(chatTable)
-          .orderBy(chatTable.sortIndex, chatTable.id)) {
-          const state = states.get(row.id);
-          const record: StoredChat = {
-            row,
-            messages: messages.get(row.id) ?? [],
-            ...(state ? { state } : {}),
-          };
-          chats.push(yield* decodeChat(record));
-          records.set(row.id, record);
-        }
-        yield* Ref.set(saved, records);
-        return chats;
-      }),
-    )
-    .pipe(Effect.provideService(SqlClient.BeginTransaction, 'BEGIN DEFERRED'));
+          .from(chatInstanceState)
+          .where(eq(chatInstanceState.instanceId, instanceId))).map((row) => [row.chatId, row]),
+      );
+      const records = new Map<string, StoredChat>();
+      const chats: Chat[] = [];
+      for (const row of yield* db
+        .select()
+        .from(chatTable)
+        .orderBy(chatTable.sortIndex, chatTable.id)) {
+        const state = states.get(row.id);
+        const record: StoredChat = {
+          row,
+          messages: messages.get(row.id) ?? [],
+          ...(state ? { state } : {}),
+        };
+        chats.push(yield* decodeChat(record));
+        records.set(row.id, record);
+      }
+      yield* Ref.set(saved, records);
+      return chats;
+    }),
+  );
 
   const open = Effect.gen(function* () {
     // Installation imports explicitly inherit private state in the copy.

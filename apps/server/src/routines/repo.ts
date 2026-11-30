@@ -97,9 +97,10 @@ export class RoutineRepository extends Context.Service<
     /** Drops a claimed run and leaves its event pending for the next claim. */
     readonly defer: (id: string, event: PendingEvent) => Effect.Effect<void, RoutineStorageError>;
     /**
-     * Each routine `mutate` saved, paused, resumed or removed, from when the
-     * stream starts. The runs and pending events the scheduler writes are not
-     * included: the chat each run opens or ends changes the session with it.
+     * Each routine `mutate` saved, paused, resumed or removed, and each one an
+     * event `observe` left pending, from when the stream starts. The runs the
+     * scheduler writes are not included: the chat each run opens or ends
+     * changes the session with it.
      */
     readonly changes: Stream.Stream<void>;
   }
@@ -259,12 +260,13 @@ const make = Effect.gen(function* () {
   const observe = Effect.fn('RoutineRepository.observe')(
     function* (characterKey: string, event: RoutineEvent) {
       const now = yield* Clock.currentTimeMillis;
-      yield* transact((tx) =>
+      const marked = yield* transact((tx) =>
         Effect.gen(function* () {
           const rows = yield* tx
             .select()
             .from(routines)
             .where(and(eq(routines.characterKey, characterKey), eq(routines.enabled, true)));
+          let count = 0;
           for (const saved of rows) {
             const routine = decodeRoutine(saved);
             if (routine.triggers.some((t) => matchesRoutineEvent(t, event))) {
@@ -272,10 +274,15 @@ const make = Effect.gen(function* () {
                 ...routine,
                 pending: { event: event.event, values: event.values, at: now },
               });
+              count++;
             }
           }
+          return count;
         }),
       );
+      if (marked > 0) {
+        yield* PubSub.publish(mutated, undefined);
+      }
     },
     Effect.catchTag(['SqlError', 'EffectDrizzleQueryError'], writeFailure),
   );

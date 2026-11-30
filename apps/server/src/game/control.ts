@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Effect, Layer, Ref } from 'effect';
+import { Effect, Layer, SubscriptionRef } from 'effect';
 import { HostOperationError } from '#/platform/errors';
 import { Lifecycle } from '#/platform/lifecycle';
 import { SessionState } from '#/session';
@@ -18,7 +18,7 @@ export const layer = Layer.effect(
     const settings = yield* Settings;
     const { stopping } = yield* Lifecycle;
     return GameControl.of({
-      setAppUpdate: (version) => Ref.set(appUpdate, version),
+      setAppUpdate: (version) => SubscriptionRef.set(appUpdate, version),
       setWowTransport: (input) =>
         transport
           .serialize(

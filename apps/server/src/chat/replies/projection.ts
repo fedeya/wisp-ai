@@ -3,9 +3,14 @@ import { PRESENT_UI_TOOL, replyPresentation } from '@wisp/agent/contract/reply-p
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import type { ReferenceCatalog } from '@wisp/agent/contract/rich-reference';
 import { Option, Result, Schema } from 'effect';
-import type { Chat, Message, ReplyPart } from '#/session';
-import { carryReplyPreview, hideReplyPreview, showReplyPreview } from './content.ts';
-import type { PresentationProgress } from './content.ts';
+import type {
+  Chat,
+  Message,
+  PresentationProgress,
+  ReplyPart,
+  ReplyPreview,
+  ReplyPreviews,
+} from '#/session';
 
 const MAX_PRESENTATION_PREFIX = 32_768;
 /** How long a streaming message's preview is kept before it is published again. */
@@ -62,6 +67,8 @@ interface Group {
   message: Message;
   /** The message as the chat holds it: `message` once the chat has caught up. */
   shown: Message;
+  /** What the message shows: hidden until its first publish, then the copy published last. */
+  preview: ReplyPreview;
   segments: Segment[];
   lastAt: number;
   signature: string;
@@ -121,9 +128,7 @@ export class ReplyProjection {
       this.ended = false;
     }
     this.started = true;
-    for (const group of this.groups) {
-      showReplyPreview(group.message, { ...group.message });
-    }
+    // The finished turn's messages show themselves from now on.
     this.groups = [];
     this.streams.clear();
     this.kinds.clear();
@@ -157,11 +162,14 @@ export class ReplyProjection {
       : chat;
   }
 
-  /** Builds the group's message anew with `fields`; its preview carries over. */
+  /** Builds the group's message anew with `fields`; the group keeps its preview. */
   private revise(group: Group, fields: Partial<Message>) {
-    const message = { ...group.message, ...fields };
-    carryReplyPreview(group.message, message);
-    group.message = message;
+    group.message = { ...group.message, ...fields };
+  }
+
+  /** The previews of this projection turn's messages, by the message the chat holds. */
+  previews(): ReplyPreviews {
+    return new Map(this.groups.map((group) => [group.shown, group.preview]));
   }
 
   private group(chat: Chat, id: string): readonly [Group, Chat] {
@@ -188,9 +196,9 @@ export class ReplyProjection {
       lastAt: -Infinity,
       signature: '',
       force: false,
+      preview: { kind: 'hidden' },
     };
     this.groups.push(group);
-    hideReplyPreview(message);
     return [group, { ...chat, messages: [...chat.messages, message] }];
   }
 
@@ -553,7 +561,7 @@ export class ReplyProjection {
       group.signature = signature;
       group.lastAt = now;
       group.force = false;
-      showReplyPreview(group.message, { ...group.message }, progress);
+      group.preview = { kind: 'shown', message: { ...group.message }, presentation: progress };
       changed = true;
     }
     return changed;
