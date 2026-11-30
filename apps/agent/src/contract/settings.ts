@@ -1,12 +1,6 @@
 // @effect-migrated
 import { Schema } from 'effect';
-import {
-  Const,
-  DiscriminatedUnion,
-  IntBetween,
-  LimitedString,
-  withDefault,
-} from './tool-inputs.ts';
+import { IntBetween, LimitedString, withDefault } from './tool-inputs.ts';
 
 export const settingsRead = Schema.Struct({
   sections: withDefault(
@@ -28,14 +22,14 @@ export const settingValue = Schema.Union([
   Schema.Finite,
   Schema.String.check(Schema.isMaxLength(1000)),
 ]);
-export const settingsUpdate = DiscriminatedUnion([
+export const settingsUpdate = Schema.Union([
   Schema.Struct({
-    operation: Const('preview'),
+    operation: Schema.Literal('preview'),
     changes: Schema.Array(Schema.Struct({ id: LimitedString(1, 400), value: settingValue })).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(12),
     ),
   }),
-  Schema.Struct({ operation: Const('apply'), transactionId: LimitedString(1, 100) }),
+  Schema.Struct({ operation: Schema.Literal('apply'), transactionId: LimitedString(1, 100) }),
 ]);
 export const settingsUndo = Schema.Struct({ transactionId: LimitedString(1, 100) });

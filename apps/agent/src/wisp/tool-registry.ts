@@ -1,7 +1,7 @@
 // @effect-migrated
 // Every authored tool, imported statically so the packaged bridge bundles them.
 // apps/agent/tests/tool-registry.test.ts checks this list against ./tools/.
-import type { ToolDefinition } from '@wisp/agent/tool';
+import type { Tool } from '@wisp/agent/tool';
 import auctionator__get_item_prices from './tools/auctionator__get_item_prices.ts';
 import polestar__create_guide from './tools/polestar__create_guide.ts';
 import polestar__get_guide_step from './tools/polestar__get_guide_step.ts';
@@ -47,7 +47,7 @@ import wow__undo_settings from './tools/wow__undo_settings.ts';
 import wow__update_settings from './tools/wow__update_settings.ts';
 import wowsims__simulate_dps from './tools/wowsims__simulate_dps.ts';
 
-export const authoredTools: Record<string, ToolDefinition> = {
+export const authoredTools: Record<string, Tool> = {
   auctionator__get_item_prices,
   polestar__create_guide,
   polestar__get_guide_step,

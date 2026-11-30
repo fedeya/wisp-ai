@@ -1,3 +1,4 @@
+// @effect-migrated
 import { useEffect } from 'react';
 import {
   createMemoryRouter,
@@ -83,12 +84,6 @@ function DesktopShell() {
   useEffect(() => {
     if (native && !loading && !app.onboarding) reportScreen(page.name);
   }, [app.onboarding, loading, page.name, reportScreen]);
-
-  useEffect(() => {
-    if (!feedback || busy) return;
-    const timer = setTimeout(clearFeedback, failed ? 10000 : 5000);
-    return () => clearTimeout(timer);
-  }, [busy, clearFeedback, failed, feedback]);
 
   return (
     <>

@@ -1,3 +1,4 @@
+// @effect-migrated
 /** Screens of the first-run wizard, in order. */
 export const wizardScreens = ['welcome', 'addon', 'provider', 'ready'] as const;
 export type WizardScreen = (typeof wizardScreens)[number];
