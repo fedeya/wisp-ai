@@ -700,7 +700,9 @@ it.effect('waiting acceptance gives up after five seconds without its requested 
     yield* TestClock.adjust('4999 millis');
     expect(waiting.pollUnsafe()).toBeUndefined();
     yield* TestClock.adjust('1 millis');
-    expect(yield* Fiber.join(waiting)).toBe('The operation was aborted due to timeout');
+    expect(yield* Fiber.join(waiting)).toBe(
+      'The reply did not request this presentation within 5 seconds.',
+    );
     // The call still settles as the projection reads it; only its acceptance gave up.
     f.request('slow');
     expect(yield* f.accept('slow')).toEqual(panel);
