@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+// @effect-migrated
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { native } from '../api';
 import GameInstallation from '../components/settings/GameInstallation';
@@ -7,6 +8,7 @@ import { Button } from '../components/ui/Controls';
 import Icon from '../components/ui/Icon';
 import { Row, RowGroup } from '../components/ui/Rows';
 import { desktopConnected, desktopLocked, desktopReadiness } from '../desktop-controller';
+import { useCopyFeedback } from '../use-copy-feedback';
 import { useDesktop, useDesktopActions } from '../use-desktop';
 import {
   overviewChecks,
@@ -157,27 +159,18 @@ export default function Overview() {
 }
 
 function CopyCommand() {
-  const [message, setMessage] = useState('');
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  async function copyCommand() {
-    try {
-      await navigator.clipboard.writeText('/wisp');
-      setMessage('Copied');
-    } catch {
-      setMessage('Type /wisp in WoW chat');
-    }
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMessage(''), 2000);
-  }
+  const { message, copy } = useCopyFeedback({
+    copied: 'Copied',
+    failed: 'Type /wisp in WoW chat',
+    clearAfter: 2000,
+  });
 
   return (
     <div className="flex items-center gap-2">
       <span role="status" className="text-sm text-muted">
         {message}
       </span>
-      <Button onClick={copyCommand} aria-label="Copy /wisp command">
+      <Button onClick={() => void copy('/wisp')} aria-label="Copy /wisp command">
         <code className="font-mono text-accent">/wisp</code>
         <Icon name="copy" size={14} />
       </Button>

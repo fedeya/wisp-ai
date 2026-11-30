@@ -7,7 +7,7 @@ export default enabledTool(
     deferred: true,
     description:
       'Reads current/parent maps, native user waypoint, specified UI map IDs, and optionally finds localized map names in the current world hierarchy. Use to verify map IDs/names before placing a destination. Map metadata does not provide NPC coordinates.',
-    inputSchema: effectToolInput(mapInput, { layout: 'zod' }),
+    inputSchema: effectToolInput(mapInput),
     label: { start: () => 'Reading maps', complete: () => 'Read maps' },
     execute: (args, ctx) => runGame((game) => game.readMap(ctx.session.id, args)),
   }),

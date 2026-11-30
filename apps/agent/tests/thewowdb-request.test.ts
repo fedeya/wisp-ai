@@ -1,7 +1,11 @@
 import { expect, it } from '@effect/vitest';
 import { Exit, Schema } from 'effect';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { databaseEntity, databaseRequest, databaseSearch } from '../../src/contract/database.ts';
+import {
+  databaseEntity,
+  databaseRequest,
+  databaseSearch,
+} from '../src/integrations/thewowdb/request.ts';
 
 const strict = <S extends Schema.Codec<unknown, unknown>>(schema: S) => {
   const decode = Schema.decodeUnknownExit(schema);

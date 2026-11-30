@@ -1,4 +1,6 @@
+// @effect-migrated
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { Result } from 'effect';
 import { useEffect, useState } from 'react';
 import logo from '../../../../assets/wisp.png';
 import { native } from '../api';
@@ -37,12 +39,7 @@ function useMaximized() {
 
 /** The Tauri window, or undefined in the browser design preview and in tests. */
 function currentWindow() {
-  if (!native) return undefined;
-  try {
-    return getCurrentWindow();
-  } catch {
-    return undefined;
-  }
+  return native ? Result.getOrUndefined(Result.try(getCurrentWindow)) : undefined;
 }
 
 function run(action: (window: ReturnType<typeof getCurrentWindow>) => Promise<void>) {

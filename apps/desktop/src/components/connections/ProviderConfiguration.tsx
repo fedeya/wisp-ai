@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { ProviderId } from '@wisp/protocol/providers';
 import ApiConnections from './ApiConnections';
 import ChatGptConnection from './ChatGptConnection';
