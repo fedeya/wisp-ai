@@ -913,7 +913,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
       values sit under `patternProperties`; the evals pass 9/9 before and after.
       `KeyedRecord` and `LimitedString` stay, since they decode differently
       from the plain schema.
-- [ ] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
+- [x] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
   - [x] The startup read of chats takes `BEGIN IMMEDIATE`; every write
         transaction already does, and the read stays deferred (done in [#518](https://github.com/fedeya/wisp-ai/pull/518)).
   - [x] Rows are validated against their schemas when read, and a damaged row
