@@ -1,3 +1,4 @@
+// @effect-migrated
 import {
   providerDefinitions,
   type ConnectionView,

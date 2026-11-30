@@ -11,11 +11,11 @@ const abortController = () => new AbortController();
 it.effect('the AI SDK reads what the host failed with, as fetch would reject', () =>
   Effect.gen(function* () {
     const cause = new Error('The host is down');
-    const model = yield* connectionModel(
-      subscription,
-      () => Effect.fail(new HostError({ cause })),
-      Effect.succeed(false),
-    );
+    const model = yield* connectionModel({
+      selected: subscription,
+      send: () => Effect.fail(new HostError({ cause })),
+      webSearchEnabled: Effect.succeed(false),
+    });
     const failure = yield* Effect.flip(
       Effect.tryPromise({ try: () => model.doGenerate({ prompt }), catch: (error) => error }),
     );
@@ -27,15 +27,15 @@ it.effect('aborting a request interrupts the send and rejects with the signal re
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
     const interrupted = yield* Deferred.make<void>();
-    const model = yield* connectionModel(
-      subscription,
-      () =>
+    const model = yield* connectionModel({
+      selected: subscription,
+      send: () =>
         Deferred.succeed(started, undefined).pipe(
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
         ),
-      Effect.succeed(false),
-    );
+      webSearchEnabled: Effect.succeed(false),
+    });
     const controller = abortController();
     const generating = model.doGenerate({ prompt, abortSignal: controller.signal });
     yield* Deferred.await(started);
@@ -48,14 +48,42 @@ it.effect('aborting a request interrupts the send and rejects with the signal re
   }),
 );
 
+it.effect('aborting while the web search switch is read rejects with the signal reason', () =>
+  Effect.gen(function* () {
+    const reading = yield* Deferred.make<void>();
+    const interrupted = yield* Deferred.make<void>();
+    const model = yield* connectionModel({
+      selected: subscription,
+      send: () => Effect.die('Not sent'),
+      webSearchEnabled: Deferred.succeed(reading, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+      ),
+    });
+    const controller = abortController();
+    const generating = model.doGenerate({ prompt, abortSignal: controller.signal });
+    yield* Deferred.await(reading);
+    controller.abort();
+    // What the request rejected with, or a marker that it did not reject.
+    const failure = yield* Effect.promise(() =>
+      generating.then(
+        () => 'resolved',
+        (error: unknown) => error,
+      ),
+    );
+    expect(failure).toBe(controller.signal.reason);
+    yield* Deferred.await(interrupted);
+  }),
+);
+
 it.effect('a connection without its provider or model ID is not a model', () =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(
-      connectionModel(
-        { model: 'connection:x:y', effort: 'medium', connectionId: 'x' },
-        () => Effect.never,
-        Effect.succeed(false),
-      ),
+      connectionModel({
+        selected: { model: 'connection:x:y', effort: 'medium', connectionId: 'x' },
+        send: () => Effect.never,
+        webSearchEnabled: Effect.succeed(false),
+      }),
     );
     expect(failure).toMatchObject({
       _tag: 'InvalidConnectionModel',
@@ -67,14 +95,14 @@ it.effect('a connection without its provider or model ID is not a model', () =>
 it.effect('web search is not read for a model that cannot search', () =>
   Effect.gen(function* () {
     const bodies: string[] = [];
-    const model = yield* connectionModel(
-      { ...subscription, webSearchAvailable: false },
-      ({ body }) =>
+    const model = yield* connectionModel({
+      selected: { ...subscription, webSearchAvailable: false },
+      send: ({ body }) =>
         Effect.sync(() => bodies.push(body)).pipe(
           Effect.andThen(Effect.fail(new HostError({ cause: new Error('Captured') }))),
         ),
-      Effect.die('The switch was read'),
-    );
+      webSearchEnabled: Effect.die('The switch was read'),
+    });
     yield* Effect.flip(
       Effect.tryPromise({
         try: () =>

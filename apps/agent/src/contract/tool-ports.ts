@@ -2,7 +2,6 @@
 import { Context, Effect, Layer } from 'effect';
 import type { HostError } from './errors.ts';
 import * as ConversationTitle from './conversation-title.ts';
-import * as Database from './database.ts';
 import * as Panels from './panels.ts';
 import * as ReplyPresentation from './reply-presentation.ts';
 import * as Routines from './routines.ts';
@@ -12,7 +11,6 @@ import * as WebSearch from './web-search.ts';
 /** The ports the agent's authored tools call besides the game: the host provides each. */
 export type ToolPorts =
   | ConversationTitle.Service
-  | Database.Service
   | Panels.Service
   | ReplyPresentation.Service
   | Routines.Service
@@ -20,14 +18,7 @@ export type ToolPorts =
   | WebSearch.Service;
 
 /** A tool port by name, for a host that has to say which one it cannot answer. */
-export type ToolPort =
-  | 'title'
-  | 'database'
-  | 'panels'
-  | 'present'
-  | 'routines'
-  | 'simulate'
-  | 'webSearch';
+export type ToolPort = 'title' | 'panels' | 'present' | 'routines' | 'simulate' | 'webSearch';
 
 /**
  * The tool ports of a host that offers none of them, such as the evals: every
@@ -40,7 +31,6 @@ export const unavailable = (refuse: (port: ToolPort) => HostError): Layer.Layer<
       ConversationTitle.Service,
       ConversationTitle.Service.of({ rename: fail('title') }),
     ).pipe(
-      Context.add(Database.Service, Database.Service.of({ query: fail('database') })),
       Context.add(Panels.Service, Panels.Service.of({ manage: fail('panels') })),
       Context.add(
         ReplyPresentation.Service,

@@ -17,7 +17,6 @@ export default enabledTool(
           }),
         ),
       }),
-      { layout: 'zod' },
     ),
     label: {
       start: ({ sections }) => 'Reading ' + sections.join(', '),
