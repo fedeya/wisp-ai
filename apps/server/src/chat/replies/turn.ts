@@ -9,9 +9,12 @@ import { PresentationRejected, ReplyProjection, turnFinished } from './projectio
 
 /** How long a presentation call waits for the event that requests it. */
 const REQUEST_TIMEOUT = Duration.seconds(5);
-/** A presentation call whose requesting event did not arrive in time, as a timed-out signal words it. */
+/** A presentation call whose requesting event did not arrive in time. */
 const requestTimedOut = new PresentationRejected({
-  message: 'The operation was aborted due to timeout',
+  message:
+    'The reply did not request this presentation within ' +
+    Duration.toSeconds(REQUEST_TIMEOUT) +
+    ' seconds.',
 });
 
 /**
