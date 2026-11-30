@@ -154,6 +154,8 @@ layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
           );
           expect(JSON.parse(stdout)).toEqual([0o600, 0o600, 0o600]);
         }),
+      // It starts a new Node process, which a loaded CI runner can take seconds to do.
+      60_000,
     );
   }
 });
