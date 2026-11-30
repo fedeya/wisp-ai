@@ -12,26 +12,32 @@ import {
   Layer,
   ManagedRuntime,
   Option,
+  Queue,
   Ref,
   Result,
   Semaphore,
+  Stream,
 } from 'effect';
 import { constVoid } from 'effect/Function';
 import { createStore } from 'zustand/vanilla';
 import { native, type DesktopInfo, type Mcp, type Model, type Panel, type Status } from './api';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
 import { layer as serverLayer, Server } from './api/server';
+import type { ServerClient } from './api/server';
+import type { ServerFailure } from './api/calls';
 import {
   serverCallWith,
   entered,
   failureMessage,
   nativeCall,
-  promised,
+  rejection,
   type DesktopCallError,
 } from './api/calls';
+import { expireFeedback } from './feedback-expiry';
 import * as ServerLifecycle from './server-lifecycle';
 
-type Confirmation = { label: string; run: () => Promise<unknown> };
+/** A destructive action the player confirms first; the dialog runs `action` with `run`. */
+type Confirmation = { label: string; action: Effect.Effect<unknown, never, DesktopSession> };
 type DesktopState = {
   status: Status | null;
   info: DesktopInfo | null;
@@ -53,7 +59,24 @@ type DesktopState = {
   onboarding: boolean;
   /** The automatic addon update after an app update is running. */
   addonUpdating: boolean;
+  /** "Start with Windows", as the host reports it. */
+  startup: NativeSetting;
+  /** Usage analytics, as the host reports it. */
+  telemetry: NativeSetting;
 };
+
+/** A switch the native host keeps, such as starting with Windows. */
+export type NativeSetting = {
+  /** What the host reported; null until it has. */
+  readonly enabled: boolean | null;
+  /** The value being saved, while the host saves it. */
+  readonly pending: boolean | null;
+  /** Why reading or saving it failed, for the player. */
+  readonly error: string;
+};
+type NativeSettingName = 'startup' | 'telemetry';
+
+const unreadSetting: NativeSetting = { enabled: null, pending: null, error: '' };
 
 const onboardingKey = 'wisp:onboarding:v1';
 
@@ -89,6 +112,8 @@ const initialState: DesktopState = {
   modelsError: '',
   onboarding: false,
   addonUpdating: false,
+  startup: unreadSetting,
+  telemetry: unreadSetting,
 };
 
 export const desktopConnected = ({ status }: DesktopState) =>
@@ -123,6 +148,19 @@ export function desktopReadiness(
 /** The store's state when a session Effect reads it. */
 const current = Effect.sync(() => desktopStore.getState());
 
+/** Every state of the store, starting with the current one. */
+const states = Stream.callback<DesktopState>((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      Queue.offerUnsafe(queue, desktopStore.getState());
+      return desktopStore.subscribe((state) => {
+        Queue.offerUnsafe(queue, state);
+      });
+    }),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  ),
+);
+
 /** How long a status read may fail quietly while the server starts. */
 const startupGraceMillis = 15_000;
 
@@ -141,6 +179,12 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     const statusReadLock = yield* Semaphore.make(1);
     const appUpdateSyncs = yield* FiberHandle.make<void, never>();
     const background = yield* FiberSet.make<void, never>();
+    const detached = yield* FiberSet.make();
+    /** Each native setting's read or save in flight; a new read replaces it. */
+    const settingCalls = {
+      startup: yield* FiberHandle.make<void, never>(),
+      telemetry: yield* FiberHandle.make<void, never>(),
+    };
 
     const loadModels = Effect.gen(function* () {
       yield* set({ models: [] });
@@ -220,25 +264,32 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
     // A read started before the write completed may still contain the old values.
     const refreshAfterWrite = FiberHandle.awaitEmpty(statusReads).pipe(Effect.andThen(refresh));
 
-    const work = Effect.fn('DesktopSession.work')(function* (
+    /**
+     * Runs a write while the store shows it as busy (`label`, on `target`), then
+     * refreshes the status. Shows `success` (or the action's own feedback, or
+     * "Done.") when it succeeds, nothing when `success` is null, and the failure
+     * when it fails. Succeeds with the action's result, or none when another
+     * write was busy or the action failed.
+     */
+    const work = Effect.fn('DesktopSession.work')(function* <A, R>(
       label: string,
-      action: Effect.Effect<unknown, DesktopCallError>,
+      action: Effect.Effect<A, DesktopCallError, R>,
       success?: string | null,
       target?: string,
     ) {
-      if ((yield* current).busy) return false;
+      if ((yield* current).busy) return Option.none<A>();
       yield* set({ busy: label, busyTarget: target ?? '', failed: false, feedback: '' });
       const done = yield* action.pipe(
-        Effect.andThen(
+        Effect.tap(
           success === null
             ? Effect.void
             : Effect.flatMap(current, ({ feedback }) =>
                 set({ feedback: success || feedback || 'Done.' }),
               ),
         ),
-        Effect.as(true),
+        Effect.map(Option.some),
         Effect.catch((error) =>
-          set({ failed: true, feedback: failureMessage(error) }).pipe(Effect.as(false)),
+          set({ failed: true, feedback: failureMessage(error) }).pipe(Effect.as(Option.none<A>())),
         ),
         Effect.ensuring(set({ busy: '', busyTarget: '' })),
       );
@@ -302,6 +353,64 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       );
     });
 
+    /** How each native setting is read and saved, and what the player reads when that fails. */
+    const nativeSettings = {
+      startup: {
+        read: nativeCall('autostart_enabled'),
+        save: (enabled: boolean) => nativeCall('set_autostart', { enabled }),
+        readFailed: 'Could not read the startup setting.',
+        saveFailed: 'Could not change the startup setting. Try again.',
+      },
+      telemetry: {
+        read: Effect.map(nativeCall('telemetry_settings'), ({ enabled }) => enabled),
+        save: (enabled: boolean) =>
+          Effect.map(nativeCall('telemetry_settings', { enabled }), (settings) => settings.enabled),
+        readFailed: 'Could not load usage analytics settings.',
+        saveFailed: 'Could not save usage analytics settings. Try again.',
+      },
+    };
+
+    const putSetting = (name: NativeSettingName, setting: NativeSetting) =>
+      name === 'startup' ? set({ startup: setting }) : set({ telemetry: setting });
+    const patchSetting = (name: NativeSettingName, patch: Partial<NativeSetting>) =>
+      Effect.flatMap(current, (state) => putSetting(name, { ...state[name], ...patch }));
+
+    /** Reads a native setting afresh, as a settings page does each time it opens. */
+    const readSetting = Effect.fn('DesktopSession.readSetting')(function* (
+      name: NativeSettingName,
+    ) {
+      if (!native) return;
+      const { read, readFailed } = nativeSettings[name];
+      yield* FiberHandle.clear(settingCalls[name]);
+      yield* putSetting(name, unreadSetting);
+      yield* FiberHandle.run(
+        settingCalls[name],
+        read.pipe(
+          Effect.flatMap((enabled) => patchSetting(name, { enabled })),
+          Effect.catch(() => patchSetting(name, { error: readFailed })),
+        ),
+      );
+    });
+
+    /** Saves a native setting once it was read, unless a save is already pending. */
+    const changeSetting = Effect.fn('DesktopSession.changeSetting')(function* (
+      name: NativeSettingName,
+      value: boolean,
+    ) {
+      const { enabled, pending } = (yield* current)[name];
+      if (enabled === null || pending !== null) return;
+      const { save, saveFailed } = nativeSettings[name];
+      yield* patchSetting(name, { pending: value, error: '' });
+      yield* FiberHandle.run(
+        settingCalls[name],
+        save(value).pipe(
+          Effect.flatMap((saved) => patchSetting(name, { enabled: saved })),
+          Effect.catch(() => patchSetting(name, { error: saveFailed })),
+          Effect.ensuring(patchSetting(name, { pending: null })),
+        ),
+      );
+    });
+
     const host = ServerLifecycle.Host.of({
       launchServer,
       pollStatus: Effect.asVoid(startStatusRead),
@@ -322,14 +431,34 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
 
     return {
       /** Runs the server lifecycle until the session is disposed. */
-      mount: native
-        ? ServerLifecycle.run.pipe(Effect.provideService(ServerLifecycle.Host, host))
-        : set({ loading: false }),
+      mount: Effect.all(
+        [
+          expireFeedback(states, set({ feedback: '' })),
+          native
+            ? ServerLifecycle.run.pipe(Effect.provideService(ServerLifecycle.Host, host))
+            : set({ loading: false }),
+        ],
+        { concurrency: 'unbounded', discard: true },
+      ),
       refresh,
       refreshAfterWrite,
       work,
       loadModels,
-      /** Succeeds with false when the sign-in page could not be opened. */
+      /** A typed server request, such as `call((client) => client.auth.cancel())`. */
+      call: serverCall,
+      /** A server request as a write the store shows as busy: `work` over `call`. */
+      write: <A, E extends ServerFailure>(
+        label: string,
+        request: (client: ServerClient) => Effect.Effect<A, E>,
+        success?: string | null,
+        target?: string,
+      ) => work(label, serverCall(request), success, target),
+      /**
+       * Runs an operation for as long as the session lives, whatever started it:
+       * a write a dialog started still finishes after the dialog closes.
+       */
+      detach: <A, E, R>(operation: Effect.Effect<A, E, R>) => FiberSet.run(detached, operation),
+      /** Succeeds with none when the sign-in page could not be opened. */
       signIn: (profileId?: string, add = false) =>
         work(
           'Opening sign-in',
@@ -432,13 +561,30 @@ const makeSession = (update: (patch: Partial<DesktopState>) => void) => {
       /** Reports the page on screen; telemetry that fails is not retried. */
       reportScreen: (screen: string) =>
         nativeCall('telemetry_screen', { screen }).pipe(Effect.ignore),
+      readSetting,
+      changeSetting,
     };
   });
 };
 
-class Session extends Context.Service<Session, Effect.Success<ReturnType<typeof makeSession>>>()(
-  '@wisp/desktop/DesktopSession',
-) {}
+/**
+ * The desktop session's operations as Effects: the store's writes (`work`),
+ * its server requests (`call`), the status refresh and the rest. Components
+ * hand an Effect that uses it to the store's `run`, which provides it.
+ */
+export class DesktopSession extends Context.Service<
+  DesktopSession,
+  Effect.Success<ReturnType<typeof makeSession>>
+>()('@wisp/desktop/DesktopSession') {}
+
+/**
+ * An operation on the desktop session, such as
+ * `withDesktopSession((session) => session.panelAction(panel, 'remove'))`.
+ * It is `DesktopSession.use`, which React's hook rules mistake for `use`.
+ */
+export const withDesktopSession = <A, E, R>(
+  operation: (session: DesktopSession['Service']) => Effect.Effect<A, E, R>,
+) => Effect.flatMap(Effect.service(DesktopSession), operation);
 
 function createDesktopSession() {
   let disposed = false;
@@ -451,19 +597,22 @@ function createDesktopSession() {
   // disposing it interrupts them, which stops the status poll and removes the
   // host listeners.
   const runtime = ManagedRuntime.make(
-    Layer.effect(Session, makeSession(update)).pipe(Layer.provide(serverLayer)),
+    Layer.effect(DesktopSession, makeSession(update)).pipe(Layer.provide(serverLayer)),
   );
-  const operations = runtime.runSync(Effect.service(Session));
+  const operations = runtime.runSync(Effect.service(DesktopSession));
 
   /**
    * Runs a session operation for a component. It settles as the store's
    * Promise API always has: a failed call rejects with what the call rejected
    * with, and an operation the disposed session stopped settles with `stopped`.
    */
-  function run<A>(operation: Effect.Effect<A, DesktopCallError>, stopped: A): Promise<A> {
+  function settle<A>(
+    operation: Effect.Effect<A, DesktopCallError, DesktopSession>,
+    stopped: A,
+  ): Promise<A> {
     if (disposed) return Promise.resolve(stopped);
     return runtime
-      .runPromiseExit(Effect.mapError(operation, (error) => error.cause))
+      .runPromiseExit(Effect.mapError(operation, rejection))
       .then((exit) =>
         Exit.isSuccess(exit)
           ? exit.value
@@ -479,23 +628,25 @@ function createDesktopSession() {
       void runtime.dispose();
     },
     mount() {
-      void run(operations.mount, undefined);
+      void settle(operations.mount, undefined);
     },
     actions: {
-      refresh: () => run(operations.refresh, undefined),
-      refreshAfterWrite: () => run(operations.refreshAfterWrite, undefined),
-      work: (
-        label: string,
-        action: () => Promise<unknown>,
-        success?: string | null,
-        target?: string,
-      ) => run(operations.work(label, promised(action), success, target), false),
-      loadModels: () => run(operations.loadModels, undefined),
+      /**
+       * Runs an Effect a component hands the store, with `DesktopSession`
+       * provided. It lives as long as the session, not the component: a write
+       * started in a dialog still finishes, and refreshes, after the dialog
+       * closes; disposing the session interrupts it. The Promise settles when
+       * it ends, for callers such as a form that track a submission.
+       */
+      run: (effect: Effect.Effect<unknown, never, DesktopSession>) =>
+        settle(Effect.asVoid(Effect.flatMap(operations.detach(effect), Fiber.join)), undefined),
+      refresh: () => settle(operations.refresh, undefined),
       /** Resolves false when the sign-in page could not be opened. */
-      signIn: (profileId?: string, add?: boolean) => run(operations.signIn(profileId, add), false),
-      searchInstallations: () => run(operations.searchInstallations, undefined),
-      install: () => run(operations.install, undefined),
-      importPrevious: () => run(operations.importPrevious, undefined),
+      signIn: (profileId?: string, add?: boolean) =>
+        settle(Effect.map(operations.signIn(profileId, add), Option.isSome), false),
+      searchInstallations: () => settle(operations.searchInstallations, undefined),
+      install: () => settle(operations.install, undefined),
+      importPrevious: () => settle(operations.importPrevious, undefined),
       /** Remember setup as done while the wizard still shows its last screen. */
       markOnboardingComplete() {
         completeOnboarding();
@@ -504,23 +655,23 @@ function createDesktopSession() {
         completeOnboarding();
         update({ onboarding: false });
       },
-      showLogs: () => run(Effect.asVoid(operations.showLogs), undefined),
+      showLogs: () => settle(Effect.asVoid(operations.showLogs), undefined),
       setIntegration: (id: string, enabled: boolean) =>
-        run(Effect.asVoid(operations.setIntegration(id, enabled)), undefined),
+        settle(Effect.asVoid(operations.setIntegration(id, enabled)), undefined),
       setFeature: (id: string, enabled: boolean | null) =>
-        run(Effect.asVoid(operations.setFeature(id, enabled)), undefined),
+        settle(Effect.asVoid(operations.setFeature(id, enabled)), undefined),
       panelAction: (panel: Panel, action: 'show' | 'hide' | 'remove') =>
-        run(Effect.asVoid(operations.panelAction(panel, action)), undefined),
+        settle(Effect.asVoid(operations.panelAction(panel, action)), undefined),
       removeMcp(server: Mcp) {
         update({
           confirm: {
             label: `Remove “${server.name}”?`,
-            run: () => run(operations.removeMcp(server), false),
+            action: operations.removeMcp(server),
           },
         });
       },
-      testMcp: (server: Mcp) => run(Effect.asVoid(operations.testMcp(server)), undefined),
-      chooseFolder: () => run(operations.chooseFolder, false),
+      testMcp: (server: Mcp) => settle(Effect.asVoid(operations.testMcp(server)), undefined),
+      chooseFolder: () => settle(Effect.map(operations.chooseFolder, Option.isSome), false),
       selectFolder: (wow: string) => update({ wow }),
       dismissAddonReload: () => {
         const { info } = desktopStore.getState();
@@ -530,13 +681,21 @@ function createDesktopSession() {
       },
       setConfirmation: (confirm: Confirmation | null) => update({ confirm }),
       setBusy: (busy: string) => update({ busy }),
+      /** Reads a native setting for a settings page that opens. */
+      readSetting: (name: NativeSettingName) => {
+        void settle(operations.readSetting(name), undefined);
+      },
+      /** Saves a native setting the player switched. */
+      changeSetting: (name: NativeSettingName, value: boolean) => {
+        void settle(operations.changeSetting(name, value), undefined);
+      },
       /** The app update the updater found (null when none), announced in game. */
       setAppUpdate: (version: string | null) => {
-        void run(operations.setAppUpdate(version), undefined);
+        void settle(operations.setAppUpdate(version), undefined);
       },
       /** Reports the page on screen to telemetry. */
       reportScreen: (screen: string) => {
-        void run(operations.reportScreen(screen), undefined);
+        void settle(operations.reportScreen(screen), undefined);
       },
       clearFeedback: () => update({ feedback: '' }),
     },

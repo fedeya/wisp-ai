@@ -1,0 +1,3 @@
+kind: Improved
+body: Catalog lookups from TheWoWDB keep working when the game disconnects in the middle of an answer.
+time: 2026-11-29T19:47:11.9962254-03:00

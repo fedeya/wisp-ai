@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { desktop } from '../../../api';
+import { desktop } from '../../../api/desktop';
 import { fakeDesktop } from '../../../desktop-test-helpers';
 import TelemetrySettings from './TelemetrySettings';
 
-vi.mock('../../../api', () => ({ native: true, desktop: vi.fn() }));
+vi.mock('../../../api/desktop', () => ({ native: true, desktop: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
@@ -38,6 +38,7 @@ test('failed preference writes keep the saved value and report the error', async
   });
   await vi.waitFor(() => expect(toggle.disabled).toBe(false));
   await fireEvent.click(toggle);
-  await screen.findByRole('alert');
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('Could not save usage analytics settings. Try again.');
   expect(toggle.getAttribute('aria-checked')).toBe('false');
 });
