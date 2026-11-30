@@ -30,54 +30,58 @@ export function projectChats(state: Session, now = Date.now()) {
           ? ++ordinaryCount <= 40
           : ++otherCount <= 40;
       })
-      .map((c) => ({
-        id: c.id,
-        title: c.title,
-        status: c.status,
-        unread: c.unread,
-        usage: c.usage,
-        modelSettings: c.modelSettings,
-        modelRequestId: c.modelRequestId,
-        modelError: c.modelError,
-        lastActivityAt: c.lastActivityAt,
-        activity: c.activity,
-        inline: c.inline,
-        proactive: c.proactive,
-        routineId: c.routineId,
-        messages:
-          c.id === state.activeChat ||
-          c.id === state.inlineChat ||
-          (c.inline && c.status === 'working') ||
-          (c.proactive && c.status === 'done')
-            ? c.messages.flatMap((m, index) => {
-                // A routine's initial user turn is generated execution context.
-                // Keep it in model history, but never expose it in the conversation.
-                if (c.routineId && index === 0 && m.role === 'user') {
-                  return [];
-                }
-                const display = replyContent(m);
-                const rows = display
-                  ? [
-                      {
-                        ...display,
-                        id: m.id || c.id + '-message-' + index,
-                        text: display.text.slice(0, 20000),
-                      },
-                    ]
-                  : [];
-                const presentation = c.status === 'working' && replyPresentationProgress(m);
-                if (presentation) {
-                  rows.push({
-                    id: 'presentation-progress-' + presentation.id,
-                    role: 'tool',
-                    text: presentation.label,
-                    tool: { ...presentation, name: PRESENT_UI_TOOL, status: 'running' },
-                  });
-                }
-                return rows;
-              })
-            : undefined,
-      })),
+      .map((c) => {
+        const previews = state.replyPreviews.get(c.id);
+        return {
+          id: c.id,
+          title: c.title,
+          status: c.status,
+          unread: c.unread,
+          usage: c.usage,
+          modelSettings: c.modelSettings,
+          modelRequestId: c.modelRequestId,
+          modelError: c.modelError,
+          lastActivityAt: c.lastActivityAt,
+          activity: c.activity,
+          inline: c.inline,
+          proactive: c.proactive,
+          routineId: c.routineId,
+          messages:
+            c.id === state.activeChat ||
+            c.id === state.inlineChat ||
+            (c.inline && c.status === 'working') ||
+            (c.proactive && c.status === 'done')
+              ? c.messages.flatMap((m, index) => {
+                  // A routine's initial user turn is generated execution context.
+                  // Keep it in model history, but never expose it in the conversation.
+                  if (c.routineId && index === 0 && m.role === 'user') {
+                    return [];
+                  }
+                  const preview = previews?.get(m);
+                  const display = replyContent(m, preview);
+                  const rows = display
+                    ? [
+                        {
+                          ...display,
+                          id: m.id || c.id + '-message-' + index,
+                          text: display.text.slice(0, 20000),
+                        },
+                      ]
+                    : [];
+                  const presentation = c.status === 'working' && replyPresentationProgress(preview);
+                  if (presentation) {
+                    rows.push({
+                      id: 'presentation-progress-' + presentation.id,
+                      role: 'tool',
+                      text: presentation.label,
+                      tool: { ...presentation, name: PRESENT_UI_TOOL, status: 'running' },
+                    });
+                  }
+                  return rows;
+                })
+              : undefined,
+        };
+      }),
     notifications: state.chats
       .filter(
         (c) =>

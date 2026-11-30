@@ -4,7 +4,6 @@ import {
   Clock,
   Context,
   Effect,
-  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -31,6 +30,8 @@ const report = {
  */
 const services = Effect.gen(function* () {
   const published = yield* Ref.make<readonly string[]>([]);
+  /** Each write of the agent's file as it ends: its content, or nothing when it failed. */
+  const writes = yield* Queue.unbounded<Option.Option<string>>();
   const failNext = yield* Ref.make(false);
   const fileSystem = FileSystem.layerNoop({
     makeDirectory: () => Effect.void,
@@ -39,6 +40,7 @@ const services = Effect.gen(function* () {
     writeFileString: (path, data) =>
       Effect.gen(function* () {
         if (yield* Ref.getAndSet(failNext, false)) {
+          yield* Queue.offer(writes, Option.none());
           return yield* PlatformError.systemError({
             _tag: 'Unknown',
             module: 'FileSystem',
@@ -48,6 +50,7 @@ const services = Effect.gen(function* () {
           });
         }
         yield* Ref.update(published, (all) => [...all, data]);
+        yield* Queue.offer(writes, Option.some(data));
       }),
   });
   const context = yield* Layer.build(
@@ -68,12 +71,26 @@ const services = Effect.gen(function* () {
     capabilities: Context.get(context, Capabilities.CapabilitySettings),
     integrations: Context.get(context, Capabilities.IntegrationState),
     published,
+    writes,
     failNext,
   };
 });
 
 const availability = (views: readonly { readonly id: string; readonly status: string }[]) =>
   Object.fromEntries(views.map((view) => [view.id, view.status]));
+
+/** When each change of the capabilities was announced, from now on. */
+const announced = (capabilities: Capabilities.CapabilitySettings['Service']) =>
+  Effect.gen(function* () {
+    const changes = yield* Queue.unbounded<number>();
+    yield* capabilities.changes.pipe(
+      Stream.runForEach(() =>
+        Effect.flatMap(Clock.currentTimeMillis, (now) => Queue.offer(changes, now)),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    return changes;
+  });
 
 describe('IntegrationState', () => {
   it.effect('starts waiting for the game', () =>
@@ -143,76 +160,83 @@ describe('IntegrationState', () => {
   );
 
   describe('health checks', () => {
-    it.effect('every 30 seconds, publish and emit when a report stopped counting', () =>
+    it.effect('every 30 seconds, notice a report that stopped counting', () =>
       Effect.gen(function* () {
-        const { capabilities, integrations, published } = yield* services;
+        const { capabilities, integrations, published, writes } = yield* services;
         yield* integrations.receive(report);
         yield* capabilities.publish;
-        const checks = yield* Queue.unbounded<number>();
-        yield* integrations.healthChecks.pipe(
-          Stream.runForEach(() =>
-            Effect.flatMap(Clock.currentTimeMillis, (now) => Queue.offer(checks, now)),
-          ),
-          Effect.forkScoped,
-        );
+        yield* Queue.clear(writes);
+        const before = (yield* Ref.get(published)).length;
+        const changes = yield* announced(capabilities);
         // The report counts at 30 s to 150 s and has stopped at 180 s.
         yield* TestClock.adjust('179 seconds');
-        assert.strictEqual(yield* Queue.size(checks), 0);
+        assert.strictEqual(yield* Queue.size(changes), 0);
         assert.isTrue(yield* capabilities.enabled('tool:query_character'));
         yield* TestClock.adjust('1 second');
-        assert.strictEqual(yield* Queue.take(checks), 180_000);
+        assert.strictEqual(yield* Queue.take(changes), 180_000);
         assert.isFalse(yield* capabilities.enabled('tool:query_character'));
-        const writes = yield* Ref.get(published);
-        assert.strictEqual(writes.length, 2);
-        assert.include(writes[1] ?? '', '"core:wow": false');
+        // The capabilities write the agent's file on their own.
+        assert.include(
+          Option.getOrElse(yield* Queue.take(writes), () => ''),
+          '"core:wow": false',
+        );
+        assert.strictEqual((yield* Ref.get(published)).length, before + 1);
 
-        // Nothing changes after that, so nothing more is published.
+        // Nothing changes after that, so nothing more is announced or written.
         yield* TestClock.adjust('5 minutes');
-        assert.strictEqual(yield* Queue.size(checks), 0);
-        assert.strictEqual((yield* Ref.get(published)).length, 2);
+        assert.strictEqual(yield* Queue.size(changes), 0);
+        assert.strictEqual((yield* Ref.get(published)).length, before + 1);
       }),
     );
 
-    it.effect('run first 30 seconds after they start', () =>
+    it.effect('run first 30 seconds after the integration state is built', () =>
       Effect.gen(function* () {
         const { capabilities, integrations } = yield* services;
         yield* integrations.receive(report);
-        // The report stopped counting, but nothing has refreshed since.
-        yield* TestClock.adjust('10 minutes');
-        assert.isTrue(yield* capabilities.enabled('tool:query_character'));
-        const checks = yield* Queue.unbounded<number>();
-        const fiber = yield* integrations.healthChecks.pipe(
-          Stream.runForEach(() =>
-            Effect.flatMap(Clock.currentTimeMillis, (now) => Queue.offer(checks, now)),
-          ),
-          Effect.forkScoped,
-        );
-        yield* TestClock.adjust('29 seconds');
+        const changes = yield* announced(capabilities);
+        // The report stopped counting at 180 s, and the check after it noticed.
+        yield* TestClock.adjust('179 seconds');
         assert.isTrue(yield* capabilities.enabled('tool:query_character'));
         yield* TestClock.adjust('1 second');
-        assert.strictEqual(yield* Queue.take(checks), 630_000);
+        assert.strictEqual(yield* Queue.take(changes), 180_000);
         assert.isFalse(yield* capabilities.enabled('tool:query_character'));
-        yield* Fiber.interrupt(fiber);
       }),
     );
 
-    it.effect('log a failed publish and keep checking', () =>
+    it.effect('announce nothing while the report says what it said', () =>
       Effect.gen(function* () {
-        const { integrations, published, failNext } = yield* services;
+        const { capabilities, integrations } = yield* services;
         yield* integrations.receive(report);
-        const checks = yield* Queue.unbounded<void>();
-        yield* integrations.healthChecks.pipe(
-          Stream.runForEach(() => Queue.offer(checks, undefined)),
-          Effect.forkScoped,
-        );
+        const changes = yield* announced(capabilities);
+        // Each packet carries the report again; only a different one is a change.
+        for (let i = 0; i < 5; i++) {
+          yield* TestClock.adjust('20 seconds');
+          yield* integrations.receive(report);
+        }
+        assert.strictEqual(yield* Queue.size(changes), 0);
+        yield* integrations.receive({ ...report, version: '0.3' });
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Queue.size(changes), 1);
+        yield* integrations.reset;
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Queue.size(changes), 2);
+      }),
+    );
+
+    it.effect('leave a write of the agent file that failed to the next change', () =>
+      Effect.gen(function* () {
+        const { capabilities, integrations, writes, failNext } = yield* services;
+        // What the integration state recorded before the game connected.
+        yield* capabilities.publish;
+        yield* Queue.clear(writes);
         yield* Ref.set(failNext, true);
-        yield* TestClock.adjust('180 seconds');
-        yield* Queue.take(checks);
-        assert.deepStrictEqual(yield* Ref.get(published), []);
         yield* integrations.receive(report);
-        yield* TestClock.adjust('180 seconds');
-        yield* Queue.take(checks);
-        assert.strictEqual((yield* Ref.get(published)).length, 1);
+        assert.isTrue(Option.isNone(yield* Queue.take(writes)));
+        yield* integrations.receive({ ...report, version: '0.3' });
+        assert.include(
+          Option.getOrElse(yield* Queue.take(writes), () => ''),
+          '"core:wow": true',
+        );
       }),
     );
   });

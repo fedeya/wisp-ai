@@ -22,9 +22,10 @@ const logDispatchFailure = (error: unknown) =>
 
 /**
  * Runs the routines that are due as read-only turns, one at a time, while
- * the character the addon reports is ready for them. A tick every 3 seconds,
- * on the windows a `setInterval` would fire in, looks for one; while a
- * routine runs no tick starts another. Closing the scope stops the ticks
+ * the character the addon reports is ready for them. A tick every 3 seconds
+ * looks for one; while a routine runs no tick starts another, and a tick
+ * that ran past its 3 seconds is followed by the next one at once, without
+ * the missed ticks piling up. Closing the scope stops the ticks
  * after the routine that is running has finished.
  */
 export const start = Effect.fn('RoutineScheduler.start')(function* () {
@@ -154,7 +155,7 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
   });
 
   const loop = yield* FiberHandle.make();
-  yield* FiberHandle.run(loop, tick.pipe(Effect.schedule(Schedule.windowed(TICK_INTERVAL))));
+  yield* FiberHandle.run(loop, tick.pipe(Effect.schedule(Schedule.fixed(TICK_INTERVAL))));
 });
 
 /** The scheduler, ticking from when the layer is built until it closes. */

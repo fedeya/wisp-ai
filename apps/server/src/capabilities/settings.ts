@@ -1,11 +1,22 @@
 // @effect-migrated
-import { Context, Effect, Predicate, PubSub, Ref, Schema, Semaphore, Stream } from 'effect';
+import {
+  Context,
+  Effect,
+  Option,
+  Predicate,
+  Ref,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from 'effect';
 import type { FileSystem, Path } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import type { SecureRandom } from 'effect/crypto';
 import type { Capability, CapabilityView } from '@wisp/protocol/capabilities';
 import { Features } from '#/features';
 import type { FeatureValues } from '#/features';
+import { errorMessage } from '#/platform/errors';
 import * as JsonFile from '#/platform/json-file';
 
 /** Whether a capability can be used right now, and why not. It is never saved. */
@@ -51,7 +62,7 @@ const fileError = (file: string) => (error: PlatformError | Schema.SchemaError) 
 export class CapabilitySettings extends Context.Service<
   CapabilitySettings,
   {
-    /** The file `publish` writes for the agent. */
+    /** The file the service writes for the agent. */
     readonly agentFile: string;
     /** Whether the player's switch is on: always for core capabilities, else the saved choice or the default. */
     readonly configured: (id: string) => Effect.Effect<boolean>;
@@ -64,25 +75,33 @@ export class CapabilitySettings extends Context.Service<
     readonly snapshot: Effect.Effect<CapabilityView[]>;
     /** Replaces the catalog, as when the MCP servers change. */
     readonly setCatalog: (catalog: readonly Capability[]) => Effect.Effect<void>;
-    /** Records what can be used right now, by id; capabilities not named keep theirs. */
+    /**
+     * Records what can be used right now, by id; capabilities not named keep
+     * theirs. Entries that say what is already recorded change nothing.
+     */
     readonly setAvailability: (
       entries: Readonly<Record<string, Availability>>,
     ) => Effect.Effect<void>;
     /**
-     * Saves the player's switch and then publishes. Writes of either file run
-     * one at a time, and a switch changes only once it is saved.
+     * Saves the player's switch. Writes of either file run one at a time, and
+     * a switch changes only once it is saved.
      */
     readonly set: (
       id: string,
       enabled: boolean,
     ) => Effect.Effect<void, UnknownCapability | CapabilityFileError>;
-    /** Writes the agent's file, unless it would hold what the last write wrote. */
+    /**
+     * Writes the agent's file now, unless it holds what the last write wrote.
+     * The service writes it after each change of the capabilities or the
+     * feature flags on its own, and logs a write that fails; call this only
+     * where the file has to be current before going on, as before the agent
+     * loads or a turn begins.
+     */
     readonly publish: Effect.Effect<void, CapabilityFileError>;
     /**
-     * Each change the player or the MCP servers make, from when the stream
-     * starts: a switch `set` saved and published, or a catalog `setCatalog`
-     * replaced. What can be used right now is not included: `IntegrationState`
-     * records it, and its health checks say when that changed.
+     * Each change of the capabilities from when the stream starts: a switch
+     * saved, the catalog replaced, or what can be used right now. The feature
+     * flags announce their own changes in `Features`.
      */
     readonly changes: Stream.Stream<void>;
   }
@@ -100,6 +119,13 @@ export interface CapabilitySettingsOptions {
 
 /** What writing a capability file needs. */
 type FileServices = FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom;
+
+/** Whether two availabilities say the same. */
+const sameAvailability = (a: Availability, b: Availability) =>
+  a.available === b.available &&
+  a.status === b.status &&
+  a.reason === b.reason &&
+  a.version === b.version;
 
 interface State {
   readonly catalog: readonly Capability[];
@@ -167,7 +193,9 @@ const view = (
 
 /**
  * Capability settings from `options.file`, read once here. A missing file
- * reads as no switches; one that does not decode fails the layer.
+ * reads as no switches; one that does not decode fails the layer. Until the
+ * scope closes, each change of the capabilities or the feature flags writes
+ * the agent's file.
  */
 export const make = Effect.fn('CapabilitySettings.make')(function* (
   options: CapabilitySettingsOptions,
@@ -188,7 +216,7 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
       PlatformError: (error) => Effect.fail(fileError(file)(error)),
     }),
   );
-  const state = yield* Ref.make<State>({
+  const state = yield* SubscriptionRef.make<State>({
     catalog: options.catalog,
     switches: saved.enabled,
     availability: new Map(),
@@ -196,11 +224,15 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
   // What the agent's file holds, as JSON, after this instance last wrote it.
   const published = yield* Ref.make('');
   const writes = yield* Semaphore.make(1);
-  const changed = yield* PubSub.unbounded<void>();
 
   const current = Effect.gen(function* () {
-    return view(yield* Ref.get(state), toolFlags, yield* features.values);
+    return view(yield* SubscriptionRef.get(state), toolFlags, yield* features.values);
   });
+  /** Each state stored from when the stream starts. */
+  const changes = SubscriptionRef.changes(state).pipe(
+    // The first element is the state when the stream starts.
+    Stream.drop(1),
+  );
 
   // Once a write starts, the file and what this instance remembers of it change together.
   const write = <E>(effect: Effect.Effect<void, E, FileServices>) =>
@@ -231,16 +263,34 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
     }
     yield* write(
       Effect.gen(function* () {
-        const next = { ...(yield* Ref.get(state)).switches, [id]: enabled };
+        const next = { ...(yield* SubscriptionRef.get(state)).switches, [id]: enabled };
         yield* JsonFile.write(file, SavedSwitches, { enabled: next }).pipe(
           Effect.mapError(fileError(file)),
         );
-        yield* Ref.update(state, (previous) => ({ ...previous, switches: next }));
+        yield* SubscriptionRef.update(state, (previous) => ({ ...previous, switches: next }));
       }),
     );
-    yield* publish;
-    yield* PubSub.publish(changed, undefined);
   });
+
+  // The agent reads its file on its next turn. A write that fails is tried
+  // again with the next change, and before the next turn, which fails on it.
+  const publishChange = publish.pipe(
+    Effect.catch((error) =>
+      Effect.logWarning('Capabilities could not reach the agent').pipe(
+        Effect.annotateLogs({ event: 'capabilities.publish_failed', error: errorMessage(error) }),
+      ),
+    ),
+  );
+  // Both are subscribed before this returns, so no change is missed.
+  yield* Effect.forEach(
+    [changes, features.changes],
+    (stream: Stream.Stream<unknown>) =>
+      stream.pipe(
+        Stream.runForEach(() => publishChange),
+        Effect.forkScoped({ startImmediately: true }),
+      ),
+    { discard: true },
+  );
 
   return CapabilitySettings.of({
     agentFile,
@@ -254,19 +304,26 @@ export const make = Effect.fn('CapabilitySettings.make')(function* (
     setCatalog: Effect.fn('CapabilitySettings.setCatalog')(function* (
       catalog: readonly Capability[],
     ) {
-      yield* Ref.update(state, (previous) => ({ ...previous, catalog }));
-      yield* PubSub.publish(changed, undefined);
+      yield* SubscriptionRef.update(state, (previous) => ({ ...previous, catalog }));
     }),
     setAvailability: Effect.fn('CapabilitySettings.setAvailability')(function* (
       entries: Readonly<Record<string, Availability>>,
     ) {
-      yield* Ref.update(state, (previous) => ({
-        ...previous,
-        availability: new Map([...previous.availability, ...Object.entries(entries)]),
-      }));
+      yield* SubscriptionRef.updateSome(state, (previous) => {
+        const changed = Object.entries(entries).filter(([id, entry]) => {
+          const known = previous.availability.get(id);
+          return known === undefined || !sameAvailability(known, entry);
+        });
+        return changed.length
+          ? Option.some({
+              ...previous,
+              availability: new Map([...previous.availability, ...changed]),
+            })
+          : Option.none();
+      });
     }),
     set,
     publish,
-    changes: Stream.fromPubSub(changed),
+    changes: Stream.as(changes, undefined),
   });
 });
