@@ -1,10 +1,7 @@
 // @effect-migrated
-import { Context, Schema } from 'effect';
-import type { Effect } from 'effect';
-import type { HostError } from './errors.ts';
-import type { HostReading } from './host-reading.ts';
+import { Schema } from 'effect';
 import { TrimmedString } from '@wisp/protocol/checks';
-import { IntBetween, PositiveInt, withDefault } from './tool-inputs.ts';
+import { IntBetween, PositiveInt, withDefault } from '../../contract/tool-inputs.ts';
 
 // Every object here is strict: decode it with `rejectUnknownKeys`.
 
@@ -23,17 +20,4 @@ export const databaseRequest = Schema.Union([
   Schema.Struct({ ...searchFields, operation: Schema.Literal('search') }),
   Schema.Struct({ ...entityFields, operation: Schema.Literal('get') }),
 ]);
-export type DatabaseRequestInput = typeof databaseRequest.Encoded;
 export type DatabaseRequest = typeof databaseRequest.Type;
-
-/** The Forever game database, which the host queries for the session's tools. */
-export class Service extends Context.Service<
-  Service,
-  {
-    /** Searches the database or reads one entity; the result is what the model reads. */
-    readonly query: (
-      session: string,
-      request: DatabaseRequest,
-    ) => Effect.Effect<HostReading, HostError>;
-  }
->()('@wisp/agent/Database') {}

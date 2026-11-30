@@ -1,9 +1,11 @@
+// @effect-migrated
 import type { ProviderId } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import logo from '../../../../../assets/wisp.png';
 import { native } from '../../api';
 import { desktopConnected, desktopLocked, desktopReadiness } from '../../desktop-controller';
 import { overviewChecks } from '../../routes/overview-checks';
+import { useCopyFeedback } from '../../use-copy-feedback';
 import { useDesktop, useDesktopActions } from '../../use-desktop';
 import DefaultModelSettings from '../connections/DefaultModelSettings';
 import ProviderPicker, { BrowseProvidersTrigger } from '../connections/ProviderPicker';
@@ -331,7 +333,10 @@ function ReadyScreen({ title }: { title: HeadingRef }) {
     providerConnected: desktopConnected(store),
     modelName: store.models.find((model) => model.slug === store.status?.model)?.displayName,
   }));
-  const [copied, setCopied] = useState('');
+  const { message: copied, copy } = useCopyFeedback({
+    copied: 'Copied',
+    failed: 'Type /wisp in WoW chat',
+  });
   const checks = overviewChecks({
     readiness: state.readiness,
     addonUpdateNotice: state.notice,
@@ -340,15 +345,6 @@ function ReadyScreen({ title }: { title: HeadingRef }) {
     providerConnected: state.providerConnected,
     modelName: state.modelName,
   });
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText('/wisp');
-      setCopied('Copied');
-    } catch {
-      setCopied('Type /wisp in WoW chat');
-    }
-  }
 
   return (
     <>
@@ -360,7 +356,7 @@ function ReadyScreen({ title }: { title: HeadingRef }) {
         <code className="selectable rounded-[4px] border border-solid border-border bg-sidebar px-3.5 py-1.5 font-mono text-lg text-accent">
           /wisp
         </code>
-        <Button onClick={copy} aria-label="Copy /wisp command">
+        <Button onClick={() => void copy('/wisp')} aria-label="Copy /wisp command">
           <Icon name="copy" size={14} />
           Copy
         </Button>

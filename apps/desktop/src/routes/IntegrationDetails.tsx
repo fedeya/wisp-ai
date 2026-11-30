@@ -1,3 +1,4 @@
+// @effect-migrated
 import { useEffect, useRef } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router';
 import { integrationGuide } from '../components/integrations/integration-guides';
