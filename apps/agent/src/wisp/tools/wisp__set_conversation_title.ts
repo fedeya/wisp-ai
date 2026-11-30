@@ -24,6 +24,6 @@ export default enabledTool(
     execute: ({ title }, ctx) =>
       Effect.flatMap(ConversationTitle.Service, (conversation) =>
         conversation.rename(ctx.session.id, title),
-      ).pipe(hostDeadline(5000), Effect.mapError(hostToolError)),
+      ).pipe(hostDeadline('The chat', 5000), Effect.mapError(hostToolError)),
   }),
 );
