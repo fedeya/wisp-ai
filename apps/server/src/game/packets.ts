@@ -15,7 +15,6 @@ import { RoutineRepository } from '#/routines';
 import { GameConnection } from './connection.ts';
 import { createPacketReceiver } from './packet-receiver.ts';
 import { PUBLISH_MIN_INTERVAL_MS } from './publish-scheduler.ts';
-import { SnapshotPublisher } from './snapshot-publisher.ts';
 
 /** The addon's packets, which the game transport hands over as they arrive. */
 export class GamePackets extends Context.Service<
@@ -54,7 +53,6 @@ export const layer = Layer.effect(
       turns: yield* TurnRunner,
       adoptCharacter: yield* createCharacterAdoption(),
       runtime: (yield* AppConfig).paths.runtime,
-      snapshot: yield* SnapshotPublisher,
     });
     const observeGameConnection = Effect.gen(function* () {
       const connected = yield* connection.gameConnected;

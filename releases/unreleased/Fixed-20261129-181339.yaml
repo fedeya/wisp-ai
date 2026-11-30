@@ -1,0 +1,3 @@
+kind: Fixed
+body: Importing a previous Wisp installation no longer goes ahead while the previous app is still answering, and says to close it when it does not respond.
+time: 2026-11-29T18:13:39.522724-03:00

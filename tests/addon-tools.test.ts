@@ -57,9 +57,13 @@ layer(platform)('addon tools', (it) => {
         const files = yield* capabilityFiles;
         const { settings, integrations: state } = yield* capabilitiesIn(files);
         // A tool as the agent offers it this turn, or null while its capability is off.
+        // A turn starts once the agent's file is current.
         const resolve = <T extends { capability?: string }>(definition: T) =>
-          Effect.map(agentReads(files.agentFile), (capabilities) =>
-            toolOffered(definition, capabilities) ? definition : null,
+          settings.publish.pipe(
+            Effect.andThen(agentReads(files.agentFile)),
+            Effect.map((capabilities) =>
+              toolOffered(definition, capabilities) ? definition : null,
+            ),
           );
         const report = {
           version: '1.60',

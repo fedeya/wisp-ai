@@ -243,20 +243,18 @@ describe('RoutineScheduler', () => {
       const at = start + 125000;
       yield* session.stage((state) => ({ ...state, routinePresence: { ...presence, at } }));
       releaseA.resolve();
-      yield* Effect.promise(() => settled.promise);
-      expect((yield* routines.history())[0]?.finishedAt).toBe(start + 125000);
-
-      // The next tick comes on the next 3-second window, a second later.
-      settled = signal();
-      yield* TestClock.adjust('999 millis');
-      expect(selected).toEqual(['a']);
-      yield* TestClock.adjust('1 millis');
+      // The scheduler is behind its 3-second cadence, so the next tick comes at
+      // once, with no time passing, instead of on the next window. A's dispatch
+      // has settled by then.
       yield* Effect.promise(() => startedB.promise);
+      yield* Effect.promise(() => settled.promise);
+      settled = signal();
+      expect((yield* routines.history())[0]?.finishedAt).toBe(start + 125000);
       expect(selected).toEqual(['a', 'b']);
       expect(active).toBe(1);
       expect(maxActive).toBe(1);
       expect((yield* routines.history()).map((entry) => entry.routineId)).toEqual(['a', 'b']);
-      expect((yield* routines.history())[1]?.startedAt).toBe(start + 126000);
+      expect((yield* routines.history())[1]?.startedAt).toBe(start + 125000);
       releaseB.resolve();
       yield* Effect.promise(() => settled.promise);
       yield* stop;

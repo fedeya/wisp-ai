@@ -123,7 +123,6 @@ const fixture = Effect.fnUntraced(function* (
     setCapability: () => Effect.void,
     turns: { start, run, interrupt, cancel },
     runtime: 'unused',
-    snapshot: { invalidate: Effect.void },
     ...overrides,
   }).pipe(Effect.provideService(SessionState, session));
   /** The chat `id` as the session holds it now. */

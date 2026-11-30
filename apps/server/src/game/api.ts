@@ -5,13 +5,15 @@ import { DesktopApi } from '@wisp/protocol/desktop-api';
 import type { WowTransportInput } from '@wisp/protocol/desktop-api';
 import { refused } from '#/platform/errors';
 import type { HostOperationError } from '#/platform/errors';
-import { SnapshotPublisher } from './snapshot-publisher.ts';
 
 /** What the desktop changes about the game connection. */
 export class GameControl extends Context.Service<
   GameControl,
   {
-    /** Records the newer app version the desktop found, or null for none; the addon announces it. */
+    /**
+     * Records the newer app version the desktop found, or null for none; the
+     * addon announces it with the next snapshot.
+     */
     readonly setAppUpdate: (version: string | null) => Effect.Effect<void>;
     /** Pauses the WoW transport for an addon install, or resumes it, optionally on another folder. */
     readonly setWowTransport: (input: WowTransportInput) => Effect.Effect<void, HostOperationError>;
@@ -26,10 +28,8 @@ export const appUpdateHandlers = HttpApiBuilder.group(
   'appUpdate',
   Effect.fnUntraced(function* (handlers) {
     const game = yield* GameControl;
-    const snapshot = yield* SnapshotPublisher;
     return handlers.handleAll({
-      report: ({ payload }) =>
-        game.setAppUpdate(payload.version).pipe(Effect.andThen(snapshot.invalidate), Effect.as(ok)),
+      report: ({ payload }) => game.setAppUpdate(payload.version).pipe(Effect.as(ok)),
     });
   }),
 );
