@@ -4,13 +4,12 @@ import { Context, Effect, FileSystem, Layer } from 'effect';
 import * as Sql from '@wisp/db/sql-database';
 import { panels } from '@wisp/db/schema';
 import type { Panel } from '@wisp/agent/contract/panels';
-import * as CharacterKeys from '../src/chat/character-keys.ts';
-import * as Chats from '../src/chat/repo.ts';
-import * as Memory from '../src/memory/repo.ts';
+import { characterKeysLayer, ChatRepository, chatRepositoryLayer } from '#/chat';
+import type { ChatRepositoryOptions } from '#/chat';
+import * as Memory from '#/memory';
 import * as ProductImport from '../src/migrations/product-json.ts';
-import { decodePanel, encodePanel } from '../src/panels/panel-record.ts';
-import * as Panels from '../src/panels/repo.ts';
-import * as Routines from '../src/routines/repo.ts';
+import { decodePanel, encodePanel, repositoryLayer as panelsLayer } from '#/panels';
+import { repositoryLayer as routinesLayer } from '#/routines';
 import { AppVersion } from '../src/platform/app-version.ts';
 import * as Turns from '../src/turns/index.ts';
 
@@ -30,12 +29,12 @@ export const temporaryDatabase = Effect.gen(function* () {
  */
 export const storage = (file: string) =>
   Layer.mergeAll(
-    Memory.layer,
-    Routines.layer,
-    Panels.layer,
-    CharacterKeys.layer,
+    Memory.repositoryLayer,
+    routinesLayer,
+    panelsLayer,
+    characterKeysLayer,
     Turns.agentHistoryLayer,
-    Chats.layer(),
+    chatRepositoryLayer(),
   ).pipe(
     Layer.provideMerge(ProductImport.layer),
     Layer.provideMerge(Sql.layer(file)),
@@ -50,21 +49,21 @@ export const withStorage = <A, E, R>(file: string, work: Effect.Effect<A, E, R>)
   work.pipe(Effect.provide(storage(file)));
 
 /** The chat repository alone on its own connection to `file`, as an installation opens it. */
-export const chatStorage = (file: string, options: Chats.ChatRepositoryOptions = {}) =>
-  Chats.layer(options).pipe(
+export const chatStorage = (file: string, options: ChatRepositoryOptions = {}) =>
+  chatRepositoryLayer(options).pipe(
     Layer.provideMerge(Sql.layer(file)),
     Layer.provide([NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
   );
 
 /** A chat repository on its own connection to `file`, closed with the caller's scope. */
-export const openChats = (file: string, options: Chats.ChatRepositoryOptions = {}) =>
-  Effect.map(Layer.build(chatStorage(file, options)), Context.get(Chats.ChatRepository));
+export const openChats = (file: string, options: ChatRepositoryOptions = {}) =>
+  Effect.map(Layer.build(chatStorage(file, options)), Context.get(ChatRepository));
 
 /** Runs `work` on a chat repository opened on `file`, then closes it. */
 export const withChats = <A, E, R>(
   file: string,
-  work: (chats: Chats.ChatRepository['Service']) => Effect.Effect<A, E, R>,
-  options: Chats.ChatRepositoryOptions = {},
+  work: (chats: ChatRepository['Service']) => Effect.Effect<A, E, R>,
+  options: ChatRepositoryOptions = {},
 ) => Effect.scoped(Effect.flatMap(openChats(file, options), work));
 
 /** Writes `value` as the panel rows, in its order. */

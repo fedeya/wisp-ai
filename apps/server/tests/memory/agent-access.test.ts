@@ -2,8 +2,9 @@ import { test, expect, vi } from 'vitest';
 import { Effect } from 'effect';
 import { initialSession, SessionState } from '#/session';
 import { sessionState } from '../session-fixture.ts';
-import { make as makeMemoryAccess } from '../../src/memory/agent-access.ts';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { makeAgentAccess as makeMemoryAccess } from '#/memory';
+import { newChat } from '#/chat';
+import { failureText } from '../failure-text.ts';
 
 const workingChat = (proactive = false) => ({
   ...newChat('chat', 'addon'),
@@ -33,13 +34,15 @@ test('memory access refuses changes from automatic suggestions and rejects unkno
     ),
   );
   await expect(
-    Effect.runPromise(
+    failureText(
       memoryAccess.update('eve', 'character', { operation: 'save', key: 'k', text: 't' }),
     ),
-  ).rejects.toThrow('Automatic suggestions cannot change');
+  ).resolves.toBe(
+    'Automatic suggestions cannot change settings, memory, panels, macros or map markers',
+  );
   expect(update).not.toHaveBeenCalled();
   expect(await Effect.runPromise(memoryAccess.read('eve', 'character'))).toEqual([entry]);
-  await expect(Effect.runPromise(memoryAccess.characterKey('other'))).rejects.toThrow(
+  await expect(failureText(memoryAccess.characterKey('other'))).resolves.toBe(
     'No active connection for this character',
   );
 });

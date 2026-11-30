@@ -8,7 +8,12 @@ import {
   toolCallIdFor,
 } from '../src/session/replay.ts';
 import { Assistant as AssistantSchema } from '../src/session/session-message.ts';
-import type { Assistant, StoredMessage, Synthetic } from '../src/session/session-message.ts';
+import type {
+  Assistant,
+  ContentParts,
+  StoredMessage,
+  Synthetic,
+} from '../src/session/session-message.ts';
 import { stepMessage } from '../src/session/session-step.ts';
 import { defined } from './support.ts';
 
@@ -232,6 +237,78 @@ test('a tool the turn stopped replays as interrupted; a provider tool answers in
       output: { type: 'error-text', value: INTERRUPTED_TOOL },
     },
   ]);
+});
+
+/** A step whose one tool answered with content parts. */
+const content = (value: ContentParts): StoredMessage => ({
+  message: {
+    type: 'assistant',
+    content: [
+      {
+        type: 'tool',
+        id: 'c1',
+        name: 'map',
+        state: { status: 'completed', input: {}, output: { type: 'content', value } },
+      },
+    ],
+    time: { created: 0 },
+  },
+  model: 'm',
+});
+
+/** The replayed output of a step's one tool result. */
+const output = (stored: StoredMessage) => {
+  const [, tool] = replayMessages([stored], { model: 'm' });
+  const [result] = parts(defined(tool));
+  assert(result?.type === 'tool-result', 'Expected a tool result');
+  return result.output;
+};
+
+// The log decodes the parts when the session loads (session-history.test.ts),
+// so the parts here are the ones it accepts.
+test('logged content parts replay as logged', () => {
+  const value: ContentParts = [
+    { type: 'text', text: 'Elwynn Forest', providerOptions: { openai: { itemId: 'x' } } },
+    { type: 'file', data: { type: 'data', data: 'iVBORw0KGgo=' }, mediaType: 'image/png' },
+    { type: 'image-file-id', fileId: { openai: 'file_1' } },
+    { type: 'custom' },
+  ];
+  expect(output(content(value))).toEqual({ type: 'content', value });
+});
+
+test('parts JSON cannot hold are logged as a failed call, as the model read them on replay', () => {
+  const step = stepMessage(
+    [
+      {
+        role: 'assistant',
+        content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'map', input: {} }],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'c1',
+            toolName: 'map',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  data: { type: 'url', url: new URL('https://x.test/a.png') },
+                  mediaType: 'image/png',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+    { created: 0 },
+  );
+  expect(step.content[0]).toMatchObject({
+    state: { status: 'error', error: 'The stored tool result is not valid content.' },
+  });
 });
 
 test('tool call IDs follow the target API, matching between call and result', () => {

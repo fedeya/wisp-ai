@@ -8,17 +8,16 @@ import {
   defaultCapabilities,
   type ToolName,
 } from '@wisp/protocol/capabilities';
-import { enabledTool, toolOffered } from '@wisp/agent/enabled-tool';
-import { effectToolInput } from '@wisp/agent/tool';
+import { defineTool, enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 
-/** The player's choices as the bridge saves them. */
+/** The player's choices as the server saves them. */
 const SavedSwitches = Schema.fromJsonString(
   Schema.Struct({ enabled: Schema.Record(Schema.String, Schema.Boolean) }),
 );
 
-/** Saves `switches` as the player's choices before the bridge reads them. */
+/** Saves `switches` as the player's choices before the server reads them. */
 const saveSwitches = (file: string, switches: Record<string, boolean>) =>
   FileSystem.FileSystem.use((fs) =>
     fs.writeFileString(file, JSON.stringify({ enabled: switches })),
@@ -32,11 +31,14 @@ layer(platform)('integrations', (it) => {
         const files = yield* capabilityFiles;
         const { settings, integrations: state } = yield* capabilitiesIn(files);
         yield* TestClock.setTime(1000);
-        const definition = enabledTool('find_npc_locations', {
-          description: 'Questie lookup',
-          inputSchema: effectToolInput(NoArgs),
-          execute: () => Effect.succeed(null),
-        });
+        const definition = enabledTool(
+          'find_npc_locations',
+          defineTool({
+            description: 'Questie lookup',
+            inputSchema: effectToolInput(NoArgs),
+            execute: () => Effect.succeed(null),
+          }),
+        );
         const resolve = Effect.map(agentReads(files.agentFile), (capabilities) =>
           toolOffered(definition, capabilities) ? definition : null,
         );

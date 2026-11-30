@@ -24,10 +24,11 @@ import {
   messages as messageTable,
   metadata,
 } from '@wisp/db/schema';
-import { chatSchema, type Chat, type Message } from '#/session';
+import { Chat } from '#/session';
+import type { Message } from '#/session';
 import { cancelRunningCalls } from './chat-lifecycle.ts';
 import { isEmptyDraft } from './sessions.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 
 type ChatRow = typeof chatTable.$inferSelect;
 type MessageRow = typeof messageTable.$inferSelect;
@@ -93,7 +94,7 @@ export class ChatRepository extends Context.Service<
     readonly instanceId: string;
     /**
      * Reads the conversations once, after importing `chats.json` if the
-     * database has none yet, as a bridge restores them: a turn that was
+     * database has none yet, as a server restores them: a turn that was
      * running is interrupted. Saving needs it to have succeeded.
      */
     readonly load: Effect.Effect<Chat[], ChatLoadFailed | ChatStoreMisuse>;
@@ -118,7 +119,8 @@ const sameRow = <T extends Record<string, unknown>>(a: T, b: T) => {
 };
 
 /** Every chat in a parsed `chats.json` or read from rows satisfies the chat schema. */
-const isChat = (value: unknown): value is Chat => chatSchema.safeParse(value).success;
+/** Whether `value` matches the chat schema; the value itself is kept, unknown fields included. */
+const isChat = Schema.is(Chat);
 
 // The tables' checks keep these columns JSON objects or JSON values.
 const decodeObject = Schema.decodeEffect(
@@ -526,11 +528,8 @@ const make = Effect.fnUntraced(function* (options: ChatRepositoryOptions) {
             chat.status === 'working' && records.get(chat.id)?.state ? 'interrupted' : chat.status,
           usage: chat.usage ? { ...chat.usage, compacting: false } : undefined,
         };
-        // The turn died with the previous bridge, and so did its calls.
-        if (restored.status === 'interrupted') {
-          cancelRunningCalls(restored);
-        }
-        return restored;
+        // The turn died with the previous server, and so did its calls.
+        return restored.status === 'interrupted' ? cancelRunningCalls(restored) : restored;
       });
   });
 

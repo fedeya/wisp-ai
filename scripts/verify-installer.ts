@@ -45,7 +45,7 @@ const SignedBuild = Schema.fromJsonString(
     ),
   }),
 );
-/** runtime/desktop.json: the running bridge's process and how to reach it. */
+/** runtime/desktop.json: the running server's process and how to reach it. */
 const DesktopIdentity = Schema.fromJsonString(
   Schema.Struct({ pid: Schema.Int, port: Schema.Int, token: Schema.String }),
 );
@@ -113,7 +113,7 @@ const requiredStages = [
 ];
 
 /**
- * Waits for the bridge `pid` to report ready through its runtime/desktop.json
+ * Waits for the server `pid` to report ready through its runtime/desktop.json
  * in `data`, trying 150 times 400 ms apart. A missing or unreadable identity,
  * or a status request that fails, is another try; `exited` ends the wait.
  */
@@ -144,7 +144,7 @@ export const waitUntilReady = Effect.fnUntraced(function* (
       return;
     }
     if (yield* exited) {
-      return yield* failed('Installed bridge exited: ' + (yield* log));
+      return yield* failed('Installed server exited: ' + (yield* log));
     }
     yield* Effect.sleep('400 millis');
   }
@@ -251,8 +251,8 @@ const verifyInstaller = Effect.fnUntraced(function* (installerArgument: string) 
     yield* absent(path.join(payload, name), 'Installer extracted loose dependencies: ' + name);
   }
   const windows = (yield* environmentVariable('WINDIR')) || 'C:\\Windows';
-  // Closing the scope stops the bridge and its children if it is still running.
-  const bridge = yield* spawner.spawn(
+  // Closing the scope stops the server and its children if it is still running.
+  const server = yield* spawner.spawn(
     ChildProcess.make(engine, ['src/main.ts'], {
       cwd: payload,
       env: { ...env, PATH: path.dirname(node) + ';' + path.join(windows, 'System32') },
@@ -262,23 +262,23 @@ const verifyInstaller = Effect.fnUntraced(function* (installerArgument: string) 
     }),
   );
   const log = yield* Ref.make('');
-  yield* bridge.all.pipe(
+  yield* server.all.pipe(
     Stream.decodeText(),
     Stream.runForEach((text) => Ref.update(log, (previous) => (previous + text).slice(-8000))),
     Effect.ignore,
     Effect.forkScoped,
   );
-  const exited = bridge.isRunning.pipe(
+  const exited = server.isRunning.pipe(
     Effect.map((running) => !running),
     Effect.orElseSucceed(() => false),
   );
-  // The bridge reports ready once the in-process agent has loaded its tools and skills.
-  yield* waitUntilReady(data, bridge.pid, exited, Ref.get(log));
+  // The server reports ready once the in-process agent has loaded its tools and skills.
+  yield* waitUntilReady(data, server.pid, exited, Ref.get(log));
   const identity = yield* Schema.decodeEffect(DesktopIdentity)(
     yield* fs.readFileString(path.join(data, 'runtime/desktop.json')),
   );
-  if (identity.pid !== bridge.pid) {
-    return yield* failed('Installer test reached a different bridge.');
+  if (identity.pid !== server.pid) {
+    return yield* failed('Installer test reached a different server.');
   }
   const status = yield* client
     .get('http://127.0.0.1:' + identity.port + '/status', {
@@ -289,11 +289,11 @@ const verifyInstaller = Effect.fnUntraced(function* (installerArgument: string) 
     return yield* failed('Fresh installation unexpectedly has an account.');
   }
   yield* run(executable, ['--prepare-update'], '60 seconds', { env });
-  yield* bridge.exitCode.pipe(
+  yield* server.exitCode.pipe(
     Effect.ignore,
     Effect.timeoutOrElse({
       duration: '20 seconds',
-      orElse: () => Effect.fail(failed('Bridge shutdown timed out.')),
+      orElse: () => Effect.fail(failed('Server shutdown timed out.')),
     }),
   );
   yield* fs.writeFileString(path.join(data, 'preserve-on-uninstall.txt'), 'keep user data');

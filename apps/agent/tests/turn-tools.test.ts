@@ -3,12 +3,16 @@ import { asSchema, generateText, isStepCount } from 'ai';
 import type { ToolSet } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import { Deferred, Effect, Exit, Fiber, Schema, Scope } from 'effect';
-import { NoArgs } from '../src/contract/tool-inputs.ts';
-import { defineTool, effectToolInput, ToolError } from '../src/tools/tool.ts';
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect';
+import { TestClock } from 'effect/testing';
+import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
+import { NoArgs, withDefault } from '../src/contract/tool-inputs.ts';
+import { runGame } from '../src/tools/game-tool.ts';
+import { defineTool, effectToolInput, SKILL, ToolError } from '../src/tools/tool.ts';
+import type { TurnTool } from '../src/tools/tool.ts';
 import { stepUsage } from '../src/execution/usage.ts';
 import { TurnEvents } from '../src/execution/turn-events.ts';
-import { assembleTools, SKILL, TOOL_CALL, TOOL_SEARCH } from '../src/tools/turn-tools.ts';
+import { assembleTools, authored, TOOL_CALL, TOOL_SEARCH } from '../src/execution/turn-tools.ts';
 
 const assembled = assembleTools({
   session: 'session',
@@ -23,7 +27,7 @@ const fixedTool = (name: string) =>
     return tool ? Effect.succeed(asSchema(tool.inputSchema)) : Effect.die(new Error(name));
   });
 
-it.effect('the fixed tools show the model the JSON Schema zod wrote for them', () =>
+it.effect('the fixed tools show the model the JSON Schema Effect writes for them', () =>
   Effect.gen(function* () {
     const json = Effect.fnUntraced(function* (name: string) {
       const schema = yield* fixedTool(name);
@@ -40,7 +44,7 @@ it.effect('the fixed tools show the model the JSON Schema zod wrote for them', (
     );
     expect(yield* json(TOOL_CALL)).toBe(
       draft07 +
-        '"properties":{"name":{"type":"string","minLength":1},"input":{"default":{},"type":"object","propertyNames":{"type":"string"},"additionalProperties":{}}},"required":["name"],"additionalProperties":false}',
+        '"properties":{"name":{"type":"string","minLength":1},"input":{"type":"object","patternProperties":{"^(?!__proto__$)":{}},"additionalProperties":false,"propertyNames":{"type":"string"},"default":{}}},"required":["name"],"additionalProperties":false}',
     );
   }),
 );
@@ -81,48 +85,96 @@ it('step usage reads counts as numbers or details, missing, undefined or null', 
   expect(stepUsage(null)).toBeUndefined();
 });
 
-it('a tool_call is shown as the deferred tool it runs, with its label', () => {
-  const events = new TurnEvents({
-    labels: new Map(),
-    deferred: new Map([
-      [
-        'map',
-        {
-          name: 'map',
-          description: 'Map.',
-          inputSchema: {},
-          label: {
-            start: (input: { zone?: string }) => 'Opening ' + (input.zone ?? 'the map'),
-            complete: () => {
-              throw new Error('label failed');
-            },
-          },
-          run: () => Effect.succeed({}),
-        },
-      ],
-    ]),
+/** A map tool whose zone defaults to Elwynn, and whose labels name the zone they read. */
+const zoneTool = (deferred: boolean) =>
+  defineTool({
+    deferred,
+    description: 'Map.',
+    inputSchema: effectToolInput(
+      Schema.Struct({ zone: withDefault(Schema.String, () => 'Elwynn') }),
+    ),
+    label: {
+      start: ({ zone }) => 'Opening ' + zone,
+      complete: () => {
+        throw new Error('label failed');
+      },
+    },
+    execute: ({ zone }) => Effect.succeed({ zone }),
   });
-  const [requested] = events.read({
-    type: 'tool-call',
-    toolCallId: 'call',
-    toolName: TOOL_CALL,
-    input: { name: 'map', extra: true },
-  });
-  expect(requested?.data).toEqual({
-    callId: 'call',
-    input: {},
-    capability: { name: 'map', label: 'Opening the map', kind: 'tool' },
-  });
-  // A label that throws is left out.
-  const [settled] = events.read({
-    type: 'tool-result',
-    toolCallId: 'call',
-    toolName: TOOL_CALL,
-    input: { name: 'map' },
-    output: {},
-  });
-  expect(settled?.data).toEqual({ callId: 'call', outcome: 'completed', output: {} });
-});
+
+/** The bridge events of one turn whose tools are `direct` and `deferred`. */
+const turnEvents = (direct: Record<string, TurnTool>, deferred: Record<string, TurnTool>) =>
+  Effect.map(
+    assembleTools({
+      session: 'session',
+      signal: AbortSignal.abort(),
+      direct,
+      deferred: Object.entries(deferred).map(([name, tool]) => authored(name, tool)),
+      skills: [],
+    }),
+    (tools) => new TurnEvents(tools),
+  );
+
+it.effect(
+  'a tool_call is shown as the deferred tool it runs, labelled from its decoded input',
+  () =>
+    Effect.gen(function* () {
+      const events = yield* turnEvents({}, { map: zoneTool(true) });
+      // The label reads the default the tool's input fills in, not the model's raw input.
+      const [requested] = events.read({
+        type: 'tool-call',
+        toolCallId: 'call',
+        toolName: TOOL_CALL,
+        input: { name: 'map', input: {} },
+      });
+      expect(requested?.data).toEqual({
+        callId: 'call',
+        input: {},
+        capability: { name: 'map', label: 'Opening Elwynn', kind: 'tool' },
+      });
+      // A label that throws is left out.
+      const [settled] = events.read({
+        type: 'tool-result',
+        toolCallId: 'call',
+        toolName: TOOL_CALL,
+        input: { name: 'map', input: {} },
+        output: {},
+      });
+      expect(settled?.data).toEqual({ callId: 'call', outcome: 'completed', output: {} });
+    }),
+);
+
+it.effect('a call whose input does not decode shows no label', () =>
+  Effect.gen(function* () {
+    const events = yield* turnEvents({ map: zoneTool(false) }, { deferredMap: zoneTool(true) });
+    // The AI SDK hands a direct call it rejected over with the model's raw input.
+    const [direct] = events.read({
+      type: 'tool-call',
+      toolCallId: 'direct',
+      toolName: 'map',
+      input: { zone: 5 },
+      dynamic: true,
+      invalid: true,
+      error: new Error('Invalid input'),
+    });
+    expect(direct?.data).toMatchObject({ capability: { name: 'map', label: undefined } });
+    const [deferred] = events.read({
+      type: 'tool-call',
+      toolCallId: 'deferred',
+      toolName: TOOL_CALL,
+      input: { name: 'deferredMap', input: { zone: 5 } },
+    });
+    expect(deferred?.data).toMatchObject({ capability: { name: 'deferredMap', label: undefined } });
+    // A direct call the AI SDK validated is labelled from the input it decoded.
+    const [valid] = events.read({
+      type: 'tool-call',
+      toolCallId: 'valid',
+      toolName: 'map',
+      input: { zone: 'Durotar' },
+    });
+    expect(valid?.data).toMatchObject({ capability: { name: 'map', label: 'Opening Durotar' } });
+  }),
+);
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
@@ -245,6 +297,78 @@ it.effect('a call is interrupted when its signal aborts', () =>
     yield* Scope.close(turn, Exit.void);
     expect(yield* Deferred.await(interrupted)).toBeUndefined();
     yield* Fiber.join(call);
+  }),
+);
+
+/**
+ * A tool whose game call never answers: it signals when the call starts and
+ * when the call is interrupted.
+ */
+const waitingOnGame = (started: Deferred.Deferred<void>, interrupted?: Deferred.Deferred<void>) =>
+  defineTool({
+    description: 'Reads the game.',
+    inputSchema: effectToolInput(NoArgs),
+    execute: () =>
+      runGame((game) => game.readTarget('session', {})).pipe(
+        Effect.provide(
+          Layer.succeed(
+            Game,
+            Game.of({
+              ...unavailableGameAccess,
+              readTarget: () =>
+                Effect.andThen(Deferred.succeed(started, undefined), Effect.never).pipe(
+                  Effect.onInterrupt(() =>
+                    interrupted ? Deferred.succeed(interrupted, undefined) : Effect.void,
+                  ),
+                ),
+            }),
+          ),
+        ),
+      ),
+  });
+
+it.effect('a game call past its budget reaches the model as a tool error that says so', () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { waiting: waitingOnGame(started) },
+      deferred: [],
+      skills: [],
+    });
+    const call = yield* Effect.forkChild(callTool(tools, 'waiting', {}));
+    yield* Deferred.await(started);
+    yield* TestClock.adjust('35 seconds');
+    expect(yield* Fiber.join(call)).toMatchObject({
+      type: 'tool-error',
+      error: { _tag: 'ToolError', message: 'The game did not answer within 35 seconds.' },
+    });
+  }),
+);
+
+it.effect('a game call is still interrupted, not failed, when the turn stops it', () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const interrupted = yield* Deferred.make<void>();
+    const { tools } = yield* assembleTools({
+      session: 'session',
+      signal: yield* Effect.abortSignal,
+      direct: { waiting: waitingOnGame(started, interrupted) },
+      deferred: [],
+      skills: [],
+    });
+    const turn = yield* Scope.make();
+    const signal = yield* Effect.abortSignal.pipe(Scope.provide(turn));
+    const call = yield* Effect.forkChild(Effect.exit(callTool(tools, 'waiting', {}, signal)));
+    yield* Deferred.await(started);
+    yield* TestClock.adjust('10 seconds');
+    yield* Scope.close(turn, Exit.void);
+    // The game call stops with the turn, well before its budget.
+    expect(yield* Deferred.await(interrupted)).toBeUndefined();
+    const exit = yield* Fiber.join(call);
+    // The model reads no timeout from it.
+    expect(Exit.isSuccess(exit) ? JSON.stringify(exit.value) : '').not.toContain('did not answer');
   }),
 );
 

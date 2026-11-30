@@ -64,7 +64,7 @@ addon for the name by hand.
 In the server, use `const features = yield* Features` to access the service
 from `#/features`.
 In the agent, use `const capabilities = yield* Capabilities.Service` to access
-the service from `apps/agent/src/host/capabilities.ts`.
+the service from `apps/agent/src/config/capabilities.ts`.
 
 A tool that belongs to the feature goes in `toolFeatures` in
 `packages/protocol/src/capabilities.ts` (`coach: 'combat_coach'`). While the flag

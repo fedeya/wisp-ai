@@ -29,20 +29,16 @@
     "./migrate-replies": "./src/migrations/replies.ts",
     "./rename-migration": "./src/migrations/addon-rename.ts",
     "./reply-projection": "./src/chat/replies/projection.ts",
+    "./reply-turn": "./src/chat/replies/turn.ts",
     "./response-stream": "./src/models/response-stream.ts",
     "./secret-vault": "./src/platform/secret-vault.ts",
     "./session": "./src/session/index.ts",
     "./sessions": "./src/chat/sessions.ts",
     "./simulation": "./src/integrations/simulation/simulator.ts",
-    "./thewowdb": "./src/integrations/thewowdb/index.ts",
-    "./runtime": "./src/runtime.ts",
     "./chat-repo": "./src/chat/repo.ts",
     "./chat-lifecycle": "./src/chat/chat-lifecycle.ts",
     "./chat-projection": "./src/chat/chat-projection.ts",
-    "./packet-receiver": "./src/game/packet-receiver.ts",
-    "./json-file": "./src/json-file.ts",
-    "./errors": "./src/errors.ts",
-    "./runtime-resources": "./src/runtime-resources.ts",
+    "./errors": "./src/platform/errors.ts",
     "./chat": "./src/session/chat.ts",
     "./models/connections": "./src/models/connections.ts"
   },
@@ -64,8 +60,7 @@
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.1.3",
     "posthog-node": "5.68.2",
-    "uuid": "14.0.3",
-    "zod": "4.6.7"
+    "uuid": "14.0.3"
   },
   "devDependencies": {
     "@ai-sdk/openai": "4.0.110",

@@ -1,10 +1,17 @@
 // @effect-migrated
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import * as Simulation from '@wisp/agent/contract/simulation';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
-import { agentCall, agentChat, requireEnabled, ToolCallRefused, withinLimit } from '#/turns';
-import { characterIdentity } from '../../chat/context.ts';
+import {
+  agentCall,
+  agentChat,
+  requireEnabled,
+  SessionState,
+  ToolCallRefused,
+  withinLimit,
+} from '#/session';
+import { characterIdentity } from '#/chat';
+import { SimulationCharacter } from './api.ts';
 import { Simulator } from './simulator.ts';
 
 interface Dependencies {
@@ -53,3 +60,14 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     }),
   });
 });
+
+/** The agent's simulations, on the character `SimulationCharacter` reads. */
+export const layer = Layer.effect(
+  Simulation.Service,
+  Effect.gen(function* () {
+    const character = yield* SimulationCharacter;
+    return yield* make({
+      readCharacter: (chat) => character.read(chat).pipe(Effect.mapError((error) => error.cause)),
+    });
+  }),
+);

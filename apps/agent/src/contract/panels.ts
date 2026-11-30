@@ -1,18 +1,10 @@
 // @effect-migrated
 import { Context, Schema } from 'effect';
 import type { Effect } from 'effect';
-import type { HostError } from '../execution/engine-errors.ts';
-import type { HostReading } from './host-reading.ts';
+import type { HostError } from './errors.ts';
 import { nodeError, UIKey, uiNode } from './ui-schema.ts';
 import { referenceSchema } from './rich-reference.ts';
-import {
-  Const,
-  DiscriminatedUnion,
-  KeyedRecord,
-  LimitedString,
-  PositiveInt,
-  withDefault,
-} from './tool-inputs.ts';
+import { KeyedRecord, LimitedString, PositiveInt, withDefault } from './tool-inputs.ts';
 
 // Objects here drop unknown keys, as zod's `z.object` did.
 
@@ -76,11 +68,11 @@ function panelError(panel: PanelFields): string | undefined {
 export const panelContent = Schema.Struct(panelFields).check(
   Schema.makeFilter((panel) => panelError(panel) ?? true),
 );
-export const panelInput = DiscriminatedUnion([
-  Schema.Struct({ operation: Const('list') }),
-  Schema.Struct({ operation: Const('get'), id: UIKey }),
-  Schema.Struct({ operation: Const('save'), panel: panelContent }),
-  Schema.Struct({ operation: Const('remove'), id: UIKey }),
+export const panelInput = Schema.Union([
+  Schema.Struct({ operation: Schema.Literal('list') }),
+  Schema.Struct({ operation: Schema.Literal('get'), id: UIKey }),
+  Schema.Struct({ operation: Schema.Literal('save'), panel: panelContent }),
+  Schema.Struct({ operation: Schema.Literal('remove'), id: UIKey }),
 ]);
 export type PanelInput = typeof panelInput.Type;
 export type Panel = typeof panelContent.Type & {
@@ -90,11 +82,20 @@ export type Panel = typeof panelContent.Type & {
   formerKey?: string;
 };
 
+/**
+ * What a panel operation answers, which the model reads: the panel it asked
+ * for, the list without the panels' content, or every panel after a change.
+ */
+export type PanelReading =
+  | { readonly panel: Panel | null }
+  | { readonly panels: readonly Pick<Panel, 'id' | 'title' | 'bindings' | 'updatedAt'>[] }
+  | { readonly panels: readonly Panel[] };
+
 /** The persistent panels of a session's character, which the host stores and shows. */
 export class Service extends Context.Service<
   Service,
   {
     /** Lists, reads, saves or removes a panel; the result is what the model reads. */
-    readonly manage: (session: string, input: PanelInput) => Effect.Effect<HostReading, HostError>;
+    readonly manage: (session: string, input: PanelInput) => Effect.Effect<PanelReading, HostError>;
   }
 >()('@wisp/agent/Panels') {}

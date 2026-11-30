@@ -39,6 +39,24 @@ const effectRestrictedImports = {
   ],
 };
 
+// Every way to run an Effect from outside one; desktop components use none.
+const effectRuns = [
+  'runCallback',
+  'runCallbackWith',
+  'runFork',
+  'runForkWith',
+  'runPromise',
+  'runPromiseExit',
+  'runPromiseExitWith',
+  'runPromiseWith',
+  'runSync',
+  'runSyncExit',
+  'runSyncExitWith',
+  'runSyncWith',
+];
+const desktopRunMessage =
+  "Hand the Effect to the desktop store's runtime with useDesktopRun; see docs/effect-migration.md.";
+
 export default defineConfig({
   extends: [cloudflare],
   env: cloudflare.env,
@@ -113,9 +131,14 @@ export default defineConfig({
       // apps/agent and apps/desktop repeat the server boundary.
       files: [
         'apps/agent/src/*',
+        'apps/agent/src/config/**',
         'apps/agent/src/contract/**',
         'apps/agent/src/execution/**',
+        'apps/agent/src/integrations/mcp/**',
+        'apps/agent/src/models/**',
         'apps/agent/src/session/**',
+        'apps/agent/src/tools/**',
+        'apps/agent/src/wisp/**',
         'apps/desktop/src/*',
         'apps/desktop/src/components/**',
         'apps/desktop/src/routes/**',
@@ -131,16 +154,45 @@ export default defineConfig({
       },
     },
     {
+      // Desktop components hand their Effects to the desktop store's runtime
+      // (useDesktopRun) instead of running them: only the stores own a
+      // ManagedRuntime. The Updates and updater window stores are the two that
+      // live beside their components. An override replaces the rule's options,
+      // so this repeats the restrictions above.
+      files: ['apps/desktop/src/components/**', 'apps/desktop/src/routes/**'],
+      excludeFiles: [
+        'apps/desktop/src/components/updates/Updates/updates-store.ts',
+        'apps/desktop/src/components/updates/UpdaterWindow/updater-store.ts',
+        '**/*.test.{ts,tsx}',
+      ],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [
+              ...effectRestrictedImports.paths,
+              { name: 'effect', importNames: ['ManagedRuntime'], message: desktopRunMessage },
+              { name: 'effect/ManagedRuntime', message: desktopRunMessage },
+            ],
+            patterns: [...effectRestrictedImports.patterns, serverBoundary],
+          },
+        ],
+        'no-restricted-properties': [
+          'error',
+          ...effectRuns.map((property) => ({
+            object: 'Effect',
+            property,
+            message: desktopRunMessage,
+          })),
+        ],
+      },
+    },
+    {
       files: [
-        'apps/server/src/auth/**',
-        'apps/server/src/capabilities/**',
-        'apps/server/src/chat/replies/**',
-        'apps/server/src/features/**',
-        'apps/server/src/integrations/search/**',
-        'apps/server/src/memory/**',
-        'apps/server/src/platform/**',
-        'apps/server/src/settings/**',
-        'apps/server/src/telemetry/**',
+        // The server's only node:http imports are NodeHttpServer's listeners
+        // (auth/callback-server.ts, evals/bridge.ts, http/loopback.ts), each
+        // with an inline disable and its reason.
+        'apps/server/src/**',
         'packages/game-data/src/**',
         'packages/releases/src/**',
         'packages/wow-bridge/src/**',
@@ -185,14 +237,12 @@ export default defineConfig({
         'typescript/await-thenable': 'warn',
         'typescript/consistent-type-imports': 'warn',
         'typescript/no-base-to-string': 'warn',
-        'typescript/no-empty-object-type': 'warn',
         'typescript/no-explicit-any': 'warn',
         'typescript/no-floating-promises': 'warn',
         'typescript/no-meaningless-void-operator': 'warn',
         'typescript/no-misused-promises': 'warn',
         'typescript/no-misused-spread': 'warn',
         'typescript/no-non-null-assertion': 'warn',
-        'typescript/no-redundant-type-constituents': 'warn',
         'typescript/no-unnecessary-type-assertion': 'warn',
         'typescript/no-unsafe-argument': 'warn',
         'typescript/no-unsafe-assignment': 'warn',

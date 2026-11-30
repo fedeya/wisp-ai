@@ -1,3 +1,4 @@
+// @effect-migrated
 import {
   characterSections,
   gearSearchInspectionSchema,
@@ -5,26 +6,26 @@ import {
   inspectionSchema,
   itemSourcesInput,
 } from '@wisp/agent/contract/game-inspection';
-import { Effect, Schema } from 'effect';
+import { HostError } from '@wisp/agent/engine';
+import { Effect, Layer, Schema } from 'effect';
 import {
   inspectionResults,
   gameReading,
   itemSourcesResult,
   type GameInspection,
-} from '@wisp/agent/game-access';
-import * as Game from '@wisp/agent/game-access';
+} from '@wisp/agent/contract/game';
+import * as Game from '@wisp/agent/contract/game';
 import { actionParseOptions, actionSchema, actionTools } from '@wisp/agent/contract/game-actions';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { expectedCharacter } from '@wisp/protocol/character-key';
-import type * as McpManager from '@wisp/agent/mcp-manager';
-import * as Everloot from '@wisp/agent/everloot';
+import { Everloot, McpManager } from '@wisp/agent/mcp';
 import type { Connection, GameCall } from '@wisp/wow-bridge';
-import type { Chat } from '../chat/events.ts';
-import { queryCharacterSections } from '../chat/context.ts';
-import { searchGear } from '../integrations/gear-search.ts';
-import { itemSources } from '../integrations/item-sources.ts';
+import { queryCharacterSections } from '#/chat';
+import { CapabilitySettings } from '#/capabilities';
+import { SessionState } from '#/session';
+import { itemSources, searchGear } from '#/integrations/everloot';
+import { GameConnection } from './connection.ts';
 import { readLoadedItems, retriesItemLoading } from './item-loading.ts';
-import { errorMessage } from '../errors.ts';
 
 const inspectionTools = {
   settings: 'get_settings',
@@ -57,54 +58,62 @@ const inspectionTools = {
 } satisfies Record<GameInspection['kind'], string>;
 
 interface Dependencies {
-  getChats: () => readonly Chat[];
-  currentTransport: () => string;
   requestGame: Connection['request'];
-  capabilitySettings: { enabled: (id: string) => boolean };
   mcpManager: Pick<McpManager.Interface, 'call'>;
 }
 
-const asError = (cause: unknown) =>
-  cause instanceof Error ? cause : new Error(errorMessage(cause));
+/** The game port refused a call: the chat may not reach the game, or not with this tool. */
+class GameAccessRefused extends Schema.TaggedError<GameAccessRefused>()('GameAccessRefused', {
+  message: Schema.String,
+}) {}
+
+const noConnection = Effect.fail(
+  new GameAccessRefused({ message: 'No active connection for this character' }),
+);
+
+/** A failure of the game port: the agent reads the message of the error it carries. */
+const hostFailure = Effect.mapError((cause: unknown) => new HostError({ cause }));
 const parseReading = Schema.decodeUnknownEffect(gameReading);
 const decodeInspection = Schema.decodeUnknownEffect(inspectionSchema);
 const decodeGearSearch = Schema.decodeUnknownEffect(gearSearchInspectionSchema);
 const decodeSections = Schema.decodeUnknownEffect(characterSections);
 const decodeItemSources = Schema.decodeUnknownEffect(itemSourcesInput);
 const decodeAction = Schema.decodeUnknownEffect(actionSchema);
+const decodeCandidates = Schema.decodeUnknownEffect(inspectionResults.gear_candidates);
 
-export function make(deps: Dependencies) {
-  const { capabilitySettings } = deps;
+/** The agent's game port, for the working chat of the session that asks, on `SessionState`. */
+export const make = Effect.fnUntraced(function* (deps: Dependencies) {
+  const sessionState = yield* SessionState;
+  const capabilitySettings = yield* CapabilitySettings;
   const authorize = Effect.fnUntraced(function* (session: string, tool: string, mutates = false) {
-    const owner = deps.currentTransport();
-    const chat = deps
-      .getChats()
-      .find((chat) => chat.agentSession === session && chat.status === 'working');
+    const { activeTransport: owner, chats } = yield* sessionState.get;
+    const chat = chats.find((chat) => chat.agentSession === session && chat.status === 'working');
     if (!owner || !chat || chat.owner !== owner) {
-      return yield* Effect.fail(new Error('No active connection for this character'));
+      return yield* noConnection;
     }
     if (mutates && chat.proactive) {
-      return yield* Effect.fail(
-        new Error(
+      return yield* new GameAccessRefused({
+        message:
           'Automatic suggestions cannot change settings, memory, panels, macros or map markers',
-        ),
-      );
+      });
     }
-    if (!capabilitySettings.enabled('tool:' + tool)) {
-      return yield* Effect.fail(new Error('This tool is disabled in Settings'));
+    if (!(yield* capabilitySettings.enabled('tool:' + tool))) {
+      return yield* new GameAccessRefused({ message: 'This tool is disabled in Settings' });
     }
     const character = chat.characterKey;
     const request = (operation: GameCall['operation']) =>
-      Effect.suspend(() => {
+      Effect.flatMap(sessionState.get, (current) => {
+        // The chat as the session holds it now: each change stores a new one.
+        const live = current.chats.find((entry) => entry.id === chat.id);
         if (
-          deps.currentTransport() !== owner ||
-          chat.owner !== owner ||
-          chat.characterKey !== character ||
-          chat.agentSession !== session ||
-          chat.status !== 'working' ||
-          !deps.getChats().includes(chat)
+          current.activeTransport !== owner ||
+          !live ||
+          live.owner !== owner ||
+          live.characterKey !== character ||
+          live.agentSession !== session ||
+          live.status !== 'working'
         ) {
-          return Effect.fail(new Error('No active connection for this character'));
+          return noConnection;
         }
         return deps.requestGame({ chat: chat.id, session: owner, agent: true, operation });
       });
@@ -112,8 +121,14 @@ export function make(deps: Dependencies) {
   });
 
   const everlootAllowed = (tool: Everloot.LookupTool) =>
-    capabilitySettings.enabled('mcp:' + Everloot.name) &&
-    capabilitySettings.enabled('mcp_tool:' + Everloot.name + ':' + tool);
+    Effect.zipWith(
+      capabilitySettings.enabled('mcp:' + Everloot.name),
+      capabilitySettings.enabled('mcp_tool:' + Everloot.name + ':' + tool),
+      (server, lookup) => server && lookup,
+    );
+  /** Everloot's catalog, on the shared MCP connection, while its capability is on. */
+  const readEverloot = (tool: Everloot.LookupTool, args: Record<string, unknown>) =>
+    Everloot.read(deps.mcpManager, tool, args, everlootAllowed(tool));
 
   type InspectionKind = GameInspection['kind'];
   type InspectionArgs<K extends InspectionKind> = Extract<GameInspection, { kind: K }>['args'];
@@ -127,95 +142,57 @@ export function make(deps: Dependencies) {
       const inspection = yield* decodeInspection({ kind, args }, inspectionParseOptions(kind));
       const { request } = yield* authorize(session, inspectionTools[kind]);
       const read = request({ kind: 'inspect', inspection });
-      if (!retriesItemLoading(inspection)) return yield* read.pipe(Effect.flatMap(decode));
-
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) => readLoadedItems(() => run(read, { signal }), signal),
-        catch: asError,
-      }).pipe(Effect.flatMap(decode));
-    });
+      return yield* (retriesItemLoading(inspection) ? readLoadedItems(read) : read).pipe(
+        Effect.flatMap(decode),
+      );
+    }, hostFailure);
   };
 
   const gearSearchMethod = <K extends 'search_armor' | 'search_weapons'>(kind: K) =>
     Effect.fn(`GameAccess.inspect.${kind}`)(function* (session: string, args: InspectionArgs<K>) {
       const inspection = yield* decodeGearSearch({ kind, args }, rejectUnknownKeys);
       const { request } = yield* authorize(session, inspectionTools[kind]);
-      if (!everlootAllowed('item_categories')) {
-        return yield* Effect.fail(
-          new Error(
+      if (!(yield* everlootAllowed('item_categories'))) {
+        return yield* new GameAccessRefused({
+          message:
             'Gear search needs the Everloot integration and its item categories tool, which are off in Settings',
-          ),
-        );
+        });
       }
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) =>
-          searchGear(
-            inspection,
-            async (candidateRead) => {
-              const read = request({ kind: 'inspect', inspection: candidateRead });
-              const result = await readLoadedItems(() => run(read, { signal }), signal);
-              return run(Schema.decodeUnknownEffect(inspectionResults.gear_candidates)(result), {
-                signal,
-              });
-            },
-            (tool, args) =>
-              run(
-                Everloot.read(deps.mcpManager, tool, args, () => everlootAllowed(tool)),
-                {
-                  signal,
-                },
-              ),
+      return yield* searchGear(
+        inspection,
+        (candidateRead) =>
+          readLoadedItems(request({ kind: 'inspect', inspection: candidateRead })).pipe(
+            Effect.flatMap(decodeCandidates),
           ),
-        catch: asError,
-      }).pipe(Effect.tap(Schema.decodeUnknownEffect(inspectionResults[kind])));
-    });
+        readEverloot,
+      ).pipe(Effect.tap(Schema.decodeUnknownEffect(inspectionResults[kind])));
+    }, hostFailure);
 
   return Game.Service.of({
     readCharacter: Effect.fn('GameAccess.readCharacter')(function* (session, input, refresh) {
       const sections = yield* decodeSections(input);
       const { chat, request } = yield* authorize(session, 'query_character');
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) =>
-          queryCharacterSections(
-            chat,
-            sections,
-            (sections) =>
-              run(request({ kind: 'read', sections }).pipe(Effect.flatMap(parseReading)), {
-                signal,
-              }),
-            refresh,
-          ),
-        catch: asError,
-      });
-    }),
+      return yield* queryCharacterSections(
+        chat,
+        sections,
+        (sections) => request({ kind: 'read', sections }).pipe(Effect.flatMap(parseReading)),
+        refresh,
+      );
+    }, hostFailure),
     itemSources: Effect.fn('GameAccess.itemSources')(function* (session, input) {
       const { itemIds } = yield* decodeItemSources(input, rejectUnknownKeys);
       const { request } = yield* authorize(session, 'item_sources');
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
-      return yield* Effect.tryPromise({
-        try: (signal) =>
-          itemSources(
-            itemIds,
-            (input) => run(request({ kind: 'inspect', inspection: input }), { signal }),
-            {
-              everloot: everlootAllowed('entity_relations'),
-              questie: capabilitySettings.enabled('integration:questie'),
-              auctionator:
-                capabilitySettings.enabled('integration:auctionator') &&
-                capabilitySettings.enabled('tool:get_item_prices'),
-              readEverloot: (tool, args) =>
-                run(
-                  Everloot.read(deps.mcpManager, tool, args, () => everlootAllowed(tool)),
-                  { signal },
-                ),
-            },
-          ),
-        catch: asError,
-      }).pipe(Effect.tap(Schema.decodeUnknownEffect(itemSourcesResult)));
-    }),
+      const everloot = yield* everlootAllowed('entity_relations');
+      const questie = yield* capabilitySettings.enabled('integration:questie');
+      const auctionator =
+        (yield* capabilitySettings.enabled('integration:auctionator')) &&
+        (yield* capabilitySettings.enabled('tool:get_item_prices'));
+      return yield* itemSources(
+        itemIds,
+        (input) => request({ kind: 'inspect', inspection: input }),
+        { everloot, questie, auctionator, readEverloot },
+      ).pipe(Effect.tap(Schema.decodeUnknownEffect(itemSourcesResult)));
+    }, hostFailure),
     readSettings: inspectionMethod('settings', inspectionResults.settings),
     findNpcLocations: inspectionMethod('npc_locations', inspectionResults.npc_locations),
     readQuestieQuest: inspectionMethod('questie_quest', inspectionResults.questie_quest),
@@ -249,6 +226,15 @@ export function make(deps: Dependencies) {
         kind: 'act',
         action: { ...action, expectedCharacter: expectedCharacter(character) },
       }).pipe(Effect.flatMap(parseReading));
-    }),
+    }, hostFailure),
   });
-}
+});
+
+/** The agent's game port, on the running transport and the shared MCP manager. */
+export const layer = Layer.effect(
+  Game.Service,
+  Effect.gen(function* () {
+    const connection = yield* GameConnection;
+    return yield* make({ requestGame: connection.request, mcpManager: yield* McpManager.Service });
+  }),
+);

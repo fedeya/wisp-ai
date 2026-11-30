@@ -1,16 +1,15 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import type { CapabilitySnapshot } from '../host/capabilities.ts';
-import type * as Memory from '../host/memory.ts';
-import { HostError } from '../execution/engine-errors.ts';
+import type { CapabilitySnapshot } from '../config/capabilities.ts';
+import type * as Memory from '../contract/memory.ts';
 import {
   defineTool,
   effectToolInput,
-  interruptAfter,
-  toolError,
+  hostToolError,
+  toolDeadline,
   type ToolContext,
   type TurnTool,
-} from '../tools/tool.ts';
+} from '@wisp/agent/tool';
 import { MemorySlot, RemoveMemoryInput, SaveMemoryInput } from '../contract/memory.ts';
 import type { MemoryEdit } from '../contract/memory.ts';
 
@@ -29,8 +28,8 @@ export function localMemory(slot: MemorySlot, access: Memory.Service['Service'])
   const edit = (input: MemoryEdit, ctx: ToolContext) =>
     access.update(ctx.session.id, slot, input).pipe(
       Effect.map((entries) => ({ entries })),
-      Effect.mapError(toolError),
-      interruptAfter(35_000),
+      Effect.mapError(hostToolError),
+      toolDeadline('Memory', 35_000),
     );
   return {
     slot,
@@ -45,15 +44,11 @@ export function localMemory(slot: MemorySlot, access: Memory.Service['Service'])
       if (slot === 'preferences') {
         return 'local-player';
       }
-      return yield* access
-        .characterKey(session)
-        .pipe(Effect.mapError((cause) => new HostError({ cause })));
+      return yield* access.characterKey(session);
     }),
     /** The saved entries as context for a new turn, or null when there are none. */
     recall: Effect.fnUntraced(function* (session: string) {
-      const entries = yield* access
-        .read(session, slot)
-        .pipe(Effect.mapError((cause) => new HostError({ cause })));
+      const entries = yield* access.read(session, slot);
       return entries.length
         ? 'Saved ' +
             slot +

@@ -1,3 +1,4 @@
+// @effect-migrated
 import { useEffect } from 'react';
 import {
   createMemoryRouter,
@@ -38,6 +39,19 @@ type DesktopRouteHandle = DesktopPage & {
   back?: { path: string; title: string };
 };
 
+function isDesktopRouteHandle(handle: unknown): handle is DesktopRouteHandle {
+  return (
+    typeof handle === 'object' &&
+    handle !== null &&
+    'name' in handle &&
+    typeof handle.name === 'string' &&
+    'title' in handle &&
+    typeof handle.title === 'string' &&
+    'path' in handle &&
+    typeof handle.path === 'string'
+  );
+}
+
 function DesktopShell() {
   const app = useDesktop((state) => ({
     info: state.info,
@@ -54,8 +68,9 @@ function DesktopShell() {
   const navigate = useNavigate();
   const { search } = useLocation();
   const match = useMatches().at(-1);
-  const page: DesktopRouteHandle =
-    (match?.handle as DesktopRouteHandle | undefined) ?? desktopPages[0];
+  const page: DesktopRouteHandle = isDesktopRouteHandle(match?.handle)
+    ? match.handle
+    : desktopPages[0];
   const fixedHeight = match?.id === integrationsPage.name;
   const { busy, clearFeedback, failed, feedback, loading } = app;
   const readiness = useDesktop(desktopReadiness);
@@ -69,12 +84,6 @@ function DesktopShell() {
   useEffect(() => {
     if (native && !loading && !app.onboarding) reportScreen(page.name);
   }, [app.onboarding, loading, page.name, reportScreen]);
-
-  useEffect(() => {
-    if (!feedback || busy) return;
-    const timer = setTimeout(clearFeedback, failed ? 10000 : 5000);
-    return () => clearTimeout(timer);
-  }, [busy, clearFeedback, failed, feedback]);
 
   return (
     <>

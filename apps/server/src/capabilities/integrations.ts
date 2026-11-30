@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Clock, Context, Effect, Option, Ref, Schedule, Schema, Semaphore, Stream } from 'effect';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import { CapabilitySettings } from './settings.ts';
 import type { Availability } from './settings.ts';
 
@@ -161,7 +161,7 @@ export class IntegrationState extends Context.Service<
      * The health check: every 30 seconds from when the stream starts, a
      * refresh, and when that changed the capabilities (a report stopped
      * counting) a publish, after which it emits. A failed publish is logged.
-     * Each run of the stream checks on its own, so the bridge runs it once.
+     * Each run of the stream checks on its own, so the server runs it once.
      */
     readonly healthChecks: Stream.Stream<void>;
   }

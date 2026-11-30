@@ -1,3 +1,4 @@
+// @effect-migrated
 import { useForm, useSelector } from '@tanstack/react-form';
 import { Effect, Option, Schema } from 'effect';
 import {
@@ -6,22 +7,20 @@ import {
   connectionSetup,
   contextWindow,
   maxConnectionModels,
-  providerDefinitions,
   type ConnectionModel,
   type ConnectionView,
   type DiscoveredConnectionModel,
   type ProviderId,
 } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState } from 'react';
-import { callServer } from '../../api';
 import { entered } from '../../api/calls';
 import { ActionProgress } from '../ui/ActionProgress';
 import { Button, Input, NumberInput } from '../ui/Controls';
 import Icon from '../ui/Icon';
-import { desktopLocked } from '../../desktop-controller';
-import { useDesktop, useDesktopActions } from '../../use-desktop';
+import { DesktopSession, desktopLocked } from '../../desktop-controller';
+import { useDesktop, useDesktopRun } from '../../use-desktop';
 import ModelCatalog from './ModelCatalog';
-import { modelProvider, ProviderLogo } from './provider-directory';
+import { modelProvider, ProviderLogo, providerDefinition } from './provider-directory';
 import { autoAddLimit, suggestedModels } from './suggested-models';
 
 const labelClass = 'text-xs font-medium text-[#bdcccf]';
@@ -90,7 +89,7 @@ export default function ConnectionEditor({
     busyTarget: state.busyTarget,
     locked: desktopLocked(state) || !state.status,
   }));
-  const { work } = useDesktopActions();
+  const run = useDesktopRun();
   const [discovered, setDiscovered] = useState<DiscoveredConnectionModel[]>([]);
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [showSelectedSettings, setShowSelectedSettings] = useState(false);
@@ -104,27 +103,27 @@ export default function ConnectionEditor({
   };
   const form = useForm({
     defaultValues,
-    onSubmit: ({ value }) => saveConnection(value.models),
+    onSubmit: ({ value }) => run(saveConnection(value.models)),
   });
 
-  async function saveConnection(models: ConnectionModel[]) {
-    const saved = await work(
+  /** Saves the connection with `models`, then hands it to setup or closes the editor. */
+  const saveConnection = Effect.fn('ConnectionEditor.saveConnection')(function* (
+    models: ConnectionModel[],
+  ) {
+    const session = yield* DesktopSession;
+    const saved = yield* session.work(
       'Saving AI connection',
-      async () => {
+      Effect.gen(function* () {
         const input = { ...connectionDetails(provider, connection?.id, form.state.values), models };
-        const saved = await callServer((client) =>
-          Effect.flatMap(entered(connectionSetup, input), (payload) =>
-            client.connections.save({ payload }),
-          ),
-        );
-        if (onConnected) onConnected(saved.id);
-        else close();
-      },
+        const payload = yield* entered(connectionSetup, input);
+        const { id } = yield* session.call((client) => client.connections.save({ payload }));
+        yield* Effect.sync(() => (onConnected ? onConnected(id) : close()));
+      }),
       onConnected ? null : 'Connection saved.',
       'connection-editor',
     );
-    if (!saved) onSetupFailed?.('connection_save_failed');
-  }
+    if (Option.isNone(saved)) yield* Effect.sync(() => onSetupFailed?.('connection_save_failed'));
+  });
   const { baseURL, apiKey, modelId, models } = useSelector(form.store, (state) => state.values);
   const formCanSubmit = useSelector(form.store, (state) => state.canSubmit);
   const canDiscover =
@@ -133,7 +132,7 @@ export default function ConnectionEditor({
   const hasModels =
     models.length > 0 && models.every(({ contextWindow }) => validContextWindow(contextWindow));
   const canSave = canDiscover && hasModels && !modelId.trim() && formCanSubmit;
-  const definition = providerDefinitions.find((item) => item.id === provider)!;
+  const definition = providerDefinition(provider);
   // Creating a connection, here or in onboarding: key first, then models only if needed.
   const guided = !!onConnected || !connection;
   const pickingModels = guided && showModelSettings;
@@ -150,38 +149,39 @@ export default function ConnectionEditor({
    * player has to do: Wisp saves every usable model and only shows the picker
    * when there are too many to add (aggregators) or none it can vouch for.
    */
-  async function discoverModels(autoSave = false) {
-    let found: DiscoveredConnectionModel[] = [];
-    const loaded = await work(
+  const discoverModels = Effect.fn('ConnectionEditor.discoverModels')(function* (
+    autoSave: boolean,
+  ) {
+    const session = yield* DesktopSession;
+    const loaded = yield* session.work(
       'Loading provider models',
-      async () => {
+      Effect.gen(function* () {
         const input = connectionDetails(provider, connection?.id, form.state.values);
-        const result = await callServer((client) =>
-          Effect.flatMap(entered(connectionDiscovery, input), (payload) =>
-            client.connections.discover({ payload }),
-          ),
+        const payload = yield* entered(connectionDiscovery, input);
+        const { models } = yield* session.call((client) =>
+          client.connections.discover({ payload }),
         );
-        found = [...result.models];
-        setDiscovered([...result.models]);
-      },
+        yield* Effect.sync(() => setDiscovered([...models]));
+        return [...models];
+      }),
       null,
       'connection-editor',
     );
-    if (!loaded) {
-      onSetupFailed?.('model_discovery_failed');
+    if (Option.isNone(loaded)) {
+      yield* Effect.sync(() => onSetupFailed?.('model_discovery_failed'));
       return;
     }
-    const suggested = suggestedModels(found);
+    const suggested = suggestedModels(loaded.value);
     // Models the player already chose (manually, then back to the key) are
     // theirs: keep them and show the picker instead of replacing them.
     const untouched = form.state.values.models.length === 0;
     if (autoSave && untouched && suggested.length > 0 && suggested.length <= autoAddLimit) {
       // Kept selected if saving fails, so the picker opens ready to retry.
-      form.setFieldValue('models', suggested);
-      await saveConnection(suggested);
+      yield* Effect.sync(() => form.setFieldValue('models', suggested));
+      yield* saveConnection(suggested);
     }
-    setShowModelSettings(true);
-  }
+    yield* Effect.sync(() => setShowModelSettings(true));
+  });
 
   function addModel(id: string, contextWindow?: number) {
     const { models } = form.state.values;
@@ -200,26 +200,23 @@ export default function ConnectionEditor({
     return true;
   }
 
-  async function testModel(model: ConnectionModel) {
-    const verified = await work(
+  const testModel = Effect.fn('ConnectionEditor.testModel')(function* (model: ConnectionModel) {
+    const session = yield* DesktopSession;
+    const verified = yield* session.work(
       'Testing AI model',
-      () => {
+      Effect.gen(function* () {
         const input = {
           ...connectionDetails(provider, connection?.id, form.state.values),
           models: [model],
         };
-        return callServer((client) =>
-          Effect.flatMap(entered(connectionSetup, input), (payload) =>
-            client.connections.test({ payload }),
-          ),
-        );
-      },
+        const payload = yield* entered(connectionSetup, input);
+        return yield* session.call((client) => client.connections.test({ payload }));
+      }),
       `Tool calling verified for ${model.name || model.id}.`,
       'connection-editor',
     );
-    if (!verified) onSetupFailed?.('model_test_failed');
-    return verified;
-  }
+    if (Option.isNone(verified)) yield* Effect.sync(() => onSetupFailed?.('model_test_failed'));
+  });
 
   const nameField = (
     <div className="grid gap-2">
@@ -232,7 +229,7 @@ export default function ConnectionEditor({
             id="ai-name"
             value={field.state.value}
             onChange={({ currentTarget }) => field.handleChange(currentTarget.value)}
-            placeholder={definition.name}
+            placeholder={definition?.name}
             maxLength={80}
             disabled={app.locked}
           />
@@ -251,7 +248,7 @@ export default function ConnectionEditor({
             id="ai-url"
             value={field.state.value}
             onChange={({ currentTarget }) => field.handleChange(currentTarget.value)}
-            placeholder={compatible ? 'http://localhost:1234/v1' : definition.baseURL}
+            placeholder={compatible ? 'http://localhost:1234/v1' : definition?.baseURL}
             disabled={app.locked}
           />
         )}
@@ -265,7 +262,7 @@ export default function ConnectionEditor({
       onSubmit={(event) => {
         event.preventDefault();
         if (guided && !pickingModels) {
-          if (canDiscover) void discoverModels(!connection);
+          if (canDiscover) void run(discoverModels(!connection));
         } else if (canSave && !form.state.isSubmitting) {
           void form.handleSubmit();
         }
@@ -331,7 +328,7 @@ export default function ConnectionEditor({
               intent="quiet"
               size="text"
               disabled={!canDiscover}
-              onClick={() => void discoverModels()}
+              onClick={() => void run(discoverModels(false))}
             >
               {guided && discovered.length ? 'Refresh models' : 'Discover models'}
             </Button>
@@ -446,7 +443,7 @@ export default function ConnectionEditor({
                       intent="quiet"
                       disabled={!canDiscover}
                       aria-label={`Test ${model.id}`}
-                      onClick={() => void testModel(model)}
+                      onClick={() => void run(testModel(model))}
                     >
                       Test
                     </Button>
@@ -482,7 +479,7 @@ export default function ConnectionEditor({
                   aria-label="Model ID"
                   value={field.state.value}
                   onChange={({ currentTarget }) => field.handleChange(currentTarget.value)}
-                  placeholder={definition.example}
+                  placeholder={definition?.example}
                   disabled={app.locked}
                 />
               )}

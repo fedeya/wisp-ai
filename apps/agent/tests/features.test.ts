@@ -2,8 +2,8 @@ import { expect, it } from '@effect/vitest';
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
-import * as AgentConfig from '../src/host/agent-config.ts';
-import * as Capabilities from '../src/host/capabilities.ts';
+import * as AgentConfig from '../src/config/agent-config.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
 
 const platform = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 

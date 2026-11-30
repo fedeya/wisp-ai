@@ -1,13 +1,12 @@
 import { assert, it, layer } from '@effect/vitest';
 import { Effect, FileSystem } from 'effect';
 import { HostError } from '@wisp/agent/engine';
-import { enabledTool, toolOffered } from '@wisp/agent/enabled-tool';
-import { localMemory } from '@wisp/agent/agent-memory';
-import * as Memory from '@wisp/agent/memory';
-import { effectToolInput } from '@wisp/agent/tool';
+import { defineTool, enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
+import { localMemory } from '@wisp/agent/content';
+import * as Memory from '@wisp/agent/contract/memory';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
-import { filterWebSearch } from '@wisp/agent/model-tools';
-import * as Everloot from '@wisp/agent/everloot';
+import { filterWebSearch } from '@wisp/agent/models';
+import { Everloot } from '@wisp/agent/mcp';
 import { defaultCapabilities } from '@wisp/protocol/capabilities';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 
@@ -21,11 +20,14 @@ layer(platform)('capability settings', (it) => {
         const { settings } = yield* capabilitiesIn(files, catalog);
         // The agent reads the saved switches straight from the file.
         const readCapabilities = agentReads(files.file);
-        const tool = enabledTool('search_database', {
-          description: 'target',
-          inputSchema: effectToolInput(NoArgs),
-          execute: () => Effect.succeed(null),
-        });
+        const tool = enabledTool(
+          'search_database',
+          defineTool({
+            description: 'target',
+            inputSchema: effectToolInput(NoArgs),
+            execute: () => Effect.succeed(null),
+          }),
+        );
         assert.equal(tool.capability, 'tool:search_database');
         const initial = yield* readCapabilities;
         assert.equal(toolOffered(tool, initial), true);

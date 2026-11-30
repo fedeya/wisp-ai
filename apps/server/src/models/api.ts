@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { AccountOperations } from '#/auth';
-import { refused } from '../errors.ts';
+import { refused } from '#/platform/errors';
 import { ModelConnections } from './connections.ts';
 
 const ok = { ok: true } as const;

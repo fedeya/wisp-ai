@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { migrateDesktop } from '@wisp/server/desktop-migration';
 import { createHash } from 'node:crypto';
 
-test('the installed bridge can import native adapters from node_modules without TypeScript stripping', async () => {
+test('the installed server can import native adapters from node_modules without TypeScript stripping', async () => {
   const temporary = await mkdtemp(path.join(tmpdir(), 'wisp-native-import-'));
   try {
     const source = path.dirname(fileURLToPath(import.meta.resolve('@wisp/agent/package.json')));
@@ -37,8 +37,7 @@ test('the installed bridge can import native adapters from node_modules without 
         '--input-type=module',
         '-e',
         `
-      import {modelReasoningEfforts} from '@wisp/agent/reasoning';
-      import {createProviderModel} from '@wisp/agent/providers';
+      import {modelReasoningEfforts, createProviderModel} from '@wisp/agent/models';
       const model = createProviderModel('anthropic', 'claude-sonnet-4-6', {apiKey:'unused', baseURL:'http://127.0.0.1:1'});
       console.log(JSON.stringify({version:model.specificationVersion, efforts:modelReasoningEfforts('anthropic','claude-sonnet-4-6')}));
     `,
@@ -54,10 +53,10 @@ test('the installed bridge can import native adapters from node_modules without 
   }
 });
 
-/** For imports whose previous installation has no bridge to stop. */
-const noBridge = Layer.succeed(
+/** For imports whose previous installation has no server to stop. */
+const noServer = Layer.succeed(
   HttpClient.HttpClient,
-  HttpClient.make(() => Effect.die('The import reached for a bridge')),
+  HttpClient.make(() => Effect.die('The import reached for a server')),
 );
 
 /** The message of the error an import failed with, if it failed with one. */
@@ -71,7 +70,7 @@ layer(
     NodeServices.layer,
     NodeCrypto.layerDigest,
     NodeCrypto.layerSecureRandom,
-    noBridge,
+    noServer,
   ),
 )((it) => {
   it.effect(

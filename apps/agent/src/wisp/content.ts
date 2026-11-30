@@ -1,13 +1,13 @@
-import { Effect, FileSystem, Predicate } from 'effect';
-import path from 'node:path';
-import { HostError } from '../execution/engine-errors.ts';
+// @effect-migrated
+import { Effect, FileSystem, Path, Predicate, Schema } from 'effect';
+import { HostError } from '../contract/errors.ts';
 
 /**
  * The authored instructions and skills in the source tree. The packaged engine
- * ships them as assets next to its entry point instead; `AgentConfig` picks
- * the folder.
+ * ships them as assets next to its entry point instead, and names that folder
+ * in `AgentConfig.contentRoot`.
  */
-export const sourceContentRoot = new URL('./', import.meta.url);
+const sourceContentRoot = new URL('./', import.meta.url);
 
 export interface AuthoredSkill {
   name: string;
@@ -15,18 +15,28 @@ export interface AuthoredSkill {
   instructions: string;
 }
 
+/** A `SKILL.md` whose frontmatter is missing, or does not name its folder and describe it. */
+class InvalidSkill extends Schema.TaggedError<InvalidSkill>()('InvalidSkill', {
+  folder: Schema.String,
+  message: Schema.String,
+}) {}
+
 const readInstructions = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   return yield* fs.readFileString(path.join(root, 'instructions.md'));
 });
 
 /**
  * Reads every `skills/<name>/SKILL.md`; the frontmatter name must match its folder.
- * Entries are listed by name only: the packaged engine reads these files from
- * pkg's snapshot, whose readdir ignores `withFileTypes`.
+ * Entries are listed by name only, and a file is told apart by the failure of
+ * reading under it: the packaged engine reads these files from pkg's snapshot,
+ * whose readdir ignores `withFileTypes` and whose stat has no bigint fields,
+ * which `FileSystem.stat` reads ("Cannot convert 0 to a BigInt").
  */
 export const readSkills = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const directory = path.join(root, 'skills');
   const names = yield* fs
     .readDirectory(directory)
@@ -50,33 +60,47 @@ export const readSkills = Effect.fnUntraced(function* (root: string) {
         }),
       );
       if (file === undefined) return undefined;
-      return yield* Effect.try({
-        try: () => parseSkill(name, file),
-        catch: (cause) => new HostError({ cause }),
-      });
+      return yield* parseSkill(name, file).pipe(
+        Effect.mapError((cause) => new HostError({ cause })),
+      );
     }),
     { concurrency: 'unbounded' },
   );
   return skills.filter((skill) => skill !== undefined).sort((a, b) => a.name.localeCompare(b.name));
 });
 
-function parseSkill(folder: string, file: string): AuthoredSkill {
+const parseSkill = Effect.fnUntraced(function* (
+  folder: string,
+  file: string,
+): Effect.fn.Return<AuthoredSkill, InvalidSkill> {
   const text = file.replace(/\r\n/g, '\n');
   const [, frontmatter, body] = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text) ?? [];
   if (frontmatter === undefined || body === undefined) {
-    throw Error('Skill without frontmatter: ' + folder);
+    return yield* new InvalidSkill({ folder, message: 'Skill without frontmatter: ' + folder });
   }
   const field = (key: string) =>
     new RegExp('^' + key + ':\\s*(.+)$', 'm').exec(frontmatter)?.[1]?.trim();
   const name = field('name');
   const description = field('description');
   if (name !== folder || !description) {
-    throw Error('Skill frontmatter must name its folder and describe it: ' + folder);
+    return yield* new InvalidSkill({
+      folder,
+      message: 'Skill frontmatter must name its folder and describe it: ' + folder,
+    });
   }
   return { name, description, instructions: body.trim() };
-}
+});
 
-export const readContent = Effect.fn('WispAgent.readContent')(function* (root: string) {
+/** Reads the instructions and skills in `root`, or in the source tree's folder when it is unset. */
+export const readContent = Effect.fn('WispAgent.readContent')(function* (
+  contentRoot: string | undefined,
+) {
+  const path = yield* Path.Path;
+  const root =
+    contentRoot ??
+    (yield* path
+      .fromFileUrl(sourceContentRoot)
+      .pipe(Effect.mapError((cause) => new HostError({ cause }))));
   const [instructions, skills] = yield* Effect.all(
     [
       readInstructions(root).pipe(Effect.mapError((cause) => new HostError({ cause }))),

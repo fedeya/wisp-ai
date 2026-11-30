@@ -248,10 +248,9 @@ Chats also report `model_provider`: the provider id of the API connection that
 answers (from `@wisp/protocol/providers`, for example `anthropic` or
 `compatible`) or `chatgpt` for the subscription sign-in, never model ids,
 endpoints or connection names. Failed and timed-out chats add `failure_kind` when
-a model request that the server proxied for that chat failed during the turn.
-The agent names its session in an `x-wisp-session` header that the server
-does not forward, so concurrent chats on one connection keep their own
-failures (`apps/server/src/models/model-failures.ts`). It comes from the provider's
+the turn failed on a model request that the server proxied; the turn runner reads
+it from the turn's error (`apps/server/src/models/model-failures.ts`), so each
+chat reports only its own failure. It comes from the provider's
 HTTP status (`bad_request`, `auth`, `not_found`, `rate_limited`, `provider_error`,
 `http_other`) or the kind of thrown error (`network`, `timeout`, or
 `wisp_rejected` when the server refused the request), never from the provider's
@@ -334,7 +333,7 @@ Replace the example with the folder containing `Wow.exe`. Installation updates `
 | Area                          | Entry points                                                                                  |
 | ----------------------------- | --------------------------------------------------------------------------------------------- |
 | Desktop UI and native host    | [React](../apps/desktop/src), [Tauri, vault and installer](../apps/desktop/src-tauri)         |
-| Local Wisp server             | [entrypoint](../apps/server/src/main.ts), [runtime](../apps/server/src/runtime.ts)            |
+| Local Wisp server             | [entrypoint](../apps/server/src/main.ts), [layer graph](../apps/server/src/server.ts)         |
 | Desktop HTTP API              | [API](../apps/server/src/api)                                                                 |
 | WoW bridge                    | [addon transport](../packages/wow-bridge/src)                                                 |
 | Agent engine                  | [engine.ts](../apps/agent/src/engine.ts)                                                      |
@@ -352,11 +351,12 @@ turn run as an [Effect](https://effect.website) program:
 ```text
 apps/agent/src/
   engine.ts     AgentEngine: service wiring and the in-process entrypoint
-  execution/    Turn execution, stream events, and compaction
+  execution/    Turn execution, the per-turn toolbox, stream events, and compaction
   session/      Session log and replay
   models/       Model selection and provider adapters
-  host/         Agent configuration and host RPC
-  tools/        Per-turn toolbox and AI SDK tool assembly
+  contract/     Ports the host provides and the data they carry
+  config/       Agent configuration and capability switches
+  tools/        The API for writing a tool
   integrations/ MCP and web fetching
   wisp/         Instructions, skills, memory, and authored tools
 ```
@@ -461,11 +461,12 @@ Component contracts live in `apps/agent/src/contract/ui-schema.ts` and
 renderer. The historical NDJSON reader is isolated in `chat/replies/legacy.ts` and is
 used only for saved replies from earlier versions.
 
-The server entrypoint starts the runtime and handles process signals.
-`runtime.ts` composes services; `packet-receiver.ts` owns game-session coordination,
+The server entrypoint launches `ServerLayer` and handles process signals.
+`server.ts` composes the domain layers; `packet-receiver.ts` owns game-session coordination,
 `turns/runner.ts` executes agent turns, `game-requests.ts` scopes pending game reads,
 and the agent and desktop handlers expose their respective HTTP contracts.
-Dependencies and ports can be supplied to `startServer` for isolated integration tests.
+`layerWith` in `server.ts` takes the secret vault and the lifecycle from its caller, so
+isolated integration tests build the whole server on test layers.
 
 - Shared Zod schemas define requests, responses and persisted conversation data.
   Validate external data before using it; derive TypeScript types from schemas.

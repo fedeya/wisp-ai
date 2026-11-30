@@ -20,14 +20,14 @@ import { TestClock } from 'effect/testing';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
-import * as Capabilities from '../src/host/capabilities.ts';
+import * as Capabilities from '../src/config/capabilities.ts';
 import * as Impit from '../src/integrations/web/impit-client.ts';
 import * as Tunnel from '../src/integrations/web/public-web-tunnel.ts';
 import * as Pages from '../src/integrations/web/web-fetch-pages.ts';
 import * as WebFetch from '../src/integrations/web/web-fetch.ts';
 import { toolOffered } from '../src/tools/enabled-tool.ts';
 import definition from '../src/wisp/tools/web_fetch.ts';
-import { objectContaining, stringMatching } from './support.ts';
+import { objectContaining, runTool, stringMatching } from './support.ts';
 
 /** impit answered by the test, without network: its clients and requests are recorded. */
 class ImpitTest extends Context.Service<
@@ -181,10 +181,8 @@ describe('web_fetch', () => {
         );
         const webFetch = yield* WebFetch.Service;
         const execute = (input: unknown) =>
-          Schema.decodeUnknownEffect(WebFetch.Input)(input).pipe(
-            Effect.flatMap((decoded) =>
-              definition.execute(decoded, { session: { id: 'chat-a' }, callId: 'call' }),
-            ),
+          runTool(definition, input, { session: { id: 'chat-a' }, callId: 'call' }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Pages.Page)),
             Effect.provideService(WebFetch.Service, webFetch),
           );
         // The URL is trimmed, as zod's `.url()` did.

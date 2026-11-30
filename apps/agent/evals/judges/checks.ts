@@ -1,6 +1,7 @@
 // Checks for failure modes found by reviewing real Wisp chats (error discovery,
 // 2026-11-23). Each one answers one objective question about a turn, so it runs
 // in code instead of an LLM judge.
+import { Option, Schema } from 'effect';
 import { createJudge, toolCalls } from 'vitest-evals';
 import type { HarnessRun } from 'vitest-evals';
 import type { WispInput } from '../runtime/harness.ts';
@@ -38,27 +39,6 @@ export function gluedFormatting(reply: string): string[] {
   return patterns.flatMap((pattern) => reply.match(pattern) ?? []);
 }
 
-/**
- * Unobtainable gear: items whose only known source is a profession recipe and
- * that have no auction price, according to the wow__item_sources results.
- */
-export function craftOnlyItems(turn: TurnView): Set<number> {
-  const craftOnly = new Set<number>();
-  for (const call of turn.toolCalls) {
-    if (call.name !== 'wow__item_sources') continue;
-    const { items } = (call.output ?? {}) as { items?: Record<string, unknown>[] };
-    for (const item of items ?? []) {
-      const otherSource = ['drops', 'vendors', 'quests'].some(
-        (kind) => Array.isArray(item[kind]) && (item[kind] as unknown[]).length > 0,
-      );
-      if (Array.isArray(item.crafted) && !otherSource && !item.auction) {
-        craftOnly.add(Number(item.itemId));
-      }
-    }
-  }
-  return craftOnly;
-}
-
 // Sentences or table rows that name an item without turning it down, so
 // "Skip Azure Silk Hood, you can't get it" does not count as recommending it.
 const TURNED_DOWN =
@@ -73,51 +53,78 @@ export function recommendedByName(reply: string, names: RegExp): string[] {
   });
 }
 
-type Reference = { kind?: string; id?: number; label?: string };
-
-// The references the turn registered with present_ui, by key.
-function references(turn: TurnView): Record<string, Reference> {
-  // A later panel's reference replaces an earlier one with the same key.
-  return Object.fromEntries(
-    turn.toolCalls
-      .filter((call) => call.name === 'wisp__present_ui')
-      .flatMap((call) =>
-        Object.entries((call.input as { references?: Record<string, Reference> }).references ?? {}),
-      ),
-  );
-}
+const optional = Schema.optional;
+const Reference = Schema.Struct({
+  kind: optional(Schema.String),
+  id: optional(Schema.Number),
+  label: optional(Schema.String),
+});
+type Reference = typeof Reference.Type;
 
 // The fields of a present_ui node (contract/ui-schema.ts) that the addon
 // displays. Hidden fields, such as a button's ask prompt or node IDs, are not
-// part of the answer.
-type PanelNode = {
-  kind?:
-    | 'column'
-    | 'row'
-    | 'card'
-    | 'table'
-    | 'comparison'
-    | 'text'
-    | 'stat'
-    | 'reference'
-    | 'button'
-    | 'toggle'
-    | 'select'
-    | 'slider'
-    | 'progress'
-    | 'divider';
-  title?: string;
-  text?: string;
-  label?: string;
-  value?: string | number | boolean;
-  detail?: string;
-  reference?: string;
-  winnerLabel?: string;
-  columns?: { label?: string }[];
-  rows?: string[][];
-  items?: { label?: string; detail?: string }[];
-  options?: { value?: string; label?: string }[];
-};
+// part of the answer, and decoding leaves them out.
+const PanelNode = Schema.Struct({
+  kind: optional(
+    Schema.Literals([
+      'column',
+      'row',
+      'card',
+      'table',
+      'comparison',
+      'text',
+      'stat',
+      'reference',
+      'button',
+      'toggle',
+      'select',
+      'slider',
+      'progress',
+      'divider',
+    ]),
+  ),
+  title: optional(Schema.String),
+  text: optional(Schema.String),
+  label: optional(Schema.String),
+  value: optional(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+  detail: optional(Schema.String),
+  reference: optional(Schema.String),
+  winnerLabel: optional(Schema.String),
+  columns: optional(Schema.Array(Schema.Struct({ label: optional(Schema.String) }))),
+  rows: optional(Schema.Array(Schema.Array(Schema.String))),
+  items: optional(
+    Schema.Array(
+      Schema.Struct({ label: optional(Schema.String), detail: optional(Schema.String) }),
+    ),
+  ),
+  options: optional(
+    Schema.Array(Schema.Struct({ value: optional(Schema.String), label: optional(Schema.String) })),
+  ),
+});
+type PanelNode = typeof PanelNode.Type;
+
+// What the checks read of a present_ui call; a call that does not decode
+// shows nothing.
+const decodePanel = Schema.decodeUnknownOption(
+  Schema.Struct({
+    nodes: optional(Schema.Array(PanelNode)),
+    references: optional(Schema.Record(Schema.String, Reference)),
+  }),
+);
+function panels(turn: TurnView) {
+  return turn.toolCalls
+    .filter((call) => call.name === 'wisp__present_ui')
+    .flatMap((call) => Option.toArray(decodePanel(call.input)));
+}
+
+// The references the turn registered with present_ui, by key. A later
+// panel's reference replaces an earlier one with the same key.
+function references(turn: TurnView): Record<string, Reference> {
+  return Object.fromEntries(
+    panels(turn).flatMap((panel) => Object.entries(panel.references ?? {})),
+  );
+}
+
 function displayed(node: PanelNode, refs: Record<string, Reference>): string[] {
   const texts = [node.title];
   switch (node.kind) {
@@ -174,14 +181,13 @@ function displayed(node: PanelNode, refs: Record<string, Reference>): string[] {
  */
 export function visibleText(turn: TurnView): string {
   const refs = references(turn);
-  const texts: string[] = [turn.reply];
-  for (const call of turn.toolCalls) {
-    if (call.name === 'wisp__present_ui') {
-      // Only the panel is shown; the reference catalog is not text.
-      const { nodes } = call.input as { nodes?: PanelNode[] };
-      texts.push(...(nodes ?? []).flatMap((node) => displayed(node, refs)));
-    }
-  }
+  // Only the panel is shown; the reference catalog is not text.
+  const texts = [
+    turn.reply,
+    ...panels(turn).flatMap((panel) =>
+      (panel.nodes ?? []).flatMap((node) => displayed(node, refs)),
+    ),
+  ];
   return texts
     .join('\n')
     .replaceAll(/\[\[ref:([^\]]+)\]\]/g, (link, key: string) => refs[key]?.label ?? link);
@@ -195,10 +201,14 @@ const escape = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.r
  */
 export function recommendedItemIds(turn: TurnView): number[] {
   const text = visibleText(turn);
-  return Object.values(references(turn))
-    .filter((ref) => ref.kind === 'item' && typeof ref.id === 'number' && ref.label)
-    .filter((ref) => recommendedByName(text, new RegExp(escape(ref.label!), 'i')).length > 0)
-    .map((ref) => ref.id!);
+  return Object.values(references(turn)).flatMap(({ kind, id, label }) =>
+    kind === 'item' &&
+    id !== undefined &&
+    label &&
+    recommendedByName(text, new RegExp(escape(label), 'i')).length > 0
+      ? [id]
+      : [],
+  );
 }
 
 /** A scorer every case lists: headings and list items start on their own lines. */

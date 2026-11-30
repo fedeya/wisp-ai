@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Context, Schema } from 'effect';
 import type { Effect } from 'effect';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 import { nodeError, UIKey, uiNode } from './ui-schema.ts';
 import { referenceSchema } from './rich-reference.ts';
 import { KeyedRecord, withDefault } from './tool-inputs.ts';
@@ -29,7 +29,7 @@ function presentationError(value: typeof presentationFields.Type): string | unde
     if (error) {
       return error;
     }
-    if (node.kind === 'reference' && !value.references[node.reference]) {
+    if (node.kind === 'reference' && !Object.hasOwn(value.references, node.reference)) {
       return 'Declare the component reference in references.';
     }
     seen.add(node.id);

@@ -1,11 +1,11 @@
 // @effect-migrated
-import { Clock, Duration, Effect, FiberHandle, Option, Schedule } from 'effect';
+import { Clock, Duration, Effect, FiberHandle, Layer, Option, Schedule } from 'effect';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
-import type { RoutinePresence } from '#/session';
+import type { Chat, RoutinePresence } from '#/session';
 import { TurnRunner } from '#/turns';
-import { newChat } from '../chat/chat-lifecycle.ts';
-import { errorMessage } from '../errors.ts';
+import { newChat } from '#/chat';
+import { errorMessage } from '#/platform/errors';
 import { createRoutineGate, routineFingerprint } from './routine-gate.ts';
 import { RoutineRepository } from './repo.ts';
 
@@ -56,21 +56,23 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
       yield* routines.skip(claimed.run.id);
       return;
     }
-    const chat = newChat(
-      claimed.run.id,
-      (yield* session.get).activeTransport,
-      yield* Clock.currentTimeMillis,
-    );
+    const chat: Chat = {
+      ...newChat(
+        claimed.run.id,
+        (yield* session.get).activeTransport,
+        yield* Clock.currentTimeMillis,
+      ),
+      routineId: claimed.routine.id,
+      proactive: true,
+      titleGenerated: true,
+      title: claimed.routine.title + ' · ' + new Date(claimed.run.startedAt).toLocaleString(),
+    };
     // Staged: the turn that runs it tells the subscribers as it begins.
     yield* session.stage((state) => ({ ...state, chats: [...state.chats, chat] }));
-    chat.routineId = claimed.routine.id;
-    chat.proactive = true;
-    chat.titleGenerated = true;
-    chat.title = claimed.routine.title + ' · ' + new Date(claimed.run.startedAt).toLocaleString();
     const current = yield* session.get;
     const due =
       presence.session === current.activeTransport &&
-      !current.chats.some((c) => c !== chat && c.status === 'working') &&
+      !current.chats.some((c) => c.id !== chat.id && c.status === 'working') &&
       !!current.routinePresence?.ready &&
       (yield* capabilities.enabled('tool:manage_routine')) &&
       (yield* routines.list(presence.identity)).some(
@@ -80,12 +82,12 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
     if (!due) {
       yield* session.stage((state) => ({
         ...state,
-        chats: state.chats.filter((c) => c !== chat),
+        chats: state.chats.filter((c) => c.id !== chat.id),
       }));
       yield* routines.defer(chat.id, claimed.event);
       return;
     }
-    yield* turns.run({
+    const ran = yield* turns.run({
       chat,
       text:
         'Run this user-requested routine as read-only advice. Verify current state; the event may have been delayed. Routine instruction: ' +
@@ -96,18 +98,18 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
         JSON.stringify(claimed.previous),
       context: presence.context,
     });
-    const summary = chat.messages
+    const summary = ran.messages
       .filter((m) => m.role === 'assistant' || m.role === 'system')
       .map((m) => m.text)
       .join('\n');
     const status =
-      chat.status === 'interrupted'
+      ran.status === 'interrupted'
         ? 'interrupted'
-        : chat.status === 'error'
+        : ran.status === 'error'
           ? 'error'
-          : chat.status === 'cancelled'
+          : ran.status === 'cancelled'
             ? 'cancelled'
-            : chat.tipSkipped
+            : ran.tipSkipped
               ? 'no_tip'
               : 'done';
     const finishedAt = yield* Clock.currentTimeMillis;
@@ -154,3 +156,6 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
   const loop = yield* FiberHandle.make();
   yield* FiberHandle.run(loop, tick.pipe(Effect.schedule(Schedule.windowed(TICK_INTERVAL))));
 });
+
+/** The scheduler, ticking from when the layer is built until it closes. */
+export const layer = Layer.effectDiscard(start());

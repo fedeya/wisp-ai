@@ -1,16 +1,16 @@
 // @effect-migrated
-import { Effect } from 'effect';
+import { Effect, Layer } from 'effect';
 import * as ConversationTitle from '@wisp/agent/contract/conversation-title';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
 import {
   agentCall,
   agentChat,
   finishing,
   requireEnabled,
+  SessionState,
   ToolCallRefused,
   withinLimit,
-} from '#/turns';
+} from '#/session';
 import { conversationTitle } from './conversation-title.ts';
 
 /**
@@ -33,9 +33,7 @@ export const make = Effect.fnUntraced(function* () {
     if (!title) {
       return yield* new ToolCallRefused({ message: 'A conversation title is required' });
     }
-    chat.title = title;
-    chat.titleGenerated = true;
-    yield* session.commit;
+    yield* session.updateChat(chat.id, (chat) => ({ ...chat, title, titleGenerated: true }));
     return { title };
   });
 
@@ -45,3 +43,6 @@ export const make = Effect.fnUntraced(function* () {
     }),
   });
 });
+
+/** The agent's conversation titles, as `make` serves them. */
+export const layer = Layer.effect(ConversationTitle.Service, make());

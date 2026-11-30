@@ -1,9 +1,18 @@
 // @effect-migrated
-import { Context, Effect, Layer, Stream, SubscriptionRef } from 'effect';
+import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from 'effect';
 import type { Chat } from './chat.ts';
 
-export { chatSchema } from './chat.ts';
-export type { Activity, Chat, ChatStatus, Message, ReplyPart } from './chat.ts';
+export {
+  agentCall,
+  agentChat,
+  finishing,
+  hostFailure,
+  presentation as makeAgentPresentation,
+  requireEnabled,
+  ToolCallRefused,
+  withinLimit,
+} from './agent-calls.ts';
+export { Activity, Chat, ChatStatus, ChatUsage, Message, ReplyPart } from './chat.ts';
 
 /** A model the player's connections offer, as the session's model catalog lists it. */
 export interface AccountModel {
@@ -39,12 +48,11 @@ export interface RoutinePresence {
   readonly session: string;
 }
 
-/** What the bridge knows about the game session and its conversations. */
+/** What the server knows about the game session and its conversations. */
 export interface Session {
   /**
-   * The conversations. The list is replaced by updates, but each chat is
-   * still edited in place by the turn runner, the reply projection and the
-   * packet receiver; `SessionState.commit` tells the subscribers.
+   * The conversations. A chat is never edited in place: `SessionState.updateChat`
+   * stores the next one.
    */
   readonly chats: readonly Chat[];
   readonly activeTransport: string;
@@ -77,7 +85,7 @@ export const initialSession = (chats: readonly Chat[] = []): Session => ({
 });
 
 /**
- * The bridge's session. Whatever reacts to it (the addon snapshot, chat
+ * The server's session. Whatever reacts to it (the addon snapshot, chat
  * persistence) subscribes to `changes`.
  */
 export class SessionState extends Context.Service<
@@ -101,14 +109,43 @@ export class SessionState extends Context.Service<
      */
     readonly stage: (f: (session: Session) => Session) => Effect.Effect<void>;
     /**
-     * Tells the subscribers about the session as it is: what `stage` stored,
-     * and the edits made in place to its chats. The turn runner, the reply
-     * projection and the packet receiver still edit `Chat` objects directly;
-     * once they replace a chat through `update`, only staged packets need this.
+     * Replaces the chat `id` with what `f` returns and tells the subscribers,
+     * as `update` does. Returns the chat it stored, or none when the session
+     * has no chat `id`; the subscribers are told either way.
+     */
+    readonly updateChat: (
+      id: string,
+      f: (chat: Chat) => Chat,
+    ) => Effect.Effect<Option.Option<Chat>>;
+    /** Replaces the chat `id` like `updateChat`, without telling the subscribers, as `stage` does. */
+    readonly stageChat: (id: string, f: (chat: Chat) => Chat) => Effect.Effect<Option.Option<Chat>>;
+    /**
+     * Tells the subscribers about the session as it is: what `stage` and
+     * `stageChat` stored, such as a packet's changes before the update that
+     * ends it, and the reply previews a turn published, which live beside the
+     * chats (`chat/replies/content.ts`) rather than in them.
      */
     readonly commit: Effect.Effect<void>;
   }
 >()('@wisp/server/session/SessionState') {}
+
+/**
+ * `session` with its chat `id` replaced by what `f` returns, and that chat,
+ * if the session has one. Only the first chat with that id is replaced.
+ */
+export const replaceChat = (
+  session: Session,
+  id: string,
+  f: (chat: Chat) => Chat,
+): readonly [Option.Option<Chat>, Session] => {
+  const index = session.chats.findIndex((chat) => chat.id === id);
+  const current = session.chats[index];
+  if (current === undefined) {
+    return [Option.none(), session];
+  }
+  const next = f(current);
+  return [Option.some(next), { ...session, chats: session.chats.with(index, next) }];
+};
 
 /** A stored session, and whether storing it told the subscribers. */
 interface Stored {
@@ -125,6 +162,12 @@ export const make = Effect.fnUntraced(function* (initial: Session) {
       // A copy when `f` changed nothing in the record, so each update is a new value.
       return { session: next === session ? { ...next } : next, told: true };
     });
+  const editChat = (told: boolean) => (id: string, f: (chat: Chat) => Chat) =>
+    SubscriptionRef.modify(ref, ({ session }): readonly [Option.Option<Chat>, Stored] => {
+      const [chat, next] = replaceChat(session, id, f);
+      // A copy when there was no such chat, so a told change is still a new value.
+      return [chat, { session: next === session ? { ...next } : next, told }];
+    });
   return SessionState.of({
     get: SubscriptionRef.get(ref).pipe(Effect.map(({ session }) => session)),
     changes: SubscriptionRef.changes(ref).pipe(
@@ -136,6 +179,8 @@ export const make = Effect.fnUntraced(function* (initial: Session) {
     update,
     stage: (f) =>
       SubscriptionRef.update(ref, ({ session }): Stored => ({ session: f(session), told: false })),
+    updateChat: editChat(true),
+    stageChat: editChat(false),
     commit: update((session) => session),
   });
 });

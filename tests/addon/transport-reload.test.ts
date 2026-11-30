@@ -145,7 +145,7 @@ for i=1,5 do now=now+.1;timers[.1]();timers[.05]()end
 assert(ns.connected and ns.rev==18 and ns.reconnecting==nil,'the first host generation is not a restart')
 assert(ns.Core.ConnectingStatus()==nil)
 `);
-  // Desktop restarts the bridge: a new generation starts its revisions over.
+  // Desktop restarts the server: a new generation starts its revisions over.
   h.control(3, 0, 92);
   h.run(`
 bulkPayload(ns.session,3)

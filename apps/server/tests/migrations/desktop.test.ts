@@ -18,7 +18,7 @@ import {
 import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http';
 import * as Reactivity from 'effect/reactivity/Reactivity';
 import { TestClock } from 'effect/testing';
-import { newChat } from '../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { migrateDesktop } from '../../src/migrations/desktop.ts';
 import { openChats, withChats } from '../storage-fixture.ts';
 
@@ -48,15 +48,15 @@ const previousInstallation = Effect.fnUntraced(function* (
 const failure = <A, E extends { readonly message: string }>(exit: Exit.Exit<A, E>) =>
   Option.getOrUndefined(Option.map(Exit.findErrorOption(exit), (error) => error.message));
 
-/** One request the previous bridge received: its method and path. */
+/** One request the previous server received: its method and path. */
 type Received = `${string} /${string}`;
 
 /**
- * The previous bridge as the HTTP client sees it: `respond` answers each
+ * The previous server as the HTTP client sees it: `respond` answers each
  * request with a status, or as if nothing listened on the port, and
  * `received` reports each request in order.
  */
-const bridgeClient = (
+const serverClient = (
   received: Queue.Queue<Received>,
   respond: (request: Received) => Effect.Effect<number | 'unreachable'>,
 ) =>
@@ -81,14 +81,14 @@ const bridgeClient = (
     ),
   );
 
-/** For imports whose previous installation has no bridge to stop. */
-const noBridge = Layer.succeed(
+/** For imports whose previous installation has no server to stop. */
+const noServer = Layer.succeed(
   HttpClient.HttpClient,
-  HttpClient.make(() => Effect.die('The import reached for a bridge')),
+  HttpClient.make(() => Effect.die('The import reached for a server')),
 );
 
-/** Imports a previous installation whose bridge listens on port 4567. */
-const importWithBridge = Effect.fnUntraced(function* (root: string) {
+/** Imports a previous installation whose server listens on port 4567. */
+const importWithServer = Effect.fnUntraced(function* (root: string) {
   const path = yield* Path.Path;
   const source = yield* previousInstallation(root, {
     'desktop.json': JSON.stringify({ port: 4567, token: 'secret', pid: 1 }),
@@ -106,13 +106,13 @@ const readConfig = Effect.fnUntraced(function* (root: string) {
 
 layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom))(
   (it) => {
-    describe('previous bridge', () => {
+    describe('previous server', () => {
       it.effect('imports when nothing listens on its port', () =>
         Effect.gen(function* () {
           const root = yield* folder;
           const received = yield* Queue.unbounded<Received>();
-          const exit = yield* importWithBridge(root).pipe(
-            Effect.provide(bridgeClient(received, () => Effect.succeed('unreachable'))),
+          const exit = yield* importWithServer(root).pipe(
+            Effect.provide(serverClient(received, () => Effect.succeed('unreachable'))),
           );
           assert.isTrue(Exit.isSuccess(exit));
           assert.deepStrictEqual(yield* Queue.takeAll(received), ['POST /stop']);
@@ -120,12 +120,12 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
         }),
       );
 
-      it.effect('stops the import when the bridge refuses to stop', () =>
+      it.effect('stops the import when the server refuses to stop', () =>
         Effect.gen(function* () {
           const root = yield* folder;
           const received = yield* Queue.unbounded<Received>();
-          const exit = yield* importWithBridge(root).pipe(
-            Effect.provide(bridgeClient(received, () => Effect.succeed(409))),
+          const exit = yield* importWithServer(root).pipe(
+            Effect.provide(serverClient(received, () => Effect.succeed(409))),
           );
           assert.strictEqual(
             failure(exit),
@@ -135,16 +135,16 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
         }),
       );
 
-      it.effect('checks every 200 ms until the bridge stops answering', () =>
+      it.effect('checks every 200 ms until the server stops answering', () =>
         Effect.gen(function* () {
           const root = yield* folder;
           const received = yield* Queue.unbounded<Received>();
           const stopped = yield* Deferred.make<void>();
           const checks = yield* Ref.make(0);
           const times = yield* Queue.unbounded<number>();
-          const fiber = yield* importWithBridge(root).pipe(
+          const fiber = yield* importWithServer(root).pipe(
             Effect.provide(
-              bridgeClient(received, (request) =>
+              serverClient(received, (request) =>
                 Effect.gen(function* () {
                   if (request === 'POST /stop') {
                     yield* Deferred.succeed(stopped, undefined);
@@ -169,14 +169,14 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
         }),
       );
 
-      it.effect('gives up after 50 checks while the bridge keeps answering', () =>
+      it.effect('gives up after 50 checks while the server keeps answering', () =>
         Effect.gen(function* () {
           const root = yield* folder;
           const received = yield* Queue.unbounded<Received>();
           const stopped = yield* Deferred.make<void>();
-          const fiber = yield* importWithBridge(root).pipe(
+          const fiber = yield* importWithServer(root).pipe(
             Effect.provide(
-              bridgeClient(received, (request) =>
+              serverClient(received, (request) =>
                 request === 'POST /stop'
                   ? Effect.as(Deferred.succeed(stopped, undefined), 200)
                   : Effect.succeed(200),
@@ -210,7 +210,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
         ]);
         const source = yield* previousInstallation(root, { 'chats.json': chats });
         yield* migrateDesktop({ source, destination: path.join(root, 'new') }).pipe(
-          Effect.provide(noBridge),
+          Effect.provide(noServer),
         );
         assert.strictEqual(
           yield* fs.readFileString(path.join(root, 'new', 'runtime', 'chats.json')),
@@ -263,7 +263,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
             'new host',
           );
 
-          yield* migrateDesktop({ source, destination }).pipe(Effect.provide(noBridge));
+          yield* migrateDesktop({ source, destination }).pipe(Effect.provide(noServer));
 
           assert.strictEqual(
             yield* fs.readFileString(path.join(destination, 'runtime', 'chatgpt-host.json')),
@@ -305,7 +305,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
           ),
         );
         const exit = yield* migrateDesktop({ source, destination }).pipe(
-          Effect.provide(noBridge),
+          Effect.provide(noServer),
           Effect.exit,
         );
         assert.strictEqual(
@@ -324,7 +324,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
         const root = yield* folder;
         const source = yield* previousInstallation(root, { 'wisp.sqlite': 'not a database' });
         const exit = yield* migrateDesktop({ source, destination: path.join(root, 'new') }).pipe(
-          Effect.provide(noBridge),
+          Effect.provide(noServer),
           Effect.exit,
         );
         // The driver's own message, as Desktop showed it before.

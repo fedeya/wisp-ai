@@ -1,0 +1,3 @@
+kind: Improved
+body: When the game or Wisp's memory takes too long to answer, the assistant now knows that is what happened and can tell you, instead of giving a vague reply.
+time: 2026-11-29T01:47:24.2165583-03:00

@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Context } from 'effect';
 import type { Effect } from 'effect';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 
 /** The title of the session's conversation, which the host keeps with the chat. */
 export class Service extends Context.Service<

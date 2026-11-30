@@ -1,15 +1,19 @@
+// @effect-migrated
 import { Dialog } from '@base-ui/react/dialog';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { useId, useImperativeHandle, useRef, useState, type RefObject } from 'react';
-import { Effect } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import { mcpSetup } from '@wisp/protocol/mcp-setup';
-import { callServer, type Mcp } from '../../../api';
-import { entered } from '../../../api/calls';
+import type { Mcp } from '../../../api';
+import { entered, failureMessage } from '../../../api/calls';
+import { DesktopSession } from '../../../desktop-controller';
+import { useDesktopRun } from '../../../use-desktop';
 import Icon from '../../ui/Icon';
 import { button } from '../../ui/Controls/styles';
 import { Button, Checkbox, Input, Select, Textarea } from '../../ui/Controls';
 
 type SubmitMode = 'save' | 'test';
+const defaultSubmitMode: SubmitMode = 'save';
 export type McpFormActions = { isSubmitting: () => boolean };
 
 type McpFields = {
@@ -28,7 +32,6 @@ export type McpDialogProps = {
   server: Mcp | null;
   formRef: RefObject<McpFormActions | null>;
   close: () => void;
-  saved: () => Promise<void>;
 };
 
 const labelClass = 'gap-[8px] mx-0 my-[15px] flex flex-col text-[#b6c9cf] text-[12px]';
@@ -44,36 +47,25 @@ const transports: { value: Mcp['transport']; label: string }[] = [
 const argsError = 'Arguments must be a JSON array of strings.';
 const envError = 'Environment must be a JSON object with string values.';
 
-function parseJson(input: string): unknown {
-  try {
-    return JSON.parse(input);
-  } catch {
-    return undefined;
-  }
-}
+/** What the player typed in a field does not fit it; the message says how. */
+class InvalidMcpField extends Schema.TaggedError<InvalidMcpField>()('InvalidMcpField', {
+  message: Schema.String,
+}) {}
 
-function parseArgs(input: string) {
-  const args = parseJson(input);
-  return Array.isArray(args) && args.every((item) => typeof item === 'string') ? args : undefined;
-}
+const parseArgs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+const parseEnv = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
 
-function parseEnv(input: string): Record<string, string> | undefined {
-  const env = parseJson(input);
-  return env &&
-    typeof env === 'object' &&
-    !Array.isArray(env) &&
-    Object.values(env).every((value) => typeof value === 'string')
-    ? (env as Record<string, string>)
-    : undefined;
-}
-
-function payloadFor(values: McpFields) {
+/** The setup the server takes, from what the player entered. */
+const payloadFor = Effect.fnUntraced(function* (values: McpFields) {
   const isLocal = values.transport === 'stdio';
-  const args = isLocal ? parseArgs(values.args) : [];
-  if (!args) throw Error(argsError);
+  const parsedArgs = isLocal ? parseArgs(values.args) : Option.some([]);
+  if (Option.isNone(parsedArgs)) return yield* new InvalidMcpField({ message: argsError });
+  const args = parsedArgs.value;
   const hasEnv = isLocal && !!values.env.trim();
-  const env = hasEnv ? parseEnv(values.env) : undefined;
-  if (hasEnv && !env) throw Error(envError);
+  const env = hasEnv ? Option.getOrUndefined(parseEnv(values.env)) : undefined;
+  if (hasEnv && !env) return yield* new InvalidMcpField({ message: envError });
 
   return {
     server: {
@@ -87,15 +79,15 @@ function payloadFor(values: McpFields) {
     ...(env ? { env } : {}),
     ...(values.clearToken ? { token: '' } : values.token ? { token: values.token } : {}),
   };
-}
+});
 
 export default function McpForm({
   server,
   formRef,
   close,
-  saved,
   firstField,
 }: McpDialogProps & { firstField: RefObject<HTMLInputElement | null> }) {
+  const run = useDesktopRun();
   const argsInput = useRef<HTMLInputElement>(null);
   const envInput = useRef<HTMLTextAreaElement>(null);
   const errorId = useId();
@@ -116,12 +108,12 @@ export default function McpForm({
   };
   const form = useForm({
     defaultValues,
-    onSubmitMeta: 'save' as SubmitMode,
+    onSubmitMeta: defaultSubmitMode,
     validators: {
       onSubmit: ({ value }) => {
         if (value.transport !== 'stdio') return undefined;
-        const args = parseArgs(value.args) ? undefined : argsError;
-        const env = value.env.trim() && !parseEnv(value.env) ? envError : undefined;
+        const args = Option.isSome(parseArgs(value.args)) ? undefined : argsError;
+        const env = value.env.trim() && Option.isNone(parseEnv(value.env)) ? envError : undefined;
         if (args || env) return { fields: { args, env } };
         return undefined;
       },
@@ -131,27 +123,37 @@ export default function McpForm({
       const invalid = formApi.getFieldMeta('args')?.errors.length ? argsInput : envInput;
       invalid.current?.focus();
     },
-    onSubmit: async ({ value, meta }) => {
-      const save = meta === 'save';
-      setNotice({ kind: 'pending', text: save ? 'Saving connection…' : 'Testing connection…' });
-      try {
-        const input = payloadFor(value);
-        const result = await callServer((client) =>
-          Effect.flatMap(entered(mcpSetup, input), (payload) =>
-            save ? client.mcps.save({ payload }) : client.mcps.test({ payload }),
-          ),
-        );
-        if (save) {
-          await saved();
-        } else {
-          setNotice({ kind: 'success', text: `Connected. ${result.count} tools available.` });
-        }
-      } catch (error) {
-        setNotice({ kind: 'error', text: String(error).replace(/^Error: /, '') });
-        return;
+    onSubmit: ({ value, meta }) => run(submitConnection(value, meta)),
+  });
+
+  const notify = (kind: 'pending' | 'success' | 'error', text: string) =>
+    Effect.sync(() => setNotice({ kind, text }));
+
+  /** Saves the connection and closes the dialog, or tests it; the notice tells how it went. */
+  const submitConnection = Effect.fn('McpForm.submitConnection')(function* (
+    value: McpFields,
+    mode: SubmitMode,
+  ) {
+    const save = mode === 'save';
+    yield* notify('pending', save ? 'Saving connection…' : 'Testing connection…');
+    const session = yield* DesktopSession;
+    const submitted = yield* Effect.gen(function* () {
+      const payload = yield* entered(mcpSetup, yield* payloadFor(value));
+      if (save) {
+        yield* session.call((client) => client.mcps.save({ payload }));
+        yield* session.refreshAfterWrite;
+      } else {
+        const { count } = yield* session.call((client) => client.mcps.test({ payload }));
+        yield* notify('success', `Connected. ${count} tools available.`);
       }
-      if (save) close();
-    },
+      return true;
+    }).pipe(
+      Effect.catchTag('InvalidMcpField', ({ message }) =>
+        notify('error', message).pipe(Effect.as(false)),
+      ),
+      Effect.catch((error) => notify('error', failureMessage(error)).pipe(Effect.as(false))),
+    );
+    if (save && submitted) yield* Effect.sync(close);
   });
   useImperativeHandle(formRef, () => ({ isSubmitting: () => form.state.isSubmitting }), [form]);
   const busy = useSelector(form.store, (state) => state.isSubmitting);

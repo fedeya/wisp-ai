@@ -13,12 +13,12 @@ import {
 } from 'effect';
 import { publicToolName, toolDescriptions } from '@wisp/protocol/capabilities';
 import { providerId } from '@wisp/protocol/providers';
-import * as Everloot from '@wisp/agent/everloot';
+import { Everloot } from '@wisp/agent/mcp';
 import { PRESENT_UI_TOOL, SKIP_TIP_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { AppConfig } from '#/platform/config';
 import { AppVersion } from '#/platform/app-version';
 import { Features } from '#/features';
-import { modelFailureKinds } from '../models/model-failures.ts';
+import { modelFailureKinds } from './failure-kinds.ts';
 import { PostHogClient } from './posthog.ts';
 import type { Properties } from './posthog.ts';
 
@@ -193,7 +193,7 @@ export class UsageTelemetry extends Context.Service<
      * tool can share a name with a built-in one.
      */
     readonly toolObserver: (
-      isCustomMcpConnection: (connection: string) => boolean,
+      isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>,
     ) => Effect.Effect<ToolObserver>;
   }
 >()('@wisp/server/telemetry/UsageTelemetry') {}
@@ -250,7 +250,7 @@ export const make = Effect.gen(function* () {
   // Missing or unreadable preferences fail closed: the event is dropped.
   const send = Effect.fnUntraced(function* (event: string, properties: Properties) {
     const preferences = yield* readPreferences;
-    // Read at send time so the native Settings switch applies to the running bridge.
+    // Read at send time so the native Settings switch applies to the running server.
     if (!preferences.enabled || (yield* Ref.get(closed))) {
       yield* Ref.set(activeDay, '');
       yield* Ref.set(addonDay, '');
@@ -399,7 +399,7 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan('UsageTelemetry.usageObserver'));
 
   const toolObserver = Effect.fn('UsageTelemetry.toolObserver')(function* (
-    isCustomMcpConnection: (connection: string) => boolean,
+    isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>,
   ) {
     const calls = yield* Ref.make<ReadonlyMap<string, { name: string; started: number }>>(
       new Map(),
@@ -413,7 +413,7 @@ export const make = Effect.gen(function* () {
       const safeName =
         kind === 'skill'
           ? 'skill'
-          : isCustomMcpConnection(name.split('__', 1)[0] ?? '')
+          : (yield* isCustomMcpConnection(name.split('__', 1)[0] ?? ''))
             ? 'external_tool'
             : (builtinTools.get(name) ?? 'external_tool');
       const started = yield* monotonicMillis;

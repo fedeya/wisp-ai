@@ -91,7 +91,7 @@ const isTransient = (error: PlatformError) => transientFailures.has(error.reason
 
 /**
  * Removes the Eve engine folder left by earlier versions. The agent now runs in
- * the bridge and keeps its history next to the conversations, so the old
+ * the server and keeps its history next to the conversations, so the old
  * sessions there can no longer be resumed.
  */
 export const retireLegacyEngine = Effect.fn('AppConfig.retireLegacyEngine')(function* (

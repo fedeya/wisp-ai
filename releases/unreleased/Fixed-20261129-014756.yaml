@@ -1,0 +1,3 @@
+kind: Fixed
+body: Wisp keeps talking to the game when your AddOns.txt lists one of its helper lines twice. It used to stop writing until you restarted Wisp.
+time: 2026-11-29T01:47:56.995909-03:00

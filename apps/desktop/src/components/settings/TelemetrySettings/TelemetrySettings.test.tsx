@@ -1,20 +1,26 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { desktop } from '../../../api';
+import { desktop } from '../../../api/desktop';
+import { fakeDesktop } from '../../../desktop-test-helpers';
 import TelemetrySettings from './TelemetrySettings';
 
-vi.mock('../../../api', () => ({ native: true, desktop: vi.fn() }));
+vi.mock('../../../api/desktop', () => ({ native: true, desktop: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 test('usage analytics can be disabled before the server is configured', async () => {
   vi.mocked(desktop).mockImplementation(
-    async (_command, args) => ({ enabled: args?.enabled ?? true }) as never,
+    fakeDesktop({
+      telemetry_settings: (args) => {
+        const enabled = args?.enabled ?? true;
+        return { enabled: enabled === true, active: true };
+      },
+    }),
   );
   render(<TelemetrySettings />);
-  const toggle = (await screen.findByRole('switch', {
+  const toggle = await screen.findByRole<HTMLButtonElement>('switch', {
     name: 'Share usage analytics',
-  })) as HTMLButtonElement;
+  });
   await vi.waitFor(() => expect(toggle.disabled).toBe(false));
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   await fireEvent.click(toggle);
@@ -27,11 +33,12 @@ test('failed preference writes keep the saved value and report the error', async
   vi.mocked(desktop).mockResolvedValueOnce({ enabled: false });
   vi.mocked(desktop).mockRejectedValueOnce(Error('read-only'));
   render(<TelemetrySettings />);
-  const toggle = (await screen.findByRole('switch', {
+  const toggle = await screen.findByRole<HTMLButtonElement>('switch', {
     name: 'Share usage analytics',
-  })) as HTMLButtonElement;
+  });
   await vi.waitFor(() => expect(toggle.disabled).toBe(false));
   await fireEvent.click(toggle);
-  await screen.findByRole('alert');
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('Could not save usage analytics settings. Try again.');
   expect(toggle.getAttribute('aria-checked')).toBe('false');
 });

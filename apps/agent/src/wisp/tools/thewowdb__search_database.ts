@@ -1,9 +1,9 @@
 // @effect-migrated
 import { Effect } from 'effect';
-import { defineTool, effectToolInput, hostDeadline, hostToolError } from '@wisp/agent/tool';
+import { defineTool, effectToolInput, enabledTool } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
-import * as Database from '../../contract/database.ts';
-import { enabledTool } from '@wisp/agent/enabled-tool';
+import { databaseSearch } from '../../integrations/thewowdb/request.ts';
+import * as TheWoWDB from '../../integrations/thewowdb/thewowdb.ts';
 
 export default enabledTool(
   'search_database',
@@ -11,17 +11,17 @@ export default enabledTool(
     deferred: false,
     description:
       'Primary external catalog: search TheWoWDB for Forever items, spells, quests, NPCs or zones by name. Version is fixed to Forever by Wisp. Search first to resolve IDs, then thewowdb__get_database_entity for details. Preserve attribution, source links and build; missing results are missing coverage, not proof of absence.',
-    inputSchema: effectToolInput(Database.databaseSearch, {
+    inputSchema: effectToolInput(databaseSearch, {
       parseOptions: rejectUnknownKeys,
-      layout: 'zod',
     }),
     label: {
       start: ({ kind }) => 'Searching Forever ' + kind + ' database',
       complete: ({ kind }) => 'Searched Forever ' + kind + ' database',
     },
-    execute: (args, ctx) =>
-      Effect.flatMap(Database.Service, (database) =>
-        database.query(ctx.session.id, { operation: 'search', ...args }),
-      ).pipe(hostDeadline(35_000), Effect.mapError(hostToolError)),
+    // The catalog answers its own failures, and times out its request after 20 seconds.
+    execute: (args) =>
+      Effect.flatMap(TheWoWDB.Service, (database) =>
+        database.query({ operation: 'search', ...args }),
+      ),
   }),
 );

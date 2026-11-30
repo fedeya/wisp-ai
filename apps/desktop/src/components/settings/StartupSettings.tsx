@@ -1,37 +1,17 @@
-import { useEffect, useState } from 'react';
-import { desktop, native } from '../../api';
+// @effect-migrated
+import { useEffect } from 'react';
+import { useDesktop, useDesktopActions } from '../../use-desktop';
 import { Row } from '../ui/Rows';
 import Toggle from '../ui/Toggle';
 
 /** "Start Wisp with Windows": launches Wisp in the tray when the user signs in. */
 export default function StartupSettings() {
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [pending, setPending] = useState<boolean | null>(null);
-  const [error, setError] = useState('');
+  const { enabled, pending, error } = useDesktop((state) => state.startup);
+  const { readSetting, changeSetting } = useDesktopActions();
 
   useEffect(() => {
-    if (!native) return;
-    let active = true;
-    void desktop('autostart_enabled')
-      .then((value) => active && setEnabled(value))
-      .catch(() => active && setError('Could not read the startup setting.'));
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  async function change(value: boolean) {
-    if (enabled === null || pending !== null) return;
-    setPending(value);
-    setError('');
-    try {
-      setEnabled(await desktop('set_autostart', { enabled: value }));
-    } catch {
-      setError('Could not change the startup setting. Try again.');
-    } finally {
-      setPending(null);
-    }
-  }
+    readSetting('startup');
+  }, [readSetting]);
 
   return (
     <Row
@@ -42,7 +22,7 @@ export default function StartupSettings() {
           label="Start Wisp with Windows"
           checked={pending ?? enabled ?? false}
           disabled={enabled === null || pending !== null}
-          onChange={change}
+          onChange={(value) => changeSetting('startup', value)}
         />
       }
     >

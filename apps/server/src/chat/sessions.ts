@@ -1,5 +1,5 @@
 // @effect-migrated
-import type { Chat } from './events.ts';
+import type { Chat } from '#/session';
 export function isEmptyDraft(chat: Chat): boolean {
   return (
     chat.title === 'New conversation' &&

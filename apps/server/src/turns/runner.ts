@@ -1,4 +1,4 @@
-// @effect-migrated allow=effectPromises: the agent engine settles a turn's result with a Promise, and apps/agent stays as it is in this change
+// @effect-migrated
 import {
   Cause,
   Clock,
@@ -14,35 +14,43 @@ import {
   Latch,
   Option,
   Predicate,
+  Ref,
+  Result,
   Schedule,
   Schema,
-  Scope,
   Stream,
 } from 'effect';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
+import { SecureRandom } from 'effect/crypto';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import type { ChatErrorCode, ChatMode, ChatOutcome } from '#/telemetry';
-import { endSession, sendChatTurn } from '../agent/agent-session.ts';
+import { endSession, sendChatTurn, withAgentSession } from '../agent/agent-session.ts';
 import type { AgentEngine } from '../agent/agent-session.ts';
-import { beginTurn, settleTurn } from '../chat/chat-lifecycle.ts';
-import { chooseChatModel, resolveDefaultModel } from '../chat/chat-model.ts';
-import { characterIdentity, rememberTurnQuests, turnInput } from '../chat/context.ts';
+import type { EngineEvent, TurnFailed } from '@wisp/agent/engine';
 import {
+  beginTurn,
+  settleTurn,
+  chooseChatModel,
+  resolveDefaultModel,
+  characterIdentity,
+  forgetTurnQuests,
+  rememberTurnQuests,
+  turnInput,
   TITLE_INSTRUCTIONS,
   titleFromCompletion,
   titleRequest,
-} from '../chat/conversation-title.ts';
-import { applyEvent } from '../chat/events.ts';
-import type { Chat } from '../chat/events.ts';
-import { errorMessage } from '../errors.ts';
+  makeTurnReply,
+  PresentationRejected,
+  TurnReply,
+} from '#/chat';
+import type { Chat, Session } from '#/session';
+import type { TurnAlreadyRunning } from '#/chat';
+import { errorMessage, safeErrorMessage } from '#/platform/errors';
 import { ReplyPublisher } from './reply-publisher.ts';
-import { ModelConnections } from '../models/connections.ts';
-import type { ModelFailures } from '../models/model-failures.ts';
-import { PresentationRejected, ReplyProjection } from '../chat/replies/projection.ts';
+import { ModelConnections, turnFailureKind } from '#/models';
 
 /**
  * How long an admitted turn may receive nothing from the engine before it
@@ -65,8 +73,11 @@ const TITLE_TIMEOUT = Duration.seconds(20);
  */
 const INTERRUPTED_MESSAGE = 'This operation was aborted';
 
-/** A presentation of a turn whose signal aborted, with the reason that signal carried. */
-const signalAborted = new PresentationRejected({ message: INTERRUPTED_MESSAGE });
+/** Why a presentation of an interrupted turn failed, as the model reads it. */
+const REPLY_STOPPED = 'The reply was stopped.';
+
+/** A presentation of a turn that was interrupted. */
+const signalAborted = new PresentationRejected({ message: REPLY_STOPPED });
 
 /** Why a title that ran out of time failed, as `fetch` words a passed deadline. */
 const TITLE_TIMED_OUT_MESSAGE = 'The operation was aborted due to timeout';
@@ -105,11 +116,6 @@ class TurnResultFailed extends Schema.TaggedError<TurnResultFailed>()('TurnResul
   usageLimited: Schema.Boolean,
   /** The provider refused the request itself, such as a history it will not take. */
   rejected: Schema.Boolean,
-}) {}
-
-/** The engine's event stream failed with `cause`. */
-class EngineStreamFailed extends Schema.TaggedError<EngineStreamFailed>()('EngineStreamFailed', {
-  cause: Schema.Defect(),
 }) {}
 
 /** The conversation title took longer than `TITLE_TIMEOUT`. */
@@ -155,16 +161,23 @@ const failureText = (failure: unknown) =>
   Predicate.isError(failure) ? failure.message : String(failure);
 
 /**
- * What failed a turn: for a ChatGPT request or the engine's stream, what
- * they failed with (the turn has always classified and shown that), and a
- * helper that threw like any other failure.
+ * What failed a turn: for a ChatGPT request, what it failed with (the turn
+ * has always classified and shown that), and a helper that threw like any
+ * other failure.
  */
 const failureOf = <E>(cause: Cause.Cause<E>): unknown => {
   const failure = Cause.squash(cause);
-  return failure instanceof EngineStreamFailed || failure instanceof ChatGPTRequestError
-    ? failure.cause
-    : failure;
+  return failure instanceof ChatGPTRequestError ? failure.cause : failure;
 };
+
+/** A turn the engine failed, as the runner reports it. */
+const resultFailed = (failed: TurnFailed) =>
+  new TurnResultFailed({
+    message: safeErrorMessage(failed.message || 'The response failed. Please try again.'),
+    timedOut: isTimeout(failed.cause),
+    usageLimited: isUsageLimit(failed.cause),
+    rejected: failed.reason === 'rejected',
+  });
 
 /** A turn to run: the player's text on a chat, and the game state sent with it. */
 export interface TurnRequest {
@@ -189,18 +202,22 @@ export class TurnRunner extends Context.Service<
      * has a turn running or Wisp is stopping.
      */
     readonly start: (turn: TurnRequest) => Effect.Effect<void>;
-    /** Starts a turn like `start` and waits until it settles. */
-    readonly run: (turn: TurnRequest) => Effect.Effect<void>;
+    /**
+     * Starts a turn like `start` and waits until it settles. Returns the chat
+     * as the turn left it, or as it is when no turn started; a chat deleted
+     * meanwhile is returned as the turn last saw it.
+     */
+    readonly run: (turn: TurnRequest) => Effect.Effect<Chat>;
     /** Accepts a presentation that the running turn's reply asked for, or says why not. */
     readonly present: (
-      chat: Chat,
+      chat: ChatRef,
       callId: string,
       input: ReplyPresentation,
     ) => Effect.Effect<ReplyPresentation, PresentationFailed>;
     /** Interrupts the chat's turn, which settles as interrupted, and waits for it. */
-    readonly interrupt: (chat: Chat) => Effect.Effect<void>;
+    readonly interrupt: (chat: ChatRef) => Effect.Effect<void>;
     /** Stops a turn the player cancelled; it settles as cancelled, not interrupted. */
-    readonly cancel: (chat: Chat) => Effect.Effect<void>;
+    readonly cancel: (chat: ChatRef) => Effect.Effect<void>;
     /** Whether a turn could start now: the engine has loaded and Wisp is not stopping. */
     readonly accepting: Effect.Effect<boolean>;
     /**
@@ -208,9 +225,15 @@ export class TurnRunner extends Context.Service<
      * limit, as classified from error codes and causes, not from the
      * displayed message.
      */
-    readonly endedOnUsageLimit: (chat: Chat) => Effect.Effect<boolean>;
+    readonly endedOnUsageLimit: (chat: ChatRef) => Effect.Effect<boolean>;
   }
 >()('@wisp/server/turns/TurnRunner') {}
+
+/** A chat as the runner finds its turn: by id, since each change stores a new chat. */
+type ChatRef = Pick<Chat, 'id'>;
+
+/** The chat `id` as `state` holds it. */
+const chatIn = (state: Session, id: string) => state.chats.find((chat) => chat.id === id);
 
 export interface TurnRunnerOptions {
   /** The agent engine the turns run on. */
@@ -223,22 +246,20 @@ export interface TurnRunnerOptions {
   readonly defaultModel: Effect.Effect<string>;
   /** Whether an account operation is running, which a turn must not start during. */
   readonly accountBusy: Effect.Effect<boolean>;
-  /** Why this turn's proxied model requests failed, as fixed categories. */
-  readonly modelFailures: Pick<ModelFailures, 'since'>;
   /** The MCP connections the player added, whose tools telemetry keeps generic. */
-  readonly isCustomMcpConnection: (connection: string) => boolean;
+  readonly isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>;
   /** How long an admitted turn may go without engine activity; defaults to `TURN_IDLE_TIMEOUT`. */
   readonly idleTimeout?: Duration.Input;
 }
 
 /** The running turn of a chat, as presentations and interruptions reach it. */
 interface ActiveTurn {
-  readonly parts: ReplyProjection;
-  /** Opens when the turn's signal aborts: it was interrupted or stalled, or it ended. */
-  readonly signalClosed: Latch.Latch;
+  readonly reply: TurnReply['Service'];
+  /** Opens when the turn stops: it was interrupted or stalled, or it ended. */
+  readonly stopped: Latch.Latch;
   /** Why the turn was interrupted or stalled, if it was. */
   readonly abortedBecause: () => Option.Option<string>;
-  /** Aborts the turn's signal for `reason`; the turn then settles as interrupted, unless it stalled. */
+  /** Stops the turn for `reason`; it then settles as interrupted, unless it stalled. */
   readonly abort: (reason: string) => Effect.Effect<void>;
   /** Fails while the turn no longer owns the chat on its game session. */
   readonly assertCurrent: Effect.Effect<void, TurnNotCurrent>;
@@ -261,7 +282,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   const capabilities = yield* CapabilitySettings;
   const telemetry = yield* UsageTelemetry;
   const publisher = yield* ReplyPublisher;
-  const { engine, ready, stopping, defaultModel, accountBusy, modelFailures } = options;
+  const random = yield* SecureRandom.SecureRandom;
+  const { engine, ready, stopping, defaultModel, accountBusy } = options;
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? TURN_IDLE_TIMEOUT);
   const idleMinutes = Math.round(Duration.toMillis(idleTimeout) / 60_000) || 1;
 
@@ -274,20 +296,19 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
   // Turns run with the runner's services and log annotations, not the caller's.
   const runTurn = yield* FiberMap.runtime(turns)<never>();
 
-  const generations = new WeakMap<Chat, symbol>();
-  const active = new WeakMap<Chat, ActiveTurn>();
-  const cancelled = new WeakSet<Chat>();
-  const usageLimited = new WeakSet<Chat>();
-  const naming = new WeakSet<Chat>();
-
-  const isCurrent = (chat: Chat) => Effect.map(session.get, ({ chats }) => chats.includes(chat));
+  // By chat id: each change of a chat stores a new one.
+  const generations = new Map<string, symbol>();
+  const active = new Map<string, ActiveTurn>();
+  const cancelled = new Set<string>();
+  const usageLimited = new Set<string>();
+  const naming = new Set<string>();
 
   const nameConversation = (chat: Chat, text: string, model: string) =>
     Effect.gen(function* () {
-      if (naming.has(chat)) {
+      if (naming.has(chat.id)) {
         return;
       }
-      naming.add(chat);
+      naming.add(chat.id);
       const untitled = chat.title;
       const title = models.complete(model, TITLE_INSTRUCTIONS, titleRequest(text)).pipe(
         Effect.timeoutOrElse({
@@ -298,18 +319,15 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         Effect.flatMap((title) =>
           Effect.gen(function* () {
             // Keep a name the user or agent chose meanwhile, and skip deleted chats.
-            if (
-              !title ||
-              chat.titleGenerated ||
-              chat.title !== untitled ||
-              !(yield* isCurrent(chat))
-            ) {
+            const named = chatIn(yield* session.get, chat.id);
+            if (!title || !named || named.titleGenerated || named.title !== untitled) {
               return;
             }
-            chat.title = title;
-            chat.titleGenerated = true;
-            // The chat was edited in place.
-            yield* session.commit;
+            yield* session.updateChat(chat.id, (chat) => ({
+              ...chat,
+              title,
+              titleGenerated: true,
+            }));
           }),
         ),
         Effect.catch((error) =>
@@ -321,7 +339,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             }),
           ),
         ),
-        Effect.ensuring(Effect.sync(() => naming.delete(chat))),
+        Effect.ensuring(Effect.sync(() => naming.delete(chat.id))),
       );
       yield* FiberSet.run(titles, title);
     });
@@ -331,47 +349,72 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
    * subscribers. Only the turn's own work can be interrupted, so however it
    * ends, the chat settles and its telemetry is recorded.
    */
-  const execute = ({ chat, text, messageId, context }: TurnRequest) =>
+  const execute = (
+    { chat: requested, text, messageId, context }: TurnRequest,
+    left: Ref.Ref<Chat>,
+  ) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        const id = requested.id;
+        // The turn's chat in the session and the projection of its events.
+        const reply = yield* makeTurnReply(requested).pipe(
+          Effect.provideService(SessionState, session),
+        );
+        const { edit, projection: parts } = reply;
+        const chatNow = reply.chat;
         const started = yield* Clock.monotonicTimeNanos;
-        // `ModelFailures` stamps failures with `performance.now()`.
-        const failuresSince = performance.now();
         const observeTool = yield* telemetry.toolObserver(options.isCustomMcpConnection);
         const turnUsage = yield* telemetry.usageObserver;
-        // The engine and the reply projection take an AbortSignal: this one aborts
-        // when the turn is interrupted or stalls, and once it ended.
-        const signalScope = yield* Scope.make();
-        yield* Effect.addFinalizer(() => Scope.close(signalScope, Exit.void));
-        const signal = yield* Effect.abortSignal.pipe(Scope.provide(signalScope));
-        const signalClosed = yield* Latch.make();
-        yield* Scope.addFinalizer(signalScope, signalClosed.open);
-        // Why the signal aborted, as presentations report it.
+        // Opens when the turn is interrupted or stalls, and once it ended.
+        const stopped = yield* Latch.make();
+        yield* Effect.addFinalizer(() => stopped.open);
+        // Why the turn stopped, as presentations report it.
         let abortedBecause: string | undefined;
         const abort = (reason: string) =>
           Effect.suspend(() => {
             abortedBecause ??= reason;
-            return Scope.close(signalScope, Exit.void);
+            return Effect.asVoid(stopped.open);
           });
         let outcome: ChatOutcome = 'cancelled';
         let failureCode: ChatErrorCode = 'capability_sync_failed';
         let preparedMs: number | undefined;
         let admittedMs: number | undefined;
         let firstTextMs: number | undefined;
-        // Failure paths clear chat.agentSession before telemetry reads which session failed.
-        let agentSession: string | undefined;
-        usageLimited.delete(chat);
-        cancelled.delete(chat);
+        // How the engine failed the turn, which says why its model request failed.
+        let engineFailure: TurnFailed | undefined;
+        usageLimited.delete(id);
+        cancelled.delete(id);
         const generation = Symbol();
-        generations.set(chat, generation);
-        const ownsTurn = () => generations.get(chat) === generation;
+        generations.set(id, generation);
+        const ownsTurn = () => generations.get(id) === generation;
         const owner = (yield* session.get).activeTransport;
-        beginTurn(chat, owner, characterIdentity(context), text, messageId);
-        rememberTurnQuests(chat, context);
+        const start = {
+          owner,
+          characterKey: characterIdentity(context),
+          text,
+          messageId: messageId ?? (yield* random.uuidV4()),
+          now: yield* Clock.currentTimeMillis,
+        };
+        let running: TurnAlreadyRunning | undefined;
+        const begun = yield* edit((chat) =>
+          Result.match(beginTurn(chat, start), {
+            onSuccess: (begun) => begun,
+            onFailure: (error) => {
+              running = error;
+              return chat;
+            },
+          }),
+        );
+        if (running) {
+          // A turn that began meanwhile keeps the chat; this one never ran.
+          return yield* Effect.die(running);
+        }
+        rememberTurnQuests(begun, context);
         // Still the turn's chat on the game session it started on.
         const current = Effect.map(
           session.get,
-          (state) => ownsTurn() && state.chats.includes(chat) && state.activeTransport === owner,
+          (state) =>
+            ownsTurn() && chatIn(state, id) !== undefined && state.activeTransport === owner,
         );
         const assertCurrent = Effect.flatMap(current, (still) =>
           still ? Effect.void : Effect.fail(notCurrent),
@@ -400,10 +443,9 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         ).pipe(Effect.asVoid);
         // The chat is `working` with the player's message.
         yield* session.commit;
-        const parts = new ReplyProjection();
-        active.set(chat, {
-          parts,
-          signalClosed,
+        active.set(id, {
+          reply,
+          stopped,
           abortedBecause: () => Option.fromNullishOr(abortedBecause),
           abort,
           assertCurrent,
@@ -412,20 +454,22 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
         // Coalesced reply previews publish on this tick.
         const streaming = yield* Effect.gen(function* () {
           const state = yield* session.get;
+          const chat = chatIn(state, id);
           if (
             ownsTurn() &&
-            state.chats.includes(chat) &&
+            chat &&
             state.activeTransport === owner &&
-            parts.flush(chat) &&
+            (yield* reply.flush()) &&
             !chat.proactive
           ) {
+            // The previews live beside the chat, so publishing them is a commit.
             yield* session.commit;
           }
         }).pipe(Effect.schedule(Schedule.windowed(STREAM_FLUSH_INTERVAL)), Effect.forkChild);
 
         // A visible change of the reply is committed; its first text and
         // presentation progress publish without the coalescing window.
-        const receive = (event: unknown) =>
+        const receive = (event: EngineEvent) =>
           Effect.gen(function* () {
             // The engine prepares the turn before its first event.
             failureCode = 'turn_stream_failed';
@@ -433,11 +477,11 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             yield* assertCurrent;
             const sourceRevision = parts.sourceRevision;
             const progressRevision = parts.presentationProgressRevision;
-            const visibleChanged = applyEvent(chat, event, parts);
+            const visibleChanged = yield* reply.apply(event);
             yield* observeTool.observe(event);
             yield* turnUsage.observe(event);
             let flush = false;
-            if (visibleChanged && !chat.proactive) {
+            if (visibleChanged && !(yield* chatNow).proactive) {
               const firstText =
                 firstTextMs === undefined &&
                 [...parts.streams.values()].some((state) => state.reply.view().text);
@@ -448,7 +492,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             }
             if (visibleChanged || parts.sourceRevision !== sourceRevision) {
               if (visibleChanged) {
-                chat.lastActivityAt = yield* Clock.currentTimeMillis;
+                const lastActivityAt = yield* Clock.currentTimeMillis;
+                yield* edit((chat) => ({ ...chat, lastActivityAt }));
               }
               // Source-only deltas need persistence without changing the published view.
               yield* session.commit;
@@ -481,7 +526,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             });
           }
           failureCode = 'model_preparation_failed';
-          let chosenModel = chat.modelSettings?.model || (yield* defaultModel);
+          let chosenModel = (yield* chatNow).modelSettings?.model || (yield* defaultModel);
           if (!chosenModel) {
             // The catalog was not loaded yet: start on whatever the providers offer first.
             failureCode = 'model_catalog_failed';
@@ -493,61 +538,67 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           failureCode = 'model_catalog_failed';
           const available = yield* models.models;
           yield* assertCurrent;
-          const settings = chooseChatModel(available, chosenModel, chat.modelSettings?.effort);
-          chat.modelSettings = settings;
+          const settings = yield* Effect.fromResult(
+            chooseChatModel(available, chosenModel, (yield* chatNow).modelSettings?.effort),
+          );
+          yield* edit((chat) => ({ ...chat, modelSettings: settings }));
           yield* assertCurrent;
           preparedMs = Math.round(yield* millisSince(started));
+          const prepared = yield* chatNow;
           if (
-            !chat.titleGenerated &&
-            !chat.proactive &&
-            !chat.inline &&
+            !prepared.titleGenerated &&
+            !prepared.proactive &&
+            !prepared.inline &&
             (yield* capabilities.enabled('tool:set_conversation_title'))
           ) {
-            yield* nameConversation(chat, text, settings.model);
+            yield* nameConversation(prepared, text, settings.model);
           }
           failureCode = 'turn_start_failed';
-          const response = sendChatTurn(
-            engine,
-            chat,
-            turnInput(text, context, chat, yield* capabilities.snapshot),
-            signal,
-          );
-          agentSession = chat.agentSession;
+          const input = turnInput(text, context, yield* chatNow, yield* capabilities.snapshot);
+          let sessionId = '';
+          const sent = yield* edit((chat) => {
+            const next = withAgentSession(engine, chat);
+            sessionId = next.agentSession;
+            return next;
+          });
+          const events = sendChatTurn(engine, sent, sessionId, input);
           yield* assertCurrent;
           admittedMs = Math.round(yield* millisSince(started));
           yield* session.commit;
           yield* touch;
-          yield* Stream.fromAsyncIterable(
-            response.events,
-            (cause) => new EngineStreamFailed({ cause }),
-          ).pipe(Stream.runForEach(receive));
+          // Reading the stream runs the turn, and interrupting this fiber stops it.
+          // The stream fails when the engine failed the turn; what `receive` fails
+          // with stops the turn as itself.
+          const failed = yield* events.pipe(
+            Stream.runForEach(receive),
+            Effect.as(Option.none<TurnFailed>()),
+            Effect.catchTag('TurnFailed', (failed) => Effect.succeed(Option.some(failed))),
+          );
           failureCode = 'turn_result_failed';
-          // The engine settles the result when its events end; it never rejects.
-          const result = yield* Effect.promise(() => response.result);
           yield* assertCurrent;
-          if (chat.proactive) {
-            chat.tipSkipped = parts.noTip;
+          if ((yield* chatNow).proactive) {
+            yield* edit((chat) => ({ ...chat, tipSkipped: parts.noTip }));
           }
-          if (result.status === 'failed') {
-            return yield* new TurnResultFailed({
-              message: safeErrorMessage(
-                result.error?.message || 'The response failed. Please try again.',
-              ),
-              timedOut: isTimeout(result.error),
-              usageLimited: isUsageLimit(result.error),
-              rejected: result.reason === 'rejected',
-            });
+          if (Option.isSome(failed)) {
+            engineFailure = failed.value;
+            return yield* resultFailed(failed.value);
           }
-          const status = result.status === 'cancelled' ? 'cancelled' : 'done';
-          settleTurn(chat, status);
-          outcome = status === 'done' ? 'completed' : status;
-          chat.unread = chat.id !== (yield* session.get).activeChat;
-          if (!parts.hasContent && chat.status === 'done' && !chat.proactive) {
-            chat.messages.push({
-              role: 'system',
-              text: 'The turn completed without a text response.',
-            });
-          }
+          const settledAt = yield* Clock.currentTimeMillis;
+          yield* edit((chat) => settleTurn(chat, 'done', settledAt));
+          outcome = 'completed';
+          const unread = id !== (yield* session.get).activeChat;
+          yield* edit((chat) => {
+            const read = { ...chat, unread };
+            return !parts.hasContent && read.status === 'done' && !read.proactive
+              ? {
+                  ...read,
+                  messages: [
+                    ...read.messages,
+                    { role: 'system', text: 'The turn completed without a text response.' },
+                  ],
+                }
+              : read;
+          });
         });
 
         // How a turn that did not complete settles the chat.
@@ -557,13 +608,14 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
               return;
             }
             // Interrupted by the player, a new game session or shutdown, which
-            // aborted the turn's signal first, or stalled. What failed meanwhile is
+            // stopped the turn first, or stalled. What failed meanwhile is
             // reported, if anything did.
             const aborted = abortedBecause !== undefined || Cause.hasInterrupts(cause);
-            if (cancelled.has(chat) && aborted && stalledWith === undefined) {
-              settleTurn(chat, 'cancelled');
+            if (cancelled.has(id) && aborted && stalledWith === undefined) {
+              const now = yield* Clock.currentTimeMillis;
+              yield* edit((chat) => settleTurn(chat, 'cancelled', now));
               outcome = 'cancelled';
-              parts.flush(chat, yield* Clock.currentTimeMillis, true);
+              yield* reply.flush(true);
               return;
             }
             // A stalled turn reports the stall, not the abort it caused, and counts
@@ -576,9 +628,10 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             const state = yield* session.get;
             const failed =
               (stalledWith !== undefined || !aborted) &&
-              state.chats.includes(chat) &&
+              chatIn(state, id) !== undefined &&
               state.activeTransport === owner;
-            settleTurn(chat, failed ? 'error' : 'interrupted');
+            const settledAt = yield* Clock.currentTimeMillis;
+            yield* edit((chat) => settleTurn(chat, failed ? 'error' : 'interrupted', settledAt));
             let rejected = false;
             if (failed) {
               const timedOut =
@@ -600,29 +653,30 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
                 (Predicate.isError(failure) && isUsageLimit(failure.cause))
               ) {
                 failureCode = 'usage_limit';
-                usageLimited.add(chat);
+                usageLimited.add(id);
               }
               rejected = failure instanceof TurnResultFailed && failure.rejected;
             }
-            parts.flush(chat, yield* Clock.currentTimeMillis, true);
+            yield* reply.flush(true);
             // The session survives a failed turn: its log keeps the steps that ran and
             // replays unfinished tools as interrupted. Only a request the provider
             // rejected (such as a history it will not take) starts a new session,
             // which begins from the chat's visible messages.
             if (rejected) {
-              endSession(engine, chat.agentSession);
-              chat.agentSession = undefined;
+              yield* endSession(engine, (yield* chatNow).agentSession);
+              yield* edit((chat) => ({ ...chat, agentSession: undefined }));
             }
-            chat.messages.push({
-              role: 'system',
+            const notice = {
+              role: 'system' as const,
               text: failureText(failure),
               // The addon shows this notice in the game's language; `text` is the fallback.
               ...(failure instanceof NoProvider ? { notice: 'noProvider' as const } : {}),
-            });
+            };
+            yield* edit((chat) => ({ ...chat, messages: [...chat.messages, notice] }));
             yield* (failed ? Effect.logError : Effect.logInfo)('Turn failed').pipe(
               Effect.annotateLogs({
                 event: 'chat.turn_failed',
-                chat: chat.id,
+                chat: id,
                 messageId,
                 outcome,
                 error: errorMessage(failure),
@@ -632,6 +686,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
 
         // What the turn records and leaves behind however it ended.
         const finish = Effect.gen(function* () {
+          const chat = yield* chatNow;
           const model = chat.modelSettings?.model || (yield* defaultModel);
           const mode: ChatMode = chat.routineId
             ? 'routine'
@@ -652,8 +707,8 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
               ? {
                   provider: yield* models.provider(model),
                   failureKind:
-                    outcome === 'failed' || outcome === 'timeout'
-                      ? modelFailures.since(agentSession, failuresSince)
+                    (outcome === 'failed' || outcome === 'timeout') && engineFailure
+                      ? turnFailureKind(engineFailure)
                       : undefined,
                 }
               : {}),
@@ -673,33 +728,56 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
           yield* Fiber.interrupt(streaming);
           ended = true;
           yield* FiberHandle.clear(watchdog);
-          if (active.get(chat)?.parts === parts) {
-            active.delete(chat);
+          if (active.get(id)?.reply === reply) {
+            active.delete(id);
           }
           if (ownsTurn()) {
+            // Only a running turn's tools read the quest log it was sent with.
+            forgetTurnQuests(id);
             const now = yield* Clock.currentTimeMillis;
-            chat.lastActivityAt = now;
-            if (chat.usage) {
-              chat.usage.compacting = false;
-            }
-            parts.finish();
+            yield* edit((chat) => {
+              const ended = { ...chat, lastActivityAt: now };
+              return ended.usage
+                ? { ...ended, usage: { ...ended.usage, compacting: false } }
+                : ended;
+            });
+            yield* reply.finish;
             if (yield* current) {
-              parts.flush(chat, now, true);
+              yield* reply.flush(true);
             }
-            if (chat.proactive && chat.status === 'done') {
-              chat.tipSkipped ||= !chat.messages.some(
-                (m) => m.role === 'assistant' && (m.text.trim() || m.ui?.length),
-              );
-            }
-            // The chat was edited in place.
+            yield* edit((chat) =>
+              chat.proactive && chat.status === 'done'
+                ? {
+                    ...chat,
+                    tipSkipped:
+                      chat.tipSkipped ||
+                      !chat.messages.some(
+                        (m) => m.role === 'assistant' && (m.text.trim() || m.ui?.length),
+                      ),
+                  }
+                : chat,
+            );
             yield* session.commit;
+          }
+          yield* Ref.set(left, yield* chatNow);
+          // The ids of chats whose turns ended, deleted ones included, are not kept.
+          if (ownsTurn()) {
+            generations.delete(id);
+            cancelled.delete(id);
           }
         });
 
+        // Stopping the turn ends it even before its fiber can be interrupted, such
+        // as while the fiber that started it has yet to register it.
+        const stoppedEarly = stopped.await.pipe(
+          Effect.andThen(Effect.fail(new TurnInterrupted({ message: INTERRUPTED_MESSAGE }))),
+        );
         const exit = yield* Effect.exit(
-          restore(Effect.raceFirst(body, Deferred.await(stalled))).pipe(
-            // Interrupting the turn aborts what the engine and the projection run for it.
-            Effect.onInterrupt(() => abort(INTERRUPTED_MESSAGE)),
+          restore(
+            Effect.raceFirst(body, Effect.raceFirst(Deferred.await(stalled), stoppedEarly)),
+          ).pipe(
+            // Interrupting the turn stops what waits on it, such as a presentation.
+            Effect.onInterrupt(() => abort(REPLY_STOPPED)),
           ),
         );
         if (Exit.isFailure(exit)) {
@@ -710,19 +788,22 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
     ).pipe(Effect.scoped);
 
   /** Starts the turn unless Wisp is stopping or the chat has one running. */
-  const begin = (turn: TurnRequest) =>
-    Effect.sync(() =>
-      stopping.isOpen() || turn.chat.status === 'working'
-        ? Option.none()
-        : Option.some(runTurn(turn.chat.id, execute(turn))),
-    );
+  const begin = Effect.fnUntraced(function* (turn: TurnRequest) {
+    const chat = chatIn(yield* session.get, turn.chat.id) ?? turn.chat;
+    if (stopping.isOpen() || chat.status === 'working') {
+      return Option.none();
+    }
+    // The chat as the turn leaves it, for `run`.
+    const left = yield* Ref.make(chat);
+    return Option.some({ fiber: runTurn(chat.id, execute({ ...turn, chat }, left)), left });
+  });
 
   const present = Effect.fn('TurnRunner.present')(function* (
-    chat: Chat,
+    chat: ChatRef,
     callId: string,
     input: ReplyPresentation,
   ) {
-    const turn = active.get(chat);
+    const turn = active.get(chat.id);
     if (!turn) {
       return yield* new PresentationFailed({ message: 'This reply is no longer active.' });
     }
@@ -737,11 +818,11 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
       yield* turn.touch;
     });
     yield* check;
-    // Once the turn's signal aborted, a presentation fails as it did, before anything else.
-    const aborted = turn.signalClosed.await.pipe(Effect.andThen(Effect.fail(signalAborted)));
-    const value = yield* (turn.signalClosed.isOpen() ? aborted : Effect.void).pipe(
-      Effect.andThen(Effect.raceFirst(turn.parts.acceptPresentation(callId, input), aborted)),
-      // A turn that was interrupted or stalled reports why, as its signal's reason did.
+    // Once the turn stopped, a presentation fails as it did, before anything else.
+    const aborted = turn.stopped.await.pipe(Effect.andThen(Effect.fail(signalAborted)));
+    const value = yield* (turn.stopped.isOpen() ? aborted : Effect.void).pipe(
+      Effect.andThen(Effect.raceFirst(turn.reply.accept(callId, input), aborted)),
+      // A turn that was interrupted or stalled reports why.
       Effect.mapError(
         ({ message }) =>
           new PresentationFailed({
@@ -753,20 +834,20 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
     return value;
   });
 
-  // The turn's signal aborts first, so the turn settles as interrupted even
+  // The turn stops first, so it settles as interrupted even
   // when what it was waiting for fails as the interruption arrives.
-  const interrupt = Effect.fn('TurnRunner.interrupt')(function* (chat: Chat) {
-    const turn = active.get(chat);
+  const interrupt = Effect.fn('TurnRunner.interrupt')(function* (chat: ChatRef) {
+    const turn = active.get(chat.id);
     if (turn) {
-      yield* turn.abort(INTERRUPTED_MESSAGE);
+      yield* turn.abort(REPLY_STOPPED);
     }
     yield* FiberMap.remove(turns, chat.id);
   });
 
-  const cancel = Effect.fn('TurnRunner.cancel')(function* (chat: Chat) {
-    const turn = active.get(chat);
+  const cancel = Effect.fn('TurnRunner.cancel')(function* (chat: ChatRef) {
+    const turn = active.get(chat.id);
     if (turn && Option.isNone(turn.abortedBecause())) {
-      cancelled.add(chat);
+      cancelled.add(chat.id);
       yield* interrupt(chat);
     }
   });
@@ -777,8 +858,9 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
       begin(turn).pipe(
         Effect.flatMap(
           Option.match({
-            onNone: () => Effect.void,
-            onSome: (fiber) => Effect.asVoid(Fiber.await(fiber)),
+            onNone: () =>
+              Effect.map(session.get, (state) => chatIn(state, turn.chat.id) ?? turn.chat),
+            onSome: ({ fiber, left }) => Effect.andThen(Fiber.await(fiber), Ref.get(left)),
           }),
         ),
       ),
@@ -786,6 +868,6 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
     interrupt,
     cancel,
     accepting: Effect.sync(() => ready.isOpen() && !stopping.isOpen()),
-    endedOnUsageLimit: (chat) => Effect.sync(() => usageLimited.has(chat)),
+    endedOnUsageLimit: (chat) => Effect.sync(() => usageLimited.has(chat.id)),
   });
 });

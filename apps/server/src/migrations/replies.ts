@@ -1,8 +1,8 @@
 // Offline migration only. The live renderer accepts structured references exclusively.
-import { linkedReferences } from '../chat/references.ts';
+import { linkedReferences } from '#/chat';
+import type { Chat } from '#/session';
 import { Option, Schema } from 'effect';
 import { referenceSchema, type RichReference } from '@wisp/agent/contract/rich-reference';
-import type { Chat } from '../chat/events.ts';
 
 const decodeReference = Schema.decodeUnknownOption(referenceSchema);
 
@@ -18,12 +18,13 @@ function outsideCode(text: string, transform: (text: string) => string): string 
   return result + transform(text.slice(cursor));
 }
 
-export function migrateReplies(chats: Chat[]) {
+/** The chats with their legacy replies converted, and how many replies and references were. */
+export function migrateReplies(chats: readonly Chat[]) {
   let messages = 0,
     references = 0;
-  for (const chat of chats) {
+  const migrated = chats.map((chat): Chat => {
     const aliases = new Map<string, RichReference | null>();
-    for (const message of chat.messages) {
+    const converted = chat.messages.map((message) => {
       if (message.role === 'user') {
         for (const linked of linkedReferences(message.text)) {
           if (linked.kind === 'map') {
@@ -46,7 +47,7 @@ export function migrateReplies(chats: Chat[]) {
         }
       }
       if (message.role !== 'assistant' || message.references !== undefined) {
-        continue;
+        return message;
       }
       const catalog: Record<string, RichReference> = {};
       const add = (candidate: unknown, fallback: string) => {
@@ -61,7 +62,7 @@ export function migrateReplies(chats: Chat[]) {
         catalog[key] = parsed.value;
         return '[[ref:' + key + ']]';
       };
-      message.text = outsideCode(message.text, (prose) => {
+      const text = outsideCode(message.text, (prose) => {
         prose = prose.replace(
           /(?:\|c[\da-f]{8})?\|H(item|spell|quest):(\d+)([^|]*)\|h\[?([^|]*?)\]?\|h(?:\|r)?/gi,
           (raw, kind, id, suffix, label) =>
@@ -112,12 +113,11 @@ export function migrateReplies(chats: Chat[]) {
         }
         return prose;
       });
-      message.references = catalog;
-      message.streaming = false;
       messages++;
       references += Object.keys(catalog).length;
-    }
-    chat.historyVersion = 3;
-  }
-  return { messages, references };
+      return { ...message, text, references: catalog, streaming: false };
+    });
+    return { ...chat, messages: converted, historyVersion: 3 };
+  });
+  return { chats: migrated, messages, references };
 }

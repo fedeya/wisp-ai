@@ -46,7 +46,8 @@
           "promiseAllInEffect": "error",
           "promiseRaceInEffect": "error",
           "outdatedApi": "error",
-          "obsoleteSchemaImport": "error"
+          "obsoleteSchemaImport": "error",
+          "unstableApiUsage": "off"
         }
       }
     ]

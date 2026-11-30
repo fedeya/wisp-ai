@@ -5,7 +5,8 @@ import { summaryMessages } from '../session/replay.ts';
 import type { LoadedHistory } from '../session/session-history.ts';
 import type * as SessionHistory from '../session/session-history.ts';
 import type { Compaction, Message, Tool } from '../session/session-message.ts';
-import { errorText, modelCall } from './engine-errors.ts';
+import { errorText } from '../contract/errors.ts';
+import { modelCall } from '../models/errors.ts';
 import type { Emit } from './turn-events.ts';
 import { recordUsage, stepUsage } from './usage.ts';
 

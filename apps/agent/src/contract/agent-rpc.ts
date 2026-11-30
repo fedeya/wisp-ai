@@ -2,7 +2,7 @@
 import { Context, Schema } from 'effect';
 import type { Effect } from 'effect';
 import { providerId } from '@wisp/protocol/providers';
-import type { HostError } from '../execution/engine-errors.ts';
+import type { HostError } from './errors.ts';
 
 /** Names the agent session on model requests, so the bridge can tell which turn a failure belongs to. */
 export const MODEL_SESSION_HEADER = 'x-wisp-session';

@@ -1,5 +1,7 @@
 import { assert } from '@effect/vitest';
+import { Effect } from 'effect';
 import type { Schema } from 'effect';
+import type { Tool, ToolContext } from '../src/tools/tool.ts';
 
 export {
   anyOf,
@@ -40,3 +42,11 @@ export function numberAt(value: Schema.Json | undefined, ...path: readonly strin
   assert(typeof found === 'number', `Expected a number at ${path.join('.')}`);
   return found;
 }
+
+/** Runs `tool` as `tool_call` does: its input decoded, then executed. */
+export const runTool = <R>(tool: Tool<R>, input: unknown, ctx: ToolContext) =>
+  tool.use((definition) =>
+    definition.inputSchema
+      .decode(input)
+      .pipe(Effect.flatMap((decoded) => definition.execute(decoded, ctx))),
+  );

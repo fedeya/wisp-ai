@@ -5,12 +5,16 @@ import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope } 
 import { TestClock } from 'effect/testing';
 import { routineDefinition } from '@wisp/protocol/routines';
 import { CapabilitySettings } from '#/capabilities';
-import { initialSession, SessionState, type RoutinePresence, type Session } from '#/session';
+import {
+  initialSession,
+  SessionState,
+  type Chat,
+  type RoutinePresence,
+  type Session,
+} from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
-import type { Chat } from '../../src/chat/events.ts';
-import { bridgeLogging } from '../../src/logger.ts';
-import { RoutineRepository } from '../../src/routines/repo.ts';
-import { start } from '../../src/routines/scheduler.ts';
+import { serverLogging } from '#/platform/logger';
+import { RoutineRepository, startScheduler as start } from '#/routines';
 import { logged } from '../logged.ts';
 import { current, sessionState } from '../session-fixture.ts';
 import { storage, temporaryDatabase } from '../storage-fixture.ts';
@@ -35,10 +39,16 @@ const temporaryRoutines = Effect.gen(function* () {
 interface SchedulerOptions {
   readonly routines: RoutineRepository['Service'];
   readonly session: SessionState['Service'];
-  readonly run: (turn: TurnRequest) => Effect.Effect<void>;
+  readonly run: (turn: TurnRequest) => Effect.Effect<Chat>;
   /** Whether a finished routine chat failed on a usage limit. */
-  readonly usageLimited?: (chat: Chat) => boolean;
+  readonly usageLimited?: (chat: Pick<Chat, 'id'>) => boolean;
 }
+
+/** Leaves the turn's chat with `fields` in `session`, as a turn does, and returns it. */
+const settle = (session: SessionState['Service'], turn: TurnRequest, fields: Partial<Chat>) =>
+  session
+    .stageChat(turn.chat.id, (chat) => ({ ...chat, ...fields }))
+    .pipe(Effect.map(Option.getOrElse(() => ({ ...turn.chat, ...fields }))));
 
 /** Starts the scheduler in a scope of its own; `stop` closes it. */
 const startScheduler = Effect.fnUntraced(function* (options: SchedulerOptions) {
@@ -119,11 +129,7 @@ describe('RoutineScheduler', () => {
         () => settled.resolve(),
       );
       const state = () => current(session);
-      const run = vi.fn((turn: TurnRequest) =>
-        Effect.sync(() => {
-          turn.chat.status = 'done';
-        }),
-      );
+      const run = vi.fn((turn: TurnRequest) => settle(session, turn, { status: 'done' }));
       // Start one tick before the mutation timestamp, so save, claim and pause
       // all happen in the same millisecond.
       yield* TestClock.setTime(start - 3000);
@@ -165,7 +171,7 @@ describe('RoutineScheduler', () => {
       expect((yield* routines.history())[0]?.status).toBe('done');
       expect((yield* routines.list('mage'))[0]?.enabled).toBe(true);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('a 65-second automatic turn yields to the next routine without overlapping turns', () =>
@@ -205,21 +211,23 @@ describe('RoutineScheduler', () => {
       const selected: string[] = [];
       let active = 0;
       let maxActive = 0;
-      const run = ({ chat }: TurnRequest) =>
-        Effect.promise(async () => {
-          selected.push(chat.routineId ?? '');
+      const run = (turn: TurnRequest) =>
+        Effect.gen(function* () {
+          selected.push(turn.chat.routineId ?? '');
           active++;
           maxActive = Math.max(maxActive, active);
-          chat.status = 'working';
-          if (selected.length === 1) {
-            startedA.resolve();
-            await releaseA.promise;
-          } else {
-            startedB.resolve();
-            await releaseB.promise;
-          }
-          chat.status = 'done';
+          yield* settle(session, turn, { status: 'working' });
+          yield* Effect.promise(async () => {
+            if (selected.length === 1) {
+              startedA.resolve();
+              await releaseA.promise;
+            } else {
+              startedB.resolve();
+              await releaseB.promise;
+            }
+          });
           active--;
+          return yield* settle(session, turn, { status: 'done' });
         });
       const { stop } = yield* startScheduler({ routines, session, run });
       yield* TestClock.adjust('3 seconds');
@@ -254,7 +262,7 @@ describe('RoutineScheduler', () => {
       yield* stop;
       expect((yield* routines.history()).map((entry) => entry.status)).toEqual(['done', 'done']);
       expect(yield* logged('routine.dispatch_failed')).toEqual([]);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('closing the scope waits for the routine that is running', () =>
@@ -281,12 +289,11 @@ describe('RoutineScheduler', () => {
       });
       const started = signal();
       const release = signal();
-      const run = ({ chat }: TurnRequest) =>
+      const run = (turn: TurnRequest) =>
         Effect.promise(async () => {
           started.resolve();
           await release.promise;
-          chat.status = 'interrupted';
-        });
+        }).pipe(Effect.andThen(settle(session, turn, { status: 'interrupted' })));
       const { stop } = yield* startScheduler({ routines, session, run });
       yield* TestClock.adjust('3 seconds');
       yield* Effect.promise(() => started.promise);
@@ -297,7 +304,7 @@ describe('RoutineScheduler', () => {
       yield* Fiber.await(stopped);
       // The run is recorded as it ended, not left running.
       expect((yield* routines.history()).map((entry) => entry.status)).toEqual(['interrupted']);
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('the scheduler skips unchanged quiet intervals and stops after a usage limit', () =>
@@ -348,7 +355,7 @@ describe('RoutineScheduler', () => {
         questRevision: (state.questRevision ?? 0) + 1,
       }));
       const outcomes: Array<'quiet' | 'limit'> = ['quiet', 'quiet', 'quiet', 'limit'];
-      const limited = new Set<Chat>();
+      const limited = new Set<string>();
       let runs = 0;
       let claims = 0;
       const { stop } = yield* startScheduler({
@@ -358,18 +365,18 @@ describe('RoutineScheduler', () => {
         },
         session,
         // The turn runner classifies limits from error codes; the text may not say so.
-        usageLimited: (chat) => limited.has(chat),
-        run: ({ chat }) =>
-          Effect.sync(() => {
+        usageLimited: (chat) => limited.has(chat.id),
+        run: (turn) =>
+          Effect.suspend(() => {
             const outcome = outcomes[runs++];
             if (outcome === 'limit') {
-              chat.status = 'error';
-              chat.messages.push({ role: 'system', text: 'Private plan details' });
-              limited.add(chat);
-            } else {
-              chat.status = 'done';
-              chat.tipSkipped = true;
+              limited.add(turn.chat.id);
+              return settle(session, turn, {
+                status: 'error',
+                messages: [...turn.chat.messages, { role: 'system', text: 'Private plan details' }],
+              });
             }
+            return settle(session, turn, { status: 'done', tipSkipped: true });
           }),
       });
       // A minute passes without the character, so no tick dispatches; then the
@@ -419,6 +426,6 @@ describe('RoutineScheduler', () => {
       expect(claims).toBe(claimsBefore);
       expect(runs).toBe(4);
       yield* stop;
-    }).pipe(Effect.provide(bridgeLogging)),
+    }).pipe(Effect.provide(serverLogging)),
   );
 });

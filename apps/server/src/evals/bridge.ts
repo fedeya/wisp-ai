@@ -1,20 +1,19 @@
-// @effect-migrated allow=nodeIoImports: NodeHttpServer serves on a node:http server
+// @effect-migrated
 // Model bridge for agent evals (apps/agent/evals). It uses Wisp's own ChatGPT
 // sign-in and model proxy with a separate data folder, so eval sessions never
 // share or refresh the installed app's tokens. Game tools are eval stubs.
 // eval-bridge.ts runs it.
-import { createServer } from 'node:http';
 import os from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer';
 import { Config, Console, Effect, Layer, Option, Path, Schema } from 'effect';
 import { SecureRandom } from 'effect/crypto';
 import { Hex } from 'effect/encoding';
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http';
 import * as ChatGPTAuth from '#/auth';
 import * as HttpClient from '#/platform/http-client';
+import * as Loopback from '#/platform/loopback';
 import * as SecretVault from '#/platform/secret-vault';
-import { proxyChatGPT } from '../models/proxy.ts';
+import { proxyChatGPT, timingLayer } from '#/models';
 
 /** The eval bridge cannot sign in or serve; the message says why. */
 export class EvalBridgeError extends Schema.TaggedError<EvalBridgeError>()('EvalBridgeError', {
@@ -161,6 +160,8 @@ export const serve = Effect.fn('EvalBridge.serve')(function* () {
   }
   const effort = Option.getOrElse(yield* nonEmpty('WISP_EVAL_EFFORT'), () => 'medium');
   const token = Hex.encode(yield* random.randomBytes(24));
+  // The model timing lives as long as the bridge serves.
+  const timing = yield* Layer.build(timingLayer);
 
   const routes = yield* HttpRouter.toHttpEffect(
     Layer.mergeAll(
@@ -171,7 +172,7 @@ export const serve = Effect.fn('EvalBridge.serve')(function* () {
           contentType: 'application/json',
         }),
       ),
-      HttpRouter.add('POST', '/model/responses', modelResponses),
+      HttpRouter.add('POST', '/model/responses', Effect.provideContext(modelResponses, timing)),
       HttpRouter.add('*', '*', notAvailable),
     ),
   );
@@ -184,7 +185,7 @@ export const serve = Effect.fn('EvalBridge.serve')(function* () {
     return yield* routes;
   });
 
-  const server = yield* NodeHttpServer.make(() => createServer(), { host: '127.0.0.1', port: 0 });
+  const server = yield* Loopback.make({ port: 0 });
   yield* server.serve(app);
   if (server.address._tag === 'UnixPathAddress') {
     return yield* Effect.die('The eval bridge is not listening on a port');

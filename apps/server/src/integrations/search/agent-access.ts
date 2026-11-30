@@ -1,11 +1,12 @@
 // @effect-migrated
-import { Cause, Clock, Effect, Exit } from 'effect';
+import { Cause, Clock, Effect, Exit, Layer } from 'effect';
 import * as WebSearchPort from '@wisp/agent/contract/web-search';
 import type { WebSearchQuery } from '@wisp/protocol/search';
 import { CapabilitySettings } from '#/capabilities';
-import { SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
-import { agentCall, agentChat, requireEnabled, withinLimit } from '#/turns';
+import { agentCall, agentChat, requireEnabled, SessionState, withinLimit } from '#/session';
+import { defaultModel } from '#/chat';
+import type { Settings } from '#/settings';
 import { WebSearch } from './index.ts';
 
 interface Dependencies {
@@ -70,3 +71,12 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     }),
   });
 });
+
+/** The agent's web searches, for chats without model settings on the default model. */
+export const layer = Layer.effect(
+  WebSearchPort.Service,
+  Effect.gen(function* () {
+    const context = yield* Effect.context<Settings | SessionState>();
+    return yield* make({ defaultModel: Effect.provideContext(defaultModel, context) });
+  }),
+);

@@ -4,7 +4,7 @@ import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { adoptableKeys, characterName, type CharacterName } from '@wisp/protocol/character-key';
 import { SqlDatabase, type SqlOrm } from '@wisp/db/sql-database';
 import { chats, memoryScopes, metadata, panels, routineRuns, routines } from '@wisp/db/schema';
-import { adoptMemoryOwner } from '../memory/repo.ts';
+import { adoptMemoryOwner } from '#/memory';
 import type { CharacterProfile } from './context.ts';
 
 const storedKeys = Effect.fnUntraced(function* (db: SqlOrm) {
@@ -83,7 +83,7 @@ export const adoptCharacterKey = Effect.fn('CharacterKeys.adopt')(function* (
   return merged;
 });
 
-// GUID keys carry no name, so the bridge keeps the latest one for labels.
+// GUID keys carry no name, so the server keeps the latest one for labels.
 const namePrefix = 'character-name:';
 const decodeStoredName = Schema.decodeOption(Schema.fromJsonString(characterName));
 export function saveCharacterName(db: SqlOrm, key: string, name: CharacterName) {

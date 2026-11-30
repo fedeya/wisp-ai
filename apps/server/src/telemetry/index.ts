@@ -3,6 +3,8 @@ import { Layer } from 'effect';
 import * as PostHog from './posthog.ts';
 import { make, UsageTelemetry } from './usage.ts';
 
+export { modelFailureKinds } from './failure-kinds.ts';
+export type { ModelFailureKind } from './failure-kinds.ts';
 export { UsageTelemetry } from './usage.ts';
 export type {
   ChatErrorCode,

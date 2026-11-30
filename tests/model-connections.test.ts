@@ -9,8 +9,9 @@ import { SecretVault } from '@wisp/server/secret-vault';
 import { ChatGPTAuth, ChatGPTAuthError } from '@wisp/server/auth';
 import type { ChatGPTAuthStatus } from '@wisp/server/auth';
 import type { AccountModel } from '@wisp/server/session';
-import { connectionModel } from '@wisp/agent/connection-model';
-import type { ModelSend } from '@wisp/agent/connection-model';
+import { HostError } from '@wisp/agent/engine';
+import type { ModelSend } from '@wisp/agent/models';
+import { connectionModel } from '@wisp/agent/models';
 import {
   connectionDiscovery,
   connectionModelSlug,
@@ -131,23 +132,21 @@ const find = (manager: Manager, id: string) =>
  * Sends the agent SDK's model request through `forward`, as the agent server
  * does. The answer is read in full here, which the SDK cannot tell apart.
  */
-const promiseForward =
-  (manager: Manager, context: Context.Context<never>) =>
-  (id: string, path: string, body: string, headers: Headers) =>
-    Effect.runPromiseWith(context)(
-      manager.forward({ connection: id, path, body, headers: HttpHeaders.fromInput(headers) }).pipe(
-        Effect.flatMap((response) =>
-          Effect.map(
-            response.arrayBuffer,
-            (bytes) =>
-              new Response(bytes, {
-                status: response.status,
-                headers: Object.entries(response.headers),
-              }),
-          ),
+const hostForward =
+  (manager: Manager) => (id: string, path: string, body: string, headers: Headers) =>
+    manager.forward({ connection: id, path, body, headers: HttpHeaders.fromInput(headers) }).pipe(
+      Effect.flatMap((response) =>
+        Effect.map(
+          response.arrayBuffer,
+          (bytes) =>
+            new Response(bytes, {
+              status: response.status,
+              headers: Object.entries(response.headers),
+            }),
         ),
-        Effect.scoped,
       ),
+      Effect.scoped,
+      Effect.mapError((cause) => new HostError({ cause })),
     );
 
 const headersOf = (init: RequestInit | undefined) => new Headers(init?.headers);
@@ -932,12 +931,12 @@ layer(testLayer)('ModelConnections', (it) => {
   );
 
   it.effect.each(providerDefinitions)(
-    '$name native adapter reaches its permitted route with bridge-owned credentials',
+    '$name native adapter reaches its permitted route with server-owned credentials',
     (definition) => {
       let upstream: { url: string; headers: Headers; body: Record<string, unknown> } | undefined;
       return Effect.gen(function* () {
         const { manager } = yield* fixture();
-        const forward = promiseForward(manager, yield* Effect.context<never>());
+        const forward = hostForward(manager);
         const { id } = yield* save(manager, {
           provider: definition.id,
           name: definition.name,
@@ -946,15 +945,15 @@ layer(testLayer)('ModelConnections', (it) => {
           models: [{ id: definition.example, contextWindow: 32768 }],
         });
         // The agent sends its model requests to the host, which forwards them.
-        const send: ModelSend = async ({ path, headers, body }) => {
+        const send: ModelSend = ({ path, headers, body }) => {
           expect(path.startsWith('/model/connections/' + id + '/')).toBe(true);
           expect(headers.has('authorization')).toBe(false);
           expect(headers.has('x-api-key')).toBe(false);
           expect(headers.has('x-goog-api-key')).toBe(false);
           return forward(id, path.slice(('/model/connections/' + id).length), body, headers);
         };
-        const model = connectionModel(
-          {
+        const model = yield* connectionModel({
+          selected: {
             model: connectionModelSlug(id, definition.example),
             effort: 'provider-default',
             provider: definition.id,
@@ -963,8 +962,8 @@ layer(testLayer)('ModelConnections', (it) => {
             webSearchAvailable: true,
           },
           send,
-          async () => true,
-        );
+          webSearchEnabled: Effect.succeed(true),
+        });
         const failure = yield* Effect.flip(
           Effect.tryPromise(() =>
             model.doGenerate({
@@ -1225,7 +1224,7 @@ layer(testLayer)('ModelConnections', (it) => {
       let requests = 0;
       return Effect.gen(function* () {
         const { manager } = yield* fixture();
-        const forward = promiseForward(manager, yield* Effect.context<never>());
+        const forward = hostForward(manager);
         const { id } = yield* save(manager, {
           provider,
           name: 'Native',
@@ -1235,8 +1234,8 @@ layer(testLayer)('ModelConnections', (it) => {
         });
         const send: ModelSend = ({ path, headers, body }) =>
           forward(id, path.slice(('/model/connections/' + id).length), body, headers);
-        const model = connectionModel(
-          {
+        const model = yield* connectionModel({
+          selected: {
             model: connectionModelSlug(id, 'native-test'),
             effort: 'provider-default',
             connectionId: id,
@@ -1244,8 +1243,8 @@ layer(testLayer)('ModelConnections', (it) => {
             modelId: 'native-test',
           },
           send,
-          async () => true,
-        );
+          webSearchEnabled: Effect.succeed(true),
+        });
         const prompt = [
           { role: 'user' as const, content: [{ type: 'text' as const, text: 'Check.' }] },
         ];

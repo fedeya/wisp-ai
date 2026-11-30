@@ -3,7 +3,7 @@ import { Effect, Option, Predicate, Schema, Stream } from 'effect';
 import type { Duration } from 'effect';
 import { HttpClientRequest } from 'effect/http';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
-import { safeErrorMessage } from '@wisp/agent/contract/model-errors';
+import { safeErrorMessage } from '#/platform/errors';
 import { ChatGPTAuth } from '#/auth';
 
 const RESPONSES = 'https://api.openai.com/v1/responses';

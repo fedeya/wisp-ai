@@ -1,38 +1,52 @@
+// @effect-migrated
+import { Effect } from 'effect';
 import type * as Agent from '@wisp/agent/engine';
-import type { Chat } from '../chat/events.ts';
-import { withConversationHistory } from '../chat/context.ts';
+import { withConversationHistory } from '#/chat';
+import type { Chat } from '#/session';
 import { resetContextUsage } from '@wisp/agent/contract/context-usage';
 
-export type AgentEngine = Pick<ReturnType<typeof Agent.make>, 'newSessionId' | 'send' | 'end'>;
+export type AgentEngine = Pick<Agent.EngineRuntime, 'newSessionId' | 'send' | 'end'>;
 
 /**
- * Starts a turn on the chat's agent session, or a new one when the chat has
- * none (new, carried over from an older version, or reset after the provider
- * rejected a request). The turn carries the recent visible conversation; the
- * engine logs it only when the session has no log yet.
+ * The chat on its agent session, or on a new one when it has none (new,
+ * carried over from an older version, or reset after the provider rejected a
+ * request); a new session starts measuring the context again.
  */
-export function sendChatTurn(
-  engine: AgentEngine,
+export function withAgentSession(
+  engine: Pick<AgentEngine, 'newSessionId'>,
   chat: Chat,
-  input: Agent.TurnInput,
-  signal: AbortSignal,
-) {
-  const resumed = Boolean(chat.agentSession);
-  if (!resumed) {
-    resetContextUsage(chat);
-    chat.agentSession = engine.newSessionId();
+): Chat & { readonly agentSession: string } {
+  const { agentSession } = chat;
+  if (agentSession) {
+    return { ...chat, agentSession };
   }
-  return engine.send(
-    chat.agentSession!,
-    withConversationHistory(input, chat.messages),
-    signal,
-    chat.id,
-  );
+  // The agent's reset edits the usage it is given, so it gets a copy.
+  const reading = chat.usage ? { usage: { ...chat.usage } } : {};
+  resetContextUsage(reading);
+  return { ...chat, ...reading, agentSession: engine.newSessionId() };
 }
 
-/** Forgets a session's model history; failures only leave unused rows behind. */
-export function endSession(engine: Pick<AgentEngine, 'end'>, session: string | undefined) {
-  if (session) {
-    void engine.end(session).catch(() => {});
-  }
+/**
+ * A turn on the agent session `session` of the chat, as the engine streams it.
+ * The turn carries the recent visible conversation; the engine logs it only
+ * when the session has no log yet.
+ */
+export function sendChatTurn(
+  engine: Pick<AgentEngine, 'send'>,
+  chat: Chat,
+  session: string,
+  input: Agent.TurnInput,
+) {
+  return engine.send(session, withConversationHistory(input, chat.messages), chat.id);
 }
+
+/**
+ * Forgets a session's model history in a fiber of its own, which nothing
+ * waits for; failures only leave unused rows behind.
+ */
+export const endSession = (engine: Pick<AgentEngine, 'end'>, session: string | undefined) =>
+  session
+    ? engine
+        .end(session)
+        .pipe(Effect.ignore, Effect.forkDetach({ startImmediately: true }), Effect.asVoid)
+    : Effect.void;

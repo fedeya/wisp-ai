@@ -1,8 +1,6 @@
 // @effect-migrated
-import * as Everloot from '@wisp/agent/everloot';
-import * as McpConnection from '@wisp/agent/mcp-connection';
-import * as McpManager from '@wisp/agent/mcp-manager';
-import * as McpStorage from '@wisp/agent/mcp-storage';
+import { Everloot, McpConnection, McpManager } from '@wisp/agent/mcp';
+import * as McpStorage from '@wisp/agent/contract/mcp-storage';
 import { Effect, FileSystem, Layer, Path, Predicate, Schema } from 'effect';
 import type { SecureRandom } from 'effect/crypto';
 import type { PlatformError } from 'effect/PlatformError';

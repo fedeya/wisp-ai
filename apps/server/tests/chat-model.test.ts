@@ -1,6 +1,11 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
+import { Result } from 'effect';
 import { accountModel, chooseChatModel, resolveDefaultModel } from '../src/chat/chat-model.ts';
+
+/** The model chosen, or the rejection thrown, as the tests read it. */
+const choose = (...args: Parameters<typeof chooseChatModel>) =>
+  Result.getOrThrow(chooseChatModel(...args));
 
 test('account metadata controls models and supported efforts without inventing levels', () => {
   const model = accountModel({
@@ -18,19 +23,19 @@ test('account metadata controls models and supported efforts without inventing l
   });
   assert.deepEqual(model.efforts, ['low', 'medium', 'max', 'ultra']);
   assert.equal(model.contextWindow, 200000);
-  assert.deepEqual(chooseChatModel([model], 'test'), { model: 'test', effort: 'medium' });
-  assert.equal(chooseChatModel([model], 'test', 'ultra').effort, 'ultra');
-  assert.throws(() => chooseChatModel([model], 'test', 'high'), /supported effort/);
-  assert.throws(() => chooseChatModel([model], 'missing'), /not available/);
+  assert.deepEqual(choose([model], 'test'), { model: 'test', effort: 'medium' });
+  assert.equal(choose([model], 'test', 'ultra').effort, 'ultra');
+  assert.throws(() => choose([model], 'test', 'high'), /supported effort/);
+  assert.throws(() => choose([model], 'missing'), /not available/);
   const limited = accountModel({
     slug: 'limited',
     supported_reasoning_levels: [{ effort: 'low' }],
   });
-  assert.equal(chooseChatModel([limited], 'limited').effort, 'low');
-  assert.throws(() => chooseChatModel([limited], 'limited', 'medium'), /supported effort/);
+  assert.equal(choose([limited], 'limited').effort, 'low');
+  assert.throws(() => choose([limited], 'limited', 'medium'), /supported effort/);
   const unknown = accountModel({ slug: 'unknown' });
-  assert.equal(chooseChatModel([unknown], 'unknown').effort, 'provider-default');
-  assert.throws(() => chooseChatModel([unknown], 'unknown', 'high'), /supported effort/);
+  assert.equal(choose([unknown], 'unknown').effort, 'provider-default');
+  assert.throws(() => choose([unknown], 'unknown', 'high'), /supported effort/);
 });
 
 test('the default model follows the connected providers instead of one vendor', () => {

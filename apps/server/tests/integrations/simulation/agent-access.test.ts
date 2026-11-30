@@ -6,7 +6,7 @@ import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
 import * as SimulationAccess from '../../../src/integrations/simulation/agent-access.ts';
 import { Simulator } from '../../../src/integrations/simulation/simulator.ts';
-import { newChat } from '../../../src/chat/chat-lifecycle.ts';
+import { newChat } from '#/chat';
 import { sessionState } from '../../session-fixture.ts';
 
 const decode = Schema.decodeUnknownSync(simulationInput);

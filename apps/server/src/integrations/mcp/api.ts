@@ -1,10 +1,10 @@
 // @effect-migrated
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
-import { Service as McpManager } from '@wisp/agent/mcp-manager';
+import { McpManager } from '@wisp/agent/mcp';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
 import { CapabilitySettings } from '#/capabilities';
-import { refused } from '../../errors.ts';
+import { refused } from '#/platform/errors';
 import { McpCapabilities } from './mcp-capabilities.ts';
 
 /**
@@ -16,7 +16,7 @@ export const mcpHandlers = HttpApiBuilder.group(
   DesktopApi,
   'mcps',
   Effect.fnUntraced(function* (handlers) {
-    const mcpManager = yield* McpManager;
+    const mcpManager = yield* McpManager.Service;
     const mcpCapabilities = yield* McpCapabilities;
     const capabilitySettings = yield* CapabilitySettings;
     return handlers.handleAll({

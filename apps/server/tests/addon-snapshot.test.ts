@@ -9,8 +9,7 @@ import {
   type AddonSnapshotInputs,
 } from '../src/game/addon-snapshot.ts';
 import { initialSession } from '#/session';
-import type { AccountModel } from '#/session';
-import type { Chat } from '../src/chat/events.ts';
+import type { AccountModel, Chat } from '#/session';
 
 function routine(overrides: Partial<Routine> = {}): Routine {
   return {
@@ -105,6 +104,7 @@ test('shortens routine trigger and instruction text for the addon', () => {
     }),
   );
   const [projected] = snapshot.routines;
+  assert.ok(projected);
   assert.equal(projected.trigger.length, ROUTINE_TRIGGER_MAX_LENGTH);
   assert.equal(projected.instruction, 'x'.repeat(ROUTINE_INSTRUCTION_MAX_LENGTH));
   assert.deepEqual(Object.keys(projected), [

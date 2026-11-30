@@ -230,7 +230,7 @@ describe('Features', () => {
     }).pipe(Effect.provide(environment())),
   );
 
-  it.effect('bridges in one process keep their own overrides', () =>
+  it.effect('servers in one process keep their own overrides', () =>
     Effect.gen(function* () {
       const first = yield* openFeatures({});
       const second = yield* openFeatures({ features: { new_panel: false } });
