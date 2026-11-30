@@ -3,11 +3,11 @@ import { vi } from 'vitest';
 import { Effect, Schema } from 'effect';
 import { dungeonLootInput } from '../src/contract/game-inspection.ts';
 import { Service as Game, unavailableGameAccess } from '../src/contract/game.ts';
-import { dungeonLoot } from '../src/wisp/dungeon-loot.ts';
+import { bundledLoot, dungeonLoot, LootData } from '../src/wisp/dungeon-loot.ts';
 import generated from '../src/wisp/dungeon-loot.json' with { type: 'json' };
 import tool from '../src/wisp/tools/wow__dungeon_loot.ts';
 import type { InspectionResult } from '../src/contract/game-inspection-results.ts';
-import { arrayContaining, defined, first, objectContaining } from './support.ts';
+import { arrayContaining, defined, first, objectContaining, runTool } from './support.ts';
 
 type GearReading = InspectionResult<'gear_candidates'>;
 
@@ -19,9 +19,11 @@ it.effect('runs the loot tool against the catalog, asking GameAccess only for ra
         data: { items: args.itemIds.map((id) => ({ id, name: `Item ${id}` })) },
       }),
     );
-    const result = yield* tool
-      .execute({ instanceMapId: 389 }, { session: { id: 'turn' }, callId: 'loot' })
-      .pipe(Effect.provideService(Game, { ...unavailableGameAccess, readGearCandidates }));
+    const result = yield* runTool(
+      tool,
+      { instanceMapId: 389 },
+      { session: { id: 'turn' }, callId: 'loot' },
+    ).pipe(Effect.provideService(Game, { ...unavailableGameAccess, readGearCandidates }));
     expect(readGearCandidates).toHaveBeenCalledExactlyOnceWith('turn', {
       itemIds: arrayContaining([14149]),
       minRequiredLevel: 0,
@@ -393,4 +395,20 @@ describe('dungeon loot', () => {
       300,
     );
   });
+});
+
+describe('the bundled loot catalog', () => {
+  it.effect('decodes from its JSON import; a catalog of another shape does not', () =>
+    Effect.gen(function* () {
+      const catalog = yield* bundledLoot;
+      expect(catalog.data.instances.length).toBeGreaterThan(0);
+      const failure = yield* Effect.flip(
+        Schema.decodeUnknownEffect(LootData)({
+          generated: { note: 'test' },
+          data: { instances: [{ key: 'RFC', name: 1, kind: 'dungeon', bosses: [] }] },
+        }),
+      );
+      expect(failure._tag).toBe('SchemaError');
+    }),
+  );
 });

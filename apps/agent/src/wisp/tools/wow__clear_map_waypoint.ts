@@ -8,7 +8,7 @@ export default enabledTool(
     deferred: true,
     description:
       'Removes the waypoint last placed by Wisp, restoring the prior pin if there was one. Refuses to alter a waypoint the player has changed since then. Use when asked to undo/remove Wisp’s marker.',
-    inputSchema: effectToolInput(NoArgs, { layout: 'zod' }),
+    inputSchema: effectToolInput(NoArgs),
     label: {
       start: () => 'Removing map marker',
       complete: (_, output) =>
