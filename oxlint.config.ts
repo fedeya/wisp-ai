@@ -39,6 +39,24 @@ const effectRestrictedImports = {
   ],
 };
 
+// Every way to run an Effect from outside one; desktop components use none.
+const effectRuns = [
+  'runCallback',
+  'runCallbackWith',
+  'runFork',
+  'runForkWith',
+  'runPromise',
+  'runPromiseExit',
+  'runPromiseExitWith',
+  'runPromiseWith',
+  'runSync',
+  'runSyncExit',
+  'runSyncExitWith',
+  'runSyncWith',
+];
+const desktopRunMessage =
+  "Hand the Effect to the desktop store's runtime with useDesktopRun; see docs/effect-migration.md.";
+
 export default defineConfig({
   extends: [cloudflare],
   env: cloudflare.env,
@@ -132,6 +150,40 @@ export default defineConfig({
             paths: effectRestrictedImports.paths,
             patterns: [...effectRestrictedImports.patterns, serverBoundary],
           },
+        ],
+      },
+    },
+    {
+      // Desktop components hand their Effects to the desktop store's runtime
+      // (useDesktopRun) instead of running them: only the stores own a
+      // ManagedRuntime. The Updates and updater window stores are the two that
+      // live beside their components. An override replaces the rule's options,
+      // so this repeats the restrictions above.
+      files: ['apps/desktop/src/components/**', 'apps/desktop/src/routes/**'],
+      excludeFiles: [
+        'apps/desktop/src/components/updates/Updates/updates-store.ts',
+        'apps/desktop/src/components/updates/UpdaterWindow/updater-store.ts',
+        '**/*.test.{ts,tsx}',
+      ],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [
+              ...effectRestrictedImports.paths,
+              { name: 'effect', importNames: ['ManagedRuntime'], message: desktopRunMessage },
+              { name: 'effect/ManagedRuntime', message: desktopRunMessage },
+            ],
+            patterns: [...effectRestrictedImports.patterns, serverBoundary],
+          },
+        ],
+        'no-restricted-properties': [
+          'error',
+          ...effectRuns.map((property) => ({
+            object: 'Effect',
+            property,
+            message: desktopRunMessage,
+          })),
         ],
       },
     },
