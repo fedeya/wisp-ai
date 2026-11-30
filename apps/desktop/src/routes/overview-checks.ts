@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { desktopReadiness } from '../desktop-controller';
 
 export type Readiness = ReturnType<typeof desktopReadiness>;

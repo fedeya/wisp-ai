@@ -952,8 +952,8 @@ layer(testLayer)('ModelConnections', (it) => {
           expect(headers.has('x-goog-api-key')).toBe(false);
           return forward(id, path.slice(('/model/connections/' + id).length), body, headers);
         };
-        const model = yield* connectionModel(
-          {
+        const model = yield* connectionModel({
+          selected: {
             model: connectionModelSlug(id, definition.example),
             effort: 'provider-default',
             provider: definition.id,
@@ -962,8 +962,8 @@ layer(testLayer)('ModelConnections', (it) => {
             webSearchAvailable: true,
           },
           send,
-          Effect.succeed(true),
-        );
+          webSearchEnabled: Effect.succeed(true),
+        });
         const failure = yield* Effect.flip(
           Effect.tryPromise(() =>
             model.doGenerate({
@@ -1234,8 +1234,8 @@ layer(testLayer)('ModelConnections', (it) => {
         });
         const send: ModelSend = ({ path, headers, body }) =>
           forward(id, path.slice(('/model/connections/' + id).length), body, headers);
-        const model = yield* connectionModel(
-          {
+        const model = yield* connectionModel({
+          selected: {
             model: connectionModelSlug(id, 'native-test'),
             effort: 'provider-default',
             connectionId: id,
@@ -1243,8 +1243,8 @@ layer(testLayer)('ModelConnections', (it) => {
             modelId: 'native-test',
           },
           send,
-          Effect.succeed(true),
-        );
+          webSearchEnabled: Effect.succeed(true),
+        });
         const prompt = [
           { role: 'user' as const, content: [{ type: 'text' as const, text: 'Check.' }] },
         ];
