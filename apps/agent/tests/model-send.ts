@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { ModelRequest } from '../src/contract/agent-rpc.ts';
 import { HostError } from '../src/contract/errors.ts';
 import { connectionModel } from '../src/models/connection-model.ts';
-import type { ModelSend } from '../src/models/connection-model.ts';
+import type { ConnectionModelOptions, ModelSend } from '../src/models/connection-model.ts';
 
 /** The global `fetch`, which the tests stub to read what a model sends. */
 const post = (url: string, request: ModelRequest, signal: AbortSignal) =>
@@ -18,8 +18,8 @@ export const fetchSend =
     });
 
 /** A connection's model, made outside a fiber. */
-export const testModel = (...args: Parameters<typeof connectionModel>) =>
-  Effect.runSync(connectionModel(...args));
+export const testModel = (options: ConnectionModelOptions) =>
+  Effect.runSync(connectionModel(options));
 
 /** A web search switch that is always `enabled`. */
 export const searchEnabled = (enabled: boolean) => Effect.succeed(enabled);

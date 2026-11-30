@@ -7,7 +7,7 @@ export default enabledTool(
     deferred: true,
     description:
       'Discovers and reads live game CVars, registered AceConfig addon options, installed addons, keybindings and action bar contents. Use sections, addon, query or exact opaque IDs with pagination. Only registered/loaded options are discoverable. Missing settings require a Wisp integration, never source edits or guessing global variables. Bars and bindings are read-only.',
-    inputSchema: effectToolInput(settingsRead, { layout: 'zod' }),
+    inputSchema: effectToolInput(settingsRead),
     label: { start: () => 'Reading settings', complete: () => 'Read settings' },
     execute: (args, ctx) => runGame((game) => game.readSettings(ctx.session.id, args)),
   }),
