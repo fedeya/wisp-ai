@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Context, DateTime, Effect, Layer, Predicate, Ref, Schema } from 'effect';
+import { Context, DateTime, Duration, Effect, Layer, Predicate, Ref, Schema } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import type { HttpClientError } from 'effect/http';
 import type { DatabaseRequest } from './request.ts';
@@ -254,7 +254,12 @@ export const layer = Layer.effect(
           duration: REQUEST_TIMEOUT,
           orElse: () =>
             Effect.fail(
-              new DatabaseUnavailable({ message: 'The operation was aborted due to timeout' }),
+              new DatabaseUnavailable({
+                message:
+                  'TheWoWDB did not answer within ' +
+                  Duration.toSeconds(REQUEST_TIMEOUT) +
+                  ' seconds.',
+              }),
             ),
         }),
         Effect.catchTag('DatabaseUnavailable', (error) =>
