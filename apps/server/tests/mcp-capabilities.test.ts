@@ -118,6 +118,8 @@ const services = Effect.gen(function* () {
     events,
     next,
     failSwitch,
+    /** Whether `notes` is on in the manager now. */
+    notesOn: Ref.get(enabled),
   };
 });
 
@@ -179,6 +181,20 @@ describe('McpCapabilities', () => {
         expect(yield* next).toBe('save capabilities.json');
         expect(yield* next).toBe('switch notes false');
       }).pipe(Effect.provide(serverLogging)),
+  );
+
+  // As the Desktop's save does: the new catalog first, then the server's switch.
+  it.effect('leaves the server as a switch saved right after a catalog change says', () =>
+    Effect.gen(function* () {
+      const { mcp, settings, notesOn } = yield* services;
+      yield* mcp.refreshCatalog;
+      yield* mcp.setCapability('mcp:notes', false);
+      assert.equal(yield* settings.configured('mcp:notes'), false);
+      // Whatever the catalog change started has ended by now, with the new switch.
+      assert.equal(yield* notesOn, false);
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }));
+      assert.equal(yield* notesOn, false);
+    }),
   );
 
   it.effect('fails a switch that cannot be saved, and switches nothing', () =>
