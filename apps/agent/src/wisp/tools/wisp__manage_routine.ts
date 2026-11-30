@@ -20,7 +20,7 @@ export default enabledTool(
     label: { start: () => 'Managing routines', complete: () => 'Processed a routine request' },
     execute: (input, ctx) =>
       Effect.flatMap(Routines.Service, (routines) => routines.manage(ctx.session.id, input)).pipe(
-        hostDeadline(35_000),
+        hostDeadline("Wisp's routines", 35_000),
         Effect.mapError(hostToolError),
       ),
   }),
