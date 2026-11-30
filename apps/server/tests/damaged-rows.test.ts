@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { describe, expect, it } from '@effect/vitest';
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Option, Ref, Schema, Stream } from 'effect';
 import { TestClock } from 'effect/testing';
 import { panelContent } from '@wisp/agent/contract/panels';
 import { routineDefinition } from '@wisp/protocol/routines';
@@ -102,6 +102,39 @@ describe('damaged saved rows', () => {
           yield* routines.mutate('mage', { operation: 'remove', id: 'broken' });
           expect(yield* select(kept)).toEqual([]);
         }),
+      );
+    }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
+  );
+
+  it.effect('observe announces only the valid routines it marked pending', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* withStorage(
+        file,
+        Effect.gen(function* () {
+          const routines = yield* RoutineRepository;
+          yield* exec(damagedRoutine);
+          const heard = yield* Ref.make(0);
+          yield* routines.changes.pipe(
+            Stream.runForEach(() => Ref.update(heard, (n) => n + 1)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          const count = Effect.yieldNow.pipe(
+            Effect.repeat({ times: 3 }),
+            Effect.andThen(Ref.get(heard)),
+          );
+          // Only the damaged routine would match: nothing is written or announced.
+          yield* routines.observe('mage', { event: 'level_up', values: { level: 2 } });
+          expect(yield* count).toBe(0);
+          yield* routines.mutate('mage', { operation: 'save', routine: definition('review') });
+          expect(yield* count).toBe(1);
+          // The valid routine is marked and announced; the damaged one stays as it was.
+          yield* routines.observe('mage', { event: 'level_up', values: { level: 3 } });
+          expect(yield* count).toBe(2);
+          expect(yield* select(`SELECT content FROM routines WHERE id='broken'`)).toEqual([
+            { content: '{"cooldownSeconds":60,"once":false}' },
+          ]);
+        }).pipe(Effect.scoped),
       );
     }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
   );
