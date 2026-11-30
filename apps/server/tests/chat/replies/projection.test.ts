@@ -79,6 +79,15 @@ function fixture() {
     message(index: number) {
       return defined(this.chat.messages[index], `Expected a message at index ${index}`);
     },
+    /** The session as the events left it, reply previews included. */
+    get session() {
+      return Effect.runSync(session.get);
+    },
+    /** What the message at `index` shows, as its preview in the session says. */
+    shown(index: number) {
+      const message = this.message(index);
+      return replyContent(message, this.session.replyPreviews.get(this.chat.id)?.get(message));
+    },
     edit,
     push,
     projection,
@@ -94,6 +103,23 @@ function fixture() {
   };
 }
 
+it('keeps the published preview in the session, for each new version of its message', () => {
+  const f = fixture();
+  const before = f.session;
+  f.emit('content.delta', { partId: 'answer', kind: 'text', delta: 'Hola' });
+  // Publishing the preview stored a new session that holds it.
+  expect(f.session).not.toBe(before);
+  expect(f.session.replyPreviews.get(f.chat.id)?.get(f.message(0))).toMatchObject({
+    kind: 'shown',
+    message: { text: 'Hola' },
+  });
+  // Within the preview interval, a new version of the message keeps the published copy.
+  f.emit('content.delta', { partId: 'answer', kind: 'text', delta: ', mundo' });
+  expect(f.message(0).text).toBe('Hola, mundo');
+  expect(f.shown(0)?.text).toBe('Hola');
+  expect(f.session.replyPreviews.get(f.chat.id)?.size).toBe(1);
+});
+
 it('plain text streams directly, including Markdown and JSON examples, without an output protocol', () => {
   const f = fixture();
   f.emit('content.delta', {
@@ -101,11 +127,11 @@ it('plain text streams directly, including Markdown and JSON examples, without a
     kind: 'text',
     delta: 'Hola 🧙.\n```json\n{"type":"example"}\n```',
   });
-  expect(replyContent(f.message(0))?.text).toContain('Hola 🧙.');
-  expect(replyContent(f.message(0))?.text).toContain('{"type":"example"}');
+  expect(f.shown(0)?.text).toContain('Hola 🧙.');
+  expect(f.shown(0)?.text).toContain('{"type":"example"}');
   f.text('answer', 'Texto final autoritativo.');
   expect(f.chat.messages).toHaveLength(1);
-  expect(replyContent(f.message(0))?.text).toBe('Texto final autoritativo.');
+  expect(f.shown(0)?.text).toBe('Texto final autoritativo.');
 });
 
 it('Markdown and reference tokens reach Lua unchanged before and after late metadata', () => {
@@ -114,19 +140,19 @@ it('Markdown and reference tokens reach Lua unchanged before and after late meta
     '**[[ref:missing]]** `[[ref:code]]` ``tick ` [[ref:double]]``\n' +
     '~~~text\n[[ref:fenced]]\n~~~\n\\[[ref:escaped]] [[ref:late]] unfinished [[ref:';
   f.emit('content.delta', { partId: 'answer', kind: 'text', delta: source });
-  const before = defined(replyContent(f.message(0)));
+  const before = defined(f.shown(0));
   expect(before.text).toBe(source);
   expect(before.parts).toEqual([{ type: 'text', text: source }]);
   expect(before.references).toEqual({});
   f.request('refs');
   f.settle('refs', { references: { late: { kind: 'spell', id: 122, label: 'Nova' } } });
-  const linked = defined(replyContent(f.message(0)));
+  const linked = defined(f.shown(0));
   expect(linked.text).toBe(source);
   expect(linked.parts).toEqual(before.parts);
   expect(linked.references?.late).toMatchObject({ id: 122 });
   expect(before.references).toEqual({});
   f.text('answer', source);
-  expect(replyContent(f.message(0))).toMatchObject({ text: source, streaming: false });
+  expect(f.shown(0)).toMatchObject({ text: source, streaming: false });
   expect(f.message(0).text).toBe(source);
   expect(f.chat.activity).toEqual([]);
 });
@@ -148,14 +174,14 @@ it('text, a validated presentation and subsequent text form one ordered assistan
     { type: 'text', text: '\n\nDespués.' },
   ]);
   expect(f.message(0).ui).toEqual(panel.nodes);
-  expect(replyContent(f.message(0))).not.toHaveProperty('replyFormat');
+  expect(f.shown(0)).not.toHaveProperty('replyFormat');
 });
 
 it.effect('a comparison has live progress after prose without persisting a tool row', () =>
   Effect.gen(function* () {
     const f = fixture();
     f.edit((chat) => ({ ...chat, status: 'working' }));
-    const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
+    const state = () => ({ ...f.session, activeChat: f.chat.id });
     const rows = () => defined(first(projectChats(state()).chats).messages);
     f.text('before', 'I will compare the two setups.');
     f.emit('call.input', { callId: 'comparison', name: PRESENT_UI_TOOL, delta: '{"no' });
@@ -191,7 +217,7 @@ it.effect('a comparison has live progress after prose without persisting a tool 
 it('reference registration stays out of presentation progress', () => {
   const f = fixture();
   f.edit((chat) => ({ ...chat, status: 'working' }));
-  const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
+  const state = () => ({ ...f.session, activeChat: f.chat.id });
   f.text('before', 'Preparing the reply.');
   f.emit('call.input', { callId: 'refs', name: PRESENT_UI_TOOL, delta: '{"nodes":[],' });
   f.emit('call.requested', {
@@ -205,7 +231,7 @@ it('reference registration stays out of presentation progress', () => {
 it('a comparison starts showing progress after a streamed references field', () => {
   const f = fixture();
   f.edit((chat) => ({ ...chat, status: 'working' }));
-  const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
+  const state = () => ({ ...f.session, activeChat: f.chat.id });
   f.text('before', 'I will compare the two setups.');
   const references = Object.fromEntries(
     Array.from({ length: 45 }, (_, index) => [
@@ -259,7 +285,7 @@ it('invalid or failed presentations leave prose available without tool rows', ()
   expect(f.chat.activity).toEqual([]);
   expect(f.chat.messages).toHaveLength(1);
   expect(f.message(0).ui).toEqual([]);
-  expect(replyContent(f.message(0))?.text).toBe('Antes.\n\nDespués.');
+  expect(f.shown(0)?.text).toBe('Antes.\n\nDespués.');
 });
 
 it('updating a component preserves its first inline position and rejects identity changes', () => {
@@ -451,8 +477,8 @@ it.effect('late cross-message updates preserve ownership, newest values and repl
     expect(presentations).toHaveLength(1);
     expect(first(presentations).id).toBe('presentation-one');
     expect(first(presentations).ui).toEqual(fast.nodes);
-    expect(rebuildHistory(f.chat, f.events, 0)?.map(replyContent)).toEqual(
-      f.chat.messages.map(replyContent),
+    expect(rebuildHistory(f.chat, f.events, 0)?.map((message) => replyContent(message))).toEqual(
+      f.chat.messages.map((message) => replyContent(message)),
     );
   }),
 );
@@ -479,9 +505,9 @@ it('verified references register silently, resolve prose and cannot change meani
   const f = fixture();
   f.request('refs');
   f.settle('refs', { references: { nova: { kind: 'spell', id: 122, label: 'Nova' } } });
-  expect(replyContent(f.message(0))).toBeNull();
+  expect(f.shown(0)).toBeNull();
   f.text('answer', 'Usá [[ref:nova]]. `[[ref:example]]`');
-  expect(replyContent(f.message(0))?.text).toBe('Usá [[ref:nova]]. `[[ref:example]]`');
+  expect(f.shown(0)?.text).toBe('Usá [[ref:nova]]. `[[ref:example]]`');
   f.request('conflict');
   f.settle('conflict', { references: { nova: { kind: 'spell', id: 999, label: 'Wrong' } } });
   expect(f.message(0).references?.nova).toMatchObject({ id: 122 });
@@ -510,7 +536,9 @@ it.effect('acceptance waits for ordered events and publishes only a successful s
     f.text('after', 'Después.');
     expect(f.chat.messages.at(-1)?.parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
     const restored = rebuildHistory(f.chat, f.events, 0)!;
-    expect(restored.map(replyContent)).toEqual(f.chat.messages.map(replyContent));
+    expect(restored.map((message) => replyContent(message))).toEqual(
+      f.chat.messages.map((message) => replyContent(message)),
+    );
   }),
 );
 
@@ -753,7 +781,9 @@ it('the shared projection replays interleaved content, resetting reference keys 
   f.text('after', 'Después.');
   const replayed = rebuildHistory(f.chat, f.events, 0)!;
   expect(replayed).not.toBeNull();
-  expect(replayed.map(replyContent)).toEqual(f.chat.messages.map(replyContent));
+  expect(replayed.map((message) => replyContent(message))).toEqual(
+    f.chat.messages.map((message) => replyContent(message)),
+  );
   f.emit('turn.started', { turnId: 'next' });
   f.push({ role: 'user', text: 'Otra pregunta' });
   f.request('next-refs');

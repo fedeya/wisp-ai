@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from 'effect';
-import type { Chat } from './chat.ts';
+import type { Chat, Message } from './chat.ts';
 
 export {
   agentCall,
@@ -48,6 +48,28 @@ export interface RoutinePresence {
   readonly session: string;
 }
 
+/** A presentation the reply is still creating, shown as a progress row while the turn runs. */
+export interface PresentationProgress {
+  readonly id: string;
+  readonly label: string;
+}
+
+/**
+ * What a streaming reply message shows instead of its source: nothing yet, or
+ * a copy taken when its changes were last published. Previews are never
+ * saved; the message itself keeps its canonical text and parts in full.
+ */
+export type ReplyPreview =
+  | { readonly kind: 'hidden' }
+  | {
+      readonly kind: 'shown';
+      readonly message: Message;
+      readonly presentation: PresentationProgress | undefined;
+    };
+
+/** The previews of one chat's reply messages, by the message the chat holds. */
+export type ReplyPreviews = ReadonlyMap<Message, ReplyPreview>;
+
 /** What the server knows about the game session and its conversations. */
 export interface Session {
   /**
@@ -71,6 +93,8 @@ export interface Session {
   readonly capabilityError?: { readonly requestId?: string; readonly message: string };
   readonly routinePresence?: RoutinePresence;
   readonly deletedChatIds: ReadonlySet<string>;
+  /** The previews of the reply messages a turn streamed, by chat id. */
+  readonly replyPreviews: ReadonlyMap<string, ReplyPreviews>;
 }
 
 /** A session with `chats` and nothing else known yet. */
@@ -82,6 +106,7 @@ export const initialSession = (chats: readonly Chat[] = []): Session => ({
   modelCatalog: [],
   capabilityAcks: {},
   deletedChatIds: new Set(),
+  replyPreviews: new Map(),
 });
 
 /**
@@ -120,10 +145,19 @@ export class SessionState extends Context.Service<
     /** Replaces the chat `id` like `updateChat`, without telling the subscribers, as `stage` does. */
     readonly stageChat: (id: string, f: (chat: Chat) => Chat) => Effect.Effect<Option.Option<Chat>>;
     /**
-     * Tells the subscribers about the session as it is: what `stage` and
-     * `stageChat` stored, such as a packet's changes before the update that
-     * ends it, and the reply previews a turn published, which live beside the
-     * chats (`chat/replies/content.ts`) rather than in them.
+     * Replaces the chat `id` like `stageChat`, and its reply previews with what
+     * `previews` returns once `f` ran, in the same change. Nothing is stored
+     * for a chat the session does not have.
+     */
+    readonly stageReply: (
+      id: string,
+      f: (chat: Chat) => Chat,
+      previews: () => ReplyPreviews,
+    ) => Effect.Effect<Option.Option<Chat>>;
+    /**
+     * Tells the subscribers about the session as it is: what `stage`,
+     * `stageChat` and `stageReply` stored, such as a packet's changes before
+     * the update that ends it, or the reply previews a turn published.
      */
     readonly commit: Effect.Effect<void>;
   }
@@ -145,6 +179,24 @@ export const replaceChat = (
   }
   const next = f(current);
   return [Option.some(next), { ...session, chats: session.chats.with(index, next) }];
+};
+
+/**
+ * `session` with the reply previews of its chat `id` replaced by `previews`,
+ * and those of chats it no longer has dropped. A chat it does not have gets none.
+ */
+export const withReplyPreviews = (
+  session: Session,
+  id: string,
+  previews: ReplyPreviews,
+): Session => {
+  const kept = new Map(
+    [...session.replyPreviews].filter(([chat]) => session.chats.some((c) => c.id === chat)),
+  );
+  if (session.chats.some((chat) => chat.id === id)) {
+    kept.set(id, previews);
+  }
+  return { ...session, replyPreviews: kept };
 };
 
 /** A stored session, and whether storing it told the subscribers. */
@@ -181,6 +233,17 @@ export const make = Effect.fnUntraced(function* (initial: Session) {
       SubscriptionRef.update(ref, ({ session }): Stored => ({ session: f(session), told: false })),
     updateChat: editChat(true),
     stageChat: editChat(false),
+    stageReply: (id, f, previews) =>
+      SubscriptionRef.modify(ref, ({ session }): readonly [Option.Option<Chat>, Stored] => {
+        const [chat, next] = replaceChat(session, id, f);
+        return [
+          chat,
+          {
+            session: Option.isSome(chat) ? withReplyPreviews(next, id, previews()) : next,
+            told: false,
+          },
+        ];
+      }),
     commit: update((session) => session),
   });
 });

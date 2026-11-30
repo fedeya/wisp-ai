@@ -937,11 +937,12 @@ its description; it is added here, with a link to that PR, after the PR merges.
       and keep the connection state in a `SubscriptionRef`, so the catalog
       refreshes when connections change rather than after each account
       operation ([#371](https://github.com/fedeya/wisp-ai/pull/371)).
-- [ ] Reply previews: they live in the `WeakMap` beside the chats, so
+- [x] Reply previews: they live in the `WeakMap` beside the chats, so
       publishing one is a `commit` without a chat change, and every new version
       of a reply message has to carry its preview (`carryReplyPreview`). Keeping
       the preview in the session, or on the chat's view, would make every tell
-      follow a stored change ([#487](https://github.com/fedeya/wisp-ai/pull/487)).
+      follow a stored change ([#487](https://github.com/fedeya/wisp-ai/pull/487), done in [#544](https://github.com/fedeya/wisp-ai/pull/544)). `Session.replyPreviews`
+      holds them, stored with the chat by `SessionState.stageReply`.
 - [ ] The undo button's preview: after a settings action, "Undo changes"
       reached the reply's preview through an array the preview's shallow copy
       shared with the message. `reviseReplyMessage` adds it to the shown preview
