@@ -1,5 +1,5 @@
 // @effect-migrated
-import { Context, Effect, Option, Stream } from 'effect';
+import { Context, Effect, Layer, Option, Stream } from 'effect';
 import { Headers } from 'effect/http';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';
 import { HostError } from '@wisp/agent/engine';
@@ -9,7 +9,7 @@ import { WebSearch } from '#/integrations/search';
 import { SessionState } from '#/session';
 import { chooseChatModel } from '#/chat';
 import { ModelConnections } from './connections.ts';
-import type { ModelFailures } from './model-failures.ts';
+import { layer as timingLayer, ModelTiming } from './model-timing.ts';
 import { proxyModel } from './proxy.ts';
 
 /** A failure the agent reads as its cause's message, as the server's error text was. */
@@ -24,7 +24,7 @@ const bodiless = new Set([101, 204, 205, 304]);
  * model proxy, which adds the player's credentials. Model requests never leave
  * the process on their way to the proxy.
  */
-export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
+export const make = Effect.fnUntraced(function* () {
   const session = yield* SessionState;
   const connections = yield* ModelConnections;
   const capabilities = yield* CapabilitySettings;
@@ -33,7 +33,8 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
   const context = Context.pick(
     ModelConnections,
     ChatGPTAuth,
-  )(yield* Effect.context<ModelConnections | ChatGPTAuth>());
+    ModelTiming,
+  )(yield* Effect.context<ModelConnections | ChatGPTAuth | ModelTiming>());
 
   const selected = Effect.fnUntraced(function* (agentSession: string) {
     const { chats } = yield* session.get;
@@ -47,10 +48,9 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
     const models = yield* connections.models.pipe(
       Effect.catchTag('ChatGPTRequestError', (error) => Effect.fail(error.cause)),
     );
-    const chosen = yield* Effect.try({
-      try: () => chooseChatModel(models, settings.model, settings.effort),
-      catch: (error) => error,
-    });
+    const chosen = yield* Effect.fromResult(
+      chooseChatModel(models, settings.model, settings.effort),
+    );
     const selection = Option.getOrElse(yield* connections.selection(chosen.model), () => ({}));
     const webSearchAvailable =
       (yield* capabilities.enabled('tool:web_search')) &&
@@ -76,12 +76,10 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
       );
     }),
     send: Effect.fn('ModelHost.send')(function* ({ path, headers, body }) {
-      const reply = yield* proxyModel(
-        { path, headers: Headers.fromInput(headers), body },
-        failures,
-      ).pipe(
+      const reply = yield* proxyModel({ path, headers: Headers.fromInput(headers), body }).pipe(
         Effect.provideContext(context),
-        Effect.mapError((error) => new HostError({ cause: new Error(error.message) })),
+        // The agent reads the refusal's message; the turn runner reads its kind back from the turn's error.
+        Effect.mapError((error) => new HostError({ cause: error })),
       );
       if (bodiless.has(reply.status)) {
         // Draining the empty body releases the provider's response.
@@ -96,3 +94,6 @@ export const make = Effect.fnUntraced(function* (failures: ModelFailures) {
     }),
   });
 });
+
+/** The in-process agent's models. */
+export const layer = Layer.effect(ModelHost, make()).pipe(Layer.provide(timingLayer));

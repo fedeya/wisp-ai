@@ -75,8 +75,7 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
           expect(countRows(f.file, 'messages')).toBe(1);
           const [first] = loaded;
           if (!first) throw new Error('The chat loaded');
-          first.title = 'Saved in SQLite';
-          yield* store.save(loaded);
+          yield* store.save([{ ...first, title: 'Saved in SQLite' }, ...loaded.slice(1)]);
         }),
       );
       // A stale or corrupt JSON cannot replace the successfully imported database.
@@ -128,8 +127,10 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
         CREATE TRIGGER inject_failure BEFORE INSERT ON messages WHEN NEW.position = 1
         BEGIN SELECT RAISE(ABORT, 'injected failure'); END;`),
       );
-      const original = chat();
-      original.messages.push({ role: 'user', text: 'Second message' });
+      const original: Chat = {
+        ...chat(),
+        messages: [...chat().messages, { role: 'user', text: 'Second message' }],
+      };
       yield* fs.writeFileString(f.legacy, JSON.stringify([original]));
       const failed = yield* withChats(f.file, (store) => Effect.flip(store.load));
       expect(failed.message).toContain('preserved');
@@ -205,8 +206,7 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
           expect(first.activity.map(({ status }) => status)).not.toContain('running');
           // The first save captures its snapshot before the title changes.
           const saved = yield* Effect.forkChild(store.save(chats), { startImmediately: true });
-          first.title = 'Latest';
-          yield* store.save(chats);
+          yield* store.save([{ ...first, title: 'Latest' }, ...chats.slice(1)]);
           yield* Fiber.join(saved);
         }),
       );
@@ -217,25 +217,33 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
   it.effect('streaming writes update only changed messages and preserve other conversations', () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const chats = [chat(), chat('other')];
-      const [first] = chats;
-      if (!first) throw new Error('The chats exist');
+      const other = chat('other');
+      let first = chat();
+      const chats = () => [first, other];
+      /** Stores the next first chat, as each change of a chat does. */
+      const edit = (messages: (messages: Chat['messages']) => Chat['messages']) => {
+        first = { ...first, messages: messages(first.messages) };
+      };
       yield* withChats(f.file, (store) =>
         Effect.gen(function* () {
           yield* store.load;
-          yield* store.save(chats);
+          yield* store.save(chats());
           inspect(f.file, (db) =>
             db.exec(`CREATE TABLE changed_messages(chat_id TEXT);
             CREATE TRIGGER message_updates AFTER UPDATE ON messages
             BEGIN INSERT INTO changed_messages VALUES(NEW.chat_id); END;`),
           );
-          const [message] = first.messages;
-          if (message) message.text = 'Streaming update';
+          // A new message object with the edit, as a streamed reply's is.
+          edit((messages) =>
+            messages.map((message, index) =>
+              index === 0 ? { ...message, text: 'Streaming update' } : message,
+            ),
+          );
           // Two changes in the same second schedule one save, a second later.
-          yield* store.schedule(Effect.succeed(chats));
-          yield* store.schedule(Effect.succeed(chats));
+          yield* store.schedule(Effect.sync(chats));
+          yield* store.schedule(Effect.sync(chats));
           yield* TestClock.adjust('1 second');
-          yield* store.save(chats);
+          yield* store.save(chats());
           expect(
             inspect(f.file, (db) => db.prepare('SELECT * FROM changed_messages').all()),
           ).toEqual([{ chat_id: 'chat' }]);
@@ -245,10 +253,10 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
               (db) => db.prepare("SELECT revision FROM chats WHERE id = 'other'").get()?.revision,
             ),
           ).toBe(0);
-          first.messages.push({ role: 'user', text: 'Appended' });
-          yield* store.save(chats);
-          first.messages.splice(0, 1);
-          yield* store.save(chats);
+          edit((messages) => [...messages, { role: 'user', text: 'Appended' }]);
+          yield* store.save(chats());
+          edit((messages) => messages.slice(1));
+          yield* store.save(chats());
         }),
       );
       expect((yield* withChats(f.file, (store) => store.load))[0]?.messages).toEqual(
@@ -283,14 +291,14 @@ layer(NodeServices.layer)('ChatRepository', (it) => {
       yield* first.save([chat(), chat('other')]);
       const stale = yield* openChats(f.file);
       const old = yield* stale.load;
-      const latest = [chat(), chat('other')];
-      if (latest[0]) latest[0].title = 'Committed';
-      yield* first.save(latest);
+      yield* first.save([{ ...chat(), title: 'Committed' }, chat('other')]);
       const [oldFirst, oldSecond] = old;
       if (!oldFirst || !oldSecond) throw new Error('Both chats loaded');
-      oldSecond.title = 'Must roll back';
-      oldFirst.title = 'Stale';
-      expect((yield* Effect.flip(stale.save(old.reverse()))).message).toContain('another process');
+      const edited = [
+        { ...oldSecond, title: 'Must roll back' },
+        { ...oldFirst, title: 'Stale' },
+      ];
+      expect((yield* Effect.flip(stale.save(edited))).message).toContain('another process');
       const stored = yield* withChats(f.file, (store) => store.load);
       expect(stored[0]?.title).toBe('Committed');
       expect(stored[1]?.title).toBe('New conversation');

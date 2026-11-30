@@ -3,7 +3,7 @@ import { Clock, Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';
 import { SessionState } from '#/session';
-import { refused } from '../errors.ts';
+import { refused } from '#/platform/errors';
 import { PanelRepository } from './repo.ts';
 
 /** The Desktop API's panel actions: remove a saved panel, or show or hide it in game. */

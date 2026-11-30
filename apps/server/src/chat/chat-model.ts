@@ -1,12 +1,21 @@
+// @effect-migrated
+import { Result, Schema } from 'effect';
 import type { AccountModel } from '#/session';
 
 export interface ChatModel {
   model: string;
   effort: string;
 }
+
+/** The model or effort a chat asked for is not one the player's providers offer. */
+export class ModelChoiceRejected extends Schema.TaggedError<ModelChoiceRejected>()(
+  'ModelChoiceRejected',
+  { message: Schema.String },
+) {}
+
 const efforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 export interface AccountModelInput {
-  slug?: string;
+  slug: string;
   display_name?: string;
   supported_reasoning_levels?: { effort?: string }[];
   default_reasoning_level?: string;
@@ -16,28 +25,39 @@ export function accountModel(input: AccountModelInput): AccountModel {
   const supported = (input.supported_reasoning_levels || [])
     .map((level) => level.effort)
     .filter((effort): effort is string => typeof effort === 'string' && efforts.has(effort));
+  const contextWindow = input.context_window;
   return {
-    slug: input.slug!,
-    displayName: input.display_name || input.slug!,
+    slug: input.slug,
+    displayName: input.display_name || input.slug,
     efforts: [...new Set(supported)],
     defaultEffort:
       input.default_reasoning_level && supported.includes(input.default_reasoning_level)
         ? input.default_reasoning_level
         : supported[0],
     contextWindow:
-      Number.isFinite(input.context_window) && input.context_window! > 0
-        ? input.context_window
+      contextWindow !== undefined && Number.isFinite(contextWindow) && contextWindow > 0
+        ? contextWindow
         : undefined,
   };
 }
+
+const unsupportedEffort = new ModelChoiceRejected({
+  message: 'Choose a supported effort for this model.',
+});
+
+/** The model and effort a chat runs on, if the catalog offers them. */
 export function chooseChatModel(
   models: readonly AccountModel[],
   model: string,
   effort?: string,
-): ChatModel {
+): Result.Result<ChatModel, ModelChoiceRejected> {
   const entry = models.find((entry) => entry.slug === model);
   if (!entry) {
-    throw Error('This model is not available. Choose a connected provider in Wisp > Connections.');
+    return Result.fail(
+      new ModelChoiceRejected({
+        message: 'This model is not available. Choose a connected provider in Wisp > Connections.',
+      }),
+    );
   }
   const chosen =
     effort ??
@@ -48,16 +68,16 @@ export function chooseChatModel(
         : entry.defaultEffort) ??
     'provider-default';
   if (chosen !== 'provider-default' && !entry.efforts.includes(chosen)) {
-    throw Error('Choose a supported effort for this model.');
+    return Result.fail(unsupportedEffort);
   }
   if (
     chosen === 'provider-default' &&
     entry.efforts.length &&
     !entry.efforts.includes('provider-default')
   ) {
-    throw Error('Choose a supported effort for this model.');
+    return Result.fail(unsupportedEffort);
   }
-  return { model, effort: chosen };
+  return Result.succeed({ model, effort: chosen });
 }
 /**
  * The model for new chats: the saved choice while the catalog offers it, else
@@ -69,6 +89,7 @@ export function resolveDefaultModel(
   saved: string | undefined,
   models: readonly AccountModel[],
 ): string {
-  if (!models.length || models.some((m) => m.slug === saved)) return saved || '';
-  return models[0]!.slug;
+  const [first] = models;
+  if (!first || models.some((m) => m.slug === saved)) return saved || '';
+  return first.slug;
 }

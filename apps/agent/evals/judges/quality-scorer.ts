@@ -7,7 +7,6 @@ import type { JudgeHarnessInput, ToolCall } from 'vitest-evals';
 import { Effect, Record, Schema } from 'effect';
 import { IntBetween } from '../../src/contract/tool-inputs.ts';
 import { connectionModel } from '../../src/models/connection-model.ts';
-import { hostSend } from '../../src/models/session-models.ts';
 import { evalModelHost } from '../runtime/model-host.ts';
 import { effectToolInput } from '@wisp/agent/tool';
 import type { WispInput } from '../runtime/harness.ts';
@@ -37,17 +36,19 @@ const keys = Record.keys(criteria);
 const score = IntBetween(0, 2);
 const grades = Schema.Struct({ ...Record.map(criteria, () => score), notes: Schema.String });
 // The judge's structured output, with the JSON Schema zod wrote for it.
-const gradesOutput = effectToolInput(grades, { layout: 'zod' });
+const gradesOutput = effectToolInput(grades);
 const decodeGrades = Schema.decodeUnknownSync(grades);
 
 /** The judge: the eval model through the eval bridge, at the grading effort. */
 export function judgeModel(origin: string, token: string, model: string) {
   const effort = process.env.WISP_GRADE_EFFORT || 'medium';
   return wrapLanguageModel({
-    model: connectionModel(
-      { model, effort },
-      hostSend(evalModelHost({ origin, token }), Effect.runPromise),
-      async () => false,
+    model: Effect.runSync(
+      connectionModel({
+        selected: { model, effort },
+        send: evalModelHost({ origin, token }).send,
+        webSearchEnabled: Effect.succeed(false),
+      }),
     ),
     middleware: {
       specificationVersion: 'v4',

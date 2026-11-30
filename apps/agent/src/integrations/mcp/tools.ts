@@ -48,8 +48,10 @@ const toolSources = Effect.fnUntraced(function* (manager: McpManager.Interface) 
 
 function allowedBy(capabilities: CapabilitySnapshot) {
   return (server: string, tool?: string) =>
-    capabilities.enabled('mcp:' + server) &&
-    (tool === undefined || !capabilities.disabledMcpTools(server).includes(tool));
+    Effect.succeed(
+      capabilities.enabled('mcp:' + server) &&
+        (tool === undefined || !capabilities.disabledMcpTools(server).includes(tool)),
+    );
 }
 
 const isProperties = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
@@ -85,9 +87,23 @@ export class Mcp extends Context.Service<
 
 /** The host's rules for the current turn. */
 export interface McpPolicy {
-  readonly allowed: (server: string, tool?: string) => boolean;
-  readonly readOnly: (session: string) => boolean;
+  /** Whether the server, or one of its tools, may be used now. */
+  readonly allowed: (server: string, tool?: string) => Effect.Effect<boolean>;
+  /** Whether the session may only call tools the server marks read-only. */
+  readonly readOnly: (session: string) => Effect.Effect<boolean>;
 }
+
+/** Whether any of `names` is allowed, asking in order until one is. */
+const anyAllowed = Effect.fnUntraced(function* (
+  allowed: McpPolicy['allowed'],
+  server: string,
+  names: readonly string[],
+) {
+  for (const name of names) {
+    if (yield* allowed(server, name)) return true;
+  }
+  return false;
+});
 
 const make = (policy?: McpPolicy) =>
   Layer.effect(
@@ -103,10 +119,10 @@ const make = (policy?: McpPolicy) =>
         const allowed = policy?.allowed ?? allowedBy(capabilities);
         const result: McpTool[] = [];
         for (const { server, toolGroups, trustedReadOnly } of yield* toolSources(manager)) {
-          const enabledSources = toolGroups.filter(
-            ({ allow }) => !allow || allow.some((name) => allowed(server, name)),
+          const enabledSources = yield* Effect.filter(toolGroups, ({ allow }) =>
+            allow ? anyAllowed(allowed, server, allow) : Effect.succeed(true),
           );
-          if (!allowed(server) || !enabledSources.length) continue;
+          if (!(yield* allowed(server)) || !enabledSources.length) continue;
           const listed = yield* manager.discover(server).pipe(
             Effect.catch((error) =>
               Effect.logWarning('MCP connection unavailable').pipe(
@@ -120,12 +136,13 @@ const make = (policy?: McpPolicy) =>
             ),
           );
           if (!listed) continue;
-          const readOnly = !trustedReadOnly && policy?.readOnly(session);
+          const readOnly =
+            !trustedReadOnly && policy !== undefined && (yield* policy.readOnly(session));
           for (const { namespace, description, allow, provided } of enabledSources) {
             for (const tool of listed) {
               if (
                 (allow && !allow.includes(tool.name)) ||
-                !allowed(server, tool.name) ||
+                !(yield* allowed(server, tool.name)) ||
                 (readOnly && tool.annotations?.readOnlyHint !== true)
               ) {
                 continue;
@@ -136,21 +153,24 @@ const make = (policy?: McpPolicy) =>
                 inputSchema: withoutProvided(tool.inputSchema, provided),
                 call: Effect.fnUntraced(function* (input: Record<string, unknown>) {
                   const mayCall = policy?.allowed ?? allowedBy(yield* settings.read);
-                  if (!mayCall(server, tool.name)) {
+                  if (!(yield* mayCall(server, tool.name))) {
                     return yield* new HostError({ cause: Error('MCP tool disabled') });
                   }
                   return yield* manager
-                    .call(server, tool.name, { ...input, ...provided }, (current) => {
-                      if (!mayCall(server, tool.name)) return 'MCP tool disabled';
-                      if (
-                        !trustedReadOnly &&
-                        policy?.readOnly(session) &&
-                        current.annotations?.readOnlyHint !== true
-                      ) {
-                        return 'Only explicitly read-only MCP tools are available during automatic advice';
-                      }
-                      return undefined;
-                    })
+                    .call(server, tool.name, { ...input, ...provided }, (current) =>
+                      Effect.gen(function* () {
+                        if (!(yield* mayCall(server, tool.name))) return 'MCP tool disabled';
+                        if (
+                          !trustedReadOnly &&
+                          policy &&
+                          (yield* policy.readOnly(session)) &&
+                          current.annotations?.readOnlyHint !== true
+                        ) {
+                          return 'Only explicitly read-only MCP tools are available during automatic advice';
+                        }
+                        return undefined;
+                      }),
+                    )
                     .pipe(Effect.mapError((cause) => new HostError({ cause })));
                 }),
               });

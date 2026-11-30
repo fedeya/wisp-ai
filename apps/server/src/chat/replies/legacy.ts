@@ -175,7 +175,7 @@ export class LegacyReplyStream {
     this.text += delta;
     const last = this.parts.at(-1);
     if (last?.type === 'text') {
-      last.text += delta;
+      this.parts[this.parts.length - 1] = { type: 'text', text: last.text + delta };
     } else if (delta) {
       this.parts.push({ type: 'text', text: delta });
     }

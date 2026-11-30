@@ -2,8 +2,8 @@
 import { Effect } from 'effect';
 import { SessionState } from '#/session';
 import { CharacterKeys } from './character-keys.ts';
-import { errorMessage } from '../errors.ts';
-import type { PanelRepository } from '../panels/repo.ts';
+import { errorMessage } from '#/platform/errors';
+import type { PanelRepository } from '#/panels';
 import type { CharacterProfile } from './context.ts';
 
 interface CharacterAdoptionDependencies {
@@ -33,18 +33,21 @@ export const createCharacterAdoption = Effect.fnUntraced(function* (
       session.get.pipe(Effect.map(({ chats }) => chats.map((chat) => chat.characterKey))),
     );
     seen.set(character.key, label);
-    for (const chat of (yield* session.get).chats) {
-      if (chat.characterKey && merged.includes(chat.characterKey)) {
-        chat.characterKey = character.key;
-      }
-    }
+    // Staged, so the chats moved and the panels refreshed reach the subscribers together.
+    yield* session.stage((state) => ({
+      ...state,
+      chats: state.chats.map((chat) =>
+        chat.characterKey && merged.includes(chat.characterKey)
+          ? { ...chat, characterKey: character.key }
+          : chat,
+      ),
+    }));
     if (merged.length) {
       yield* deps.panels.refresh;
       yield* Effect.logInfo('Saved character data moved to its GUID key').pipe(
         Effect.annotateLogs({ event: 'character.keys_merged', count: merged.length }),
       );
     }
-    // The chats were edited in place.
     yield* session.commit;
   }, Effect.uninterruptible);
   const logFailure = (error: unknown) =>

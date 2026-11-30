@@ -24,10 +24,11 @@ import {
   messages as messageTable,
   metadata,
 } from '@wisp/db/schema';
-import { chatSchema, type Chat, type Message } from '#/session';
+import { Chat } from '#/session';
+import type { Message } from '#/session';
 import { cancelRunningCalls } from './chat-lifecycle.ts';
 import { isEmptyDraft } from './sessions.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 
 type ChatRow = typeof chatTable.$inferSelect;
 type MessageRow = typeof messageTable.$inferSelect;
@@ -118,7 +119,8 @@ const sameRow = <T extends Record<string, unknown>>(a: T, b: T) => {
 };
 
 /** Every chat in a parsed `chats.json` or read from rows satisfies the chat schema. */
-const isChat = (value: unknown): value is Chat => chatSchema.safeParse(value).success;
+/** Whether `value` matches the chat schema; the value itself is kept, unknown fields included. */
+const isChat = Schema.is(Chat);
 
 // The tables' checks keep these columns JSON objects or JSON values.
 const decodeObject = Schema.decodeEffect(
@@ -527,10 +529,7 @@ const make = Effect.fnUntraced(function* (options: ChatRepositoryOptions) {
           usage: chat.usage ? { ...chat.usage, compacting: false } : undefined,
         };
         // The turn died with the previous server, and so did its calls.
-        if (restored.status === 'interrupted') {
-          cancelRunningCalls(restored);
-        }
-        return restored;
+        return restored.status === 'interrupted' ? cancelRunningCalls(restored) : restored;
       });
   });
 

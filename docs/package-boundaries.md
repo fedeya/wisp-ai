@@ -69,18 +69,19 @@ provides the operation the tool needs. The tool decides how to use the result.
 The agent asks through ports, services its host provides:
 [`Game.Service`](../apps/agent/src/contract/game.ts) for live game access, and
 the [tool ports](../apps/agent/src/contract/tool-ports.ts) in `contract/` for
-panels, routines, simulations, the game database, web search, presentations
-and titles. The server implements them in process, and an eval supplies its
+panels, routines, simulations, web search, presentations and titles. The server implements them in process, and an eval supplies its
 own. Before adding a port, check whether the work belongs in the agent in the
 first place.
 
 - [`wow__dungeon_loot`](../apps/agent/src/wisp/tools/wow__dungeon_loot.ts)
   already does this: the agent selects drops from its bundled AtlasLoot data
   and builds the answer, asking `Game.Service` for the live item and equipment
-  reading. An external catalog lookup, if needed, could also run in the agent.
+  reading.
+- [TheWoWDB](../apps/agent/src/integrations/thewowdb/thewowdb.ts) lookups run in
+  the agent: the catalog is public, so they need no session or host credential.
 - [`wow__item_sources`](../apps/agent/src/wisp/tools/wow__item_sources.ts) is a
   candidate for the same split. Today the server
-  [combines Everloot relations with in-game names and prices](../apps/server/src/integrations/item-sources.ts).
+  [combines Everloot relations with in-game names and prices](../apps/server/src/integrations/everloot/item-sources.ts).
   The agent can own that composition while the host continues to enforce
   access to the active game session and the enabled integrations.
 

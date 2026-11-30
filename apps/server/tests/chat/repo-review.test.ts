@@ -74,8 +74,11 @@ layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
             expect(chat.title).toBe('Original');
             expect(chat.agentSession).toBe('old-session');
             expect(message.text).toBe('Original message');
-            message.text = 'Edit based on the old snapshot';
-            const stale = yield* Effect.flip(reader.save(loaded));
+            const edited = {
+              ...chat,
+              messages: [{ ...message, text: 'Edit based on the old snapshot' }],
+            };
+            const stale = yield* Effect.flip(reader.save([edited, ...loaded.slice(1)]));
             expect(stale.message).toContain('another process');
           }),
         );

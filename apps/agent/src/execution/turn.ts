@@ -50,7 +50,7 @@ export const runTurn = Effect.fn('AgentEngine.turn')(function* (
   const selected = yield* models.selected(session);
   yield* history.begin(session, { chatId, model: selected.model });
   const tools = yield* toolbox.tools(session);
-  const model = models.model(session, selected, true);
+  const model = yield* models.model(session, selected, true);
   yield* emit({ type: 'turn.started', data: {} });
   // The player's input, as replayable history consumes it (rebuildHistory).
   yield* emit({

@@ -6,6 +6,7 @@ import { Effect, FileSystem } from 'effect';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';
+import type { Chat, Message } from '#/session';
 import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { applyEvent } from '../src/chat/events.ts';
 import { openChats, temporaryDatabase, withChats } from './storage-fixture.ts';
@@ -27,10 +28,9 @@ layer(NodeServices.layer)('reply persistence', (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const f = yield* fixture;
-        const chat = newChat('tables', 'game');
         const text =
           'Antes.\n\n| Hueco | Lo que llevás | Qué buscar | Qué ganarías |\n|---|---|---|---|\n| Guantes | [[ref:gloves]] | Guantes de lana | +2 Intelecto |\n\nDespués.';
-        chat.messages.push({
+        const saved: Message = {
           id: 'saved-reply',
           role: 'assistant',
           text,
@@ -38,7 +38,8 @@ layer(NodeServices.layer)('reply persistence', (it) => {
           references: { gloves: { kind: 'item', id: 100, label: 'Guantes' } },
           ui: [],
           parts: [{ type: 'text', text }],
-        });
+        };
+        const chat: Chat = { ...newChat('tables', 'game'), messages: [saved] };
         const original = JSON.stringify([chat]);
         yield* fs.writeFileString(f.legacy, original);
         const store = yield* openChats(f.file);
@@ -65,18 +66,20 @@ layer(NodeServices.layer)('reply persistence', (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const f = yield* fixture;
-        const chat = newChat('legacy', 'game');
         const text = '| Pieza | Estado |\n|---|---|\n| Toga | Equipada |\n';
-        chat.messages.push(
-          { role: 'user', text },
-          { role: 'tool', text },
-          { role: 'assistant', text, streaming: true },
-          {
-            role: 'assistant',
-            text,
-            ui: [{ id: 'existing', kind: 'stat', label: 'DPS', value: '1' }],
-          },
-        );
+        const chat: Chat = {
+          ...newChat('legacy', 'game'),
+          messages: [
+            { role: 'user', text },
+            { role: 'tool', text },
+            { role: 'assistant', text, streaming: true },
+            {
+              role: 'assistant',
+              text,
+              ui: [{ id: 'existing', kind: 'stat', label: 'DPS', value: '1' }],
+            },
+          ],
+        };
         yield* fs.writeFileString(f.legacy, JSON.stringify([chat]));
         const restored = yield* f.reload;
         const state = { ...initialSession(restored), activeChat: chat.id };
@@ -95,9 +98,11 @@ layer(NodeServices.layer)('reply persistence', (it) => {
         const f = yield* fixture;
         const store = yield* openChats(f.file);
         yield* store.load;
-        const chat = newChat('raw', 'game'),
-          raw = '{"type":"text_delta","text":"unfinished source 🧙';
-        chat.messages.push({ role: 'assistant', text: '', rawReply: raw });
+        const raw = '{"type":"text_delta","text":"unfinished source 🧙';
+        const chat: Chat = {
+          ...newChat('raw', 'game'),
+          messages: [{ role: 'assistant', text: '', rawReply: raw }],
+        };
         expect(chat.messages[0]?.rawReply).toBe(raw);
         expect(chat.messages[0]?.role).toBe('assistant');
         expect(chat.messages[0]?.text).toBe('');
@@ -130,11 +135,11 @@ layer(NodeServices.layer)('reply persistence', (it) => {
         const f = yield* fixture;
         const store = yield* openChats(f.file);
         yield* store.load;
-        const chat = newChat('interleaved', 'game');
-        chat.status = 'working';
+        let chat: Chat = { ...newChat('interleaved', 'game'), status: 'working' };
         const projection = new ReplyProjection();
-        const emit = (type: string, data: Record<string, unknown>) =>
-          applyEvent(chat, { type, data }, projection);
+        const emit = (type: string, data: Record<string, unknown>) => {
+          chat = applyEvent(chat, { type, data }, projection, 0).chat;
+        };
         emit('content.completed', { partId: 'before', kind: 'text', value: 'Antes.\n\n' });
         emit('call.requested', {
           callId: 'panel',
@@ -183,27 +188,29 @@ layer(NodeServices.layer)('reply persistence', (it) => {
         const f = yield* fixture;
         const store = yield* openChats(f.file);
         yield* store.load;
-        const chat = newChat('raw', 'game'),
-          projection = new ReplyProjection();
+        let chat = newChat('raw', 'game');
+        const projection = new ReplyProjection();
         const raw = 'Texto '.repeat(5000) + 'fin 😀';
-        applyEvent(
+        chat = applyEvent(
           chat,
           {
             type: 'content.delta',
             data: { partId: 'answer', kind: 'text', delta: raw.slice(0, 15000) },
           },
           projection,
-        );
+          0,
+        ).chat;
         expect(chat.messages[0]?.text).toBe(raw.slice(0, 15000));
         yield* store.save([chat]);
         const interrupted = yield* f.reload;
         expect(interrupted[0]?.messages[0]?.text).toBe(raw.slice(0, 15000));
         expect(interrupted[0]?.messages[0]?.streaming).toBe(false);
-        applyEvent(
+        chat = applyEvent(
           chat,
           { type: 'content.completed', data: { partId: 'answer', kind: 'text', value: raw } },
           projection,
-        );
+          0,
+        ).chat;
         yield* store.save([chat]);
         const restored = yield* f.reload,
           state = { ...initialSession(restored), activeChat: chat.id };

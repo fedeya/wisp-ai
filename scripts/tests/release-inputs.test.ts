@@ -72,7 +72,7 @@ it.each([
   'pnpm-workspace.yaml',
   'tsconfig.base.json',
   'apps/desktop/src-tauri/Cargo.lock',
-  'apps/server/src/runtime.ts',
+  'apps/server/src/server.ts',
   'apps/agent/src/wisp/instructions.md',
   'apps/agent/src/wisp/skills/example/SKILL.md',
   'addon/WispAI/Core.lua',

@@ -1,22 +1,14 @@
-import { z } from 'zod';
-import { Result, Schema } from 'effect';
+// @effect-migrated
+import { Schema } from 'effect';
 import { uiNode } from '@wisp/agent/contract/ui-schema';
 import { referenceSchema } from '@wisp/agent/contract/rich-reference';
 
-/**
- * A contract schema inside this zod schema until chats move to Schema: it
- * decodes the value as the zod schema it replaced did, and reports its error.
- */
-function fromSchema<A>(schema: Schema.Decoder<A>) {
-  const decode = Schema.decodeUnknownResult(schema);
-  return z.unknown().transform((value, ctx): A => {
-    const result = decode(value);
-    if (Result.isSuccess(result)) return result.success;
-    ctx.addIssue({ code: 'custom', message: result.failure.message });
-    return z.NEVER;
-  });
-}
-export const chatStatus = z.enum([
+// A chat is a value: whatever changes one stores a new chat in `SessionState`.
+
+/** A count the chat keeps: a finite number that is not negative. */
+const Count = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const ChatStatus = Schema.Literals([
   'idle',
   'working',
   'interrupted',
@@ -25,76 +17,83 @@ export const chatStatus = z.enum([
   'done',
   'error',
 ]);
-const activity = z.object({
-  id: z.string(),
-  name: z.string(),
-  label: z.string(),
-  status: z.string(),
-  detail: z.string().optional(),
+export type ChatStatus = typeof ChatStatus.Type;
+
+/** A tool call of the chat's turn, as the player sees it. */
+export const Activity = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  label: Schema.String,
+  status: Schema.String,
+  detail: Schema.optional(Schema.String),
 });
-export const chatSchema = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  owner: z.string(),
-  status: chatStatus,
-  messages: z.array(
-    z.object({
-      id: z.string().optional(),
-      role: z.enum(['user', 'assistant', 'system', 'tool']),
-      text: z.string(),
-      // System notices the addon can show in the game's language; `text` stays the fallback.
-      notice: z.enum(['noProvider']).optional(),
-      // Exact final-answer source, independent of parser/display limits. Never reasoning.
-      rawReply: z.string().optional(),
-      replyFormat: z.literal('text').optional(),
-      tool: activity
-        .extend({ inputPreview: z.string().optional(), resultPreview: z.string().optional() })
-        .optional(),
-      phase: z.string().optional(),
-      references: z.record(z.string(), fromSchema(referenceSchema)).optional(),
-      ui: z.array(fromSchema(uiNode)).optional(),
-      parts: z
-        .array(
-          z.discriminatedUnion('type', [
-            z.object({ type: z.literal('text'), text: z.string() }),
-            z.object({ type: z.literal('ui'), id: z.string() }),
-          ]),
-        )
-        .optional(),
-      streaming: z.boolean().optional(),
+export type Activity = typeof Activity.Type;
+
+/** A part of a reply message: its text, or a UI component it shows there. */
+export const ReplyPart = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('text'), text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal('ui'), id: Schema.String }),
+]);
+export type ReplyPart = typeof ReplyPart.Type;
+
+export const Message = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  role: Schema.Literals(['user', 'assistant', 'system', 'tool']),
+  text: Schema.String,
+  // System notices the addon can show in the game's language; `text` stays the fallback.
+  notice: Schema.optional(Schema.Literal('noProvider')),
+  // Exact final-answer source, independent of parser/display limits. Never reasoning.
+  rawReply: Schema.optional(Schema.String),
+  replyFormat: Schema.optional(Schema.Literal('text')),
+  tool: Schema.optional(
+    Schema.Struct({
+      ...Activity.fields,
+      inputPreview: Schema.optional(Schema.String),
+      resultPreview: Schema.optional(Schema.String),
     }),
   ),
-  activity: z.array(activity),
-  modelSettings: z.object({ model: z.string(), effort: z.string() }).optional(),
-  modelRequestId: z.string().optional(),
-  modelError: z.string().optional(),
-  usage: z
-    .object({
-      inputTokens: z.number().nonnegative(),
-      outputTokens: z.number().nonnegative(),
-      cacheReadTokens: z.number().nonnegative(),
-      contextTokens: z.number().nonnegative().optional(),
-      compactions: z.number().nonnegative(),
-      compacting: z.boolean(),
-    })
-    .optional(),
-  titleGenerated: z.boolean().optional(),
-  agentSession: z.string().optional(),
-  characterKey: z.string().optional(),
-  unread: z.boolean().optional(),
-  historyVersion: z.number().optional(),
-  lastUsedAt: z.number().optional(),
-  lastActivityAt: z.number().optional(),
-  inline: z.boolean().optional(),
-  proactive: z.boolean().optional(),
-  routineId: z.string().optional(),
-  tipSkipped: z.boolean().optional(),
-  dismissed: z.boolean().optional(),
-  lastUIResult: z.unknown().optional(),
+  phase: Schema.optional(Schema.String),
+  references: Schema.optional(Schema.Record(Schema.String, referenceSchema)),
+  ui: Schema.optional(Schema.Array(uiNode)),
+  parts: Schema.optional(Schema.Array(ReplyPart)),
+  streaming: Schema.optional(Schema.Boolean),
 });
+export type Message = typeof Message.Type;
 
-export type Chat = z.infer<typeof chatSchema>;
-export type ChatStatus = z.infer<typeof chatStatus>;
-export type Message = Chat['messages'][number];
-export type ReplyPart = NonNullable<Message['parts']>[number];
-export type Activity = Chat['activity'][number];
+/** The context a chat's model calls used, as far as the engine reported it. */
+export const ChatUsage = Schema.Struct({
+  inputTokens: Count,
+  outputTokens: Count,
+  cacheReadTokens: Count,
+  contextTokens: Schema.optional(Count),
+  compactions: Count,
+  compacting: Schema.Boolean,
+});
+export type ChatUsage = typeof ChatUsage.Type;
+
+export const Chat = Schema.Struct({
+  id: Schema.String.check(Schema.isMinLength(1)),
+  title: Schema.String,
+  owner: Schema.String,
+  status: ChatStatus,
+  messages: Schema.Array(Message),
+  activity: Schema.Array(Activity),
+  modelSettings: Schema.optional(Schema.Struct({ model: Schema.String, effort: Schema.String })),
+  modelRequestId: Schema.optional(Schema.String),
+  modelError: Schema.optional(Schema.String),
+  usage: Schema.optional(ChatUsage),
+  titleGenerated: Schema.optional(Schema.Boolean),
+  agentSession: Schema.optional(Schema.String),
+  characterKey: Schema.optional(Schema.String),
+  unread: Schema.optional(Schema.Boolean),
+  historyVersion: Schema.optional(Schema.Finite),
+  lastUsedAt: Schema.optional(Schema.Finite),
+  lastActivityAt: Schema.optional(Schema.Finite),
+  inline: Schema.optional(Schema.Boolean),
+  proactive: Schema.optional(Schema.Boolean),
+  routineId: Schema.optional(Schema.String),
+  tipSkipped: Schema.optional(Schema.Boolean),
+  dismissed: Schema.optional(Schema.Boolean),
+  lastUIResult: Schema.optional(Schema.Unknown),
+});
+export type Chat = typeof Chat.Type;

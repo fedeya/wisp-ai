@@ -1,6 +1,8 @@
+// @effect-migrated
 import { createHash } from 'node:crypto';
 import type { AssistantContent, ModelMessage, ToolResultPart, UserModelMessage } from 'ai';
 import { isJSONObject, isJSONValue } from '@ai-sdk/provider';
+import { UNREADABLE_CONTENT } from './session-message.ts';
 import type { Message, Native, StoredMessage, Synthetic, Tool } from './session-message.ts';
 
 /** A compaction's summary, as the first exchange the model reads. */
@@ -60,7 +62,6 @@ export function toolCallIdFor(id: string, family: Family) {
 }
 
 type ProviderOptions = NonNullable<ToolResultPart['providerOptions']>;
-type ContentOutput = Extract<ToolResultPart['output'], { type: 'content' }>;
 
 /**
  * A named block as the model reads it: its data as JSON between tags. JSON
@@ -124,8 +125,11 @@ function toolOutput(state: Tool['state']): ToolResultPart['output'] {
           return isJSONValue(state.output.value)
             ? { type: 'json', value: state.output.value }
             : { type: 'error-text', value: 'The stored tool result is not valid JSON.' };
+        // The log decoded the parts when the session loaded.
         case 'content':
-          return { type: 'content', value: state.output.value as ContentOutput['value'] };
+          return { type: 'content', value: state.output.value };
+        case 'unreadable-content':
+          return { type: 'error-text', value: UNREADABLE_CONTENT };
       }
   }
 }

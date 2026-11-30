@@ -1,6 +1,8 @@
-import type { IncomingHttpHeaders } from 'node:http';
-import { MODEL_SESSION_HEADER } from '@wisp/agent/contract/agent-rpc';
-import { ChatGPTAuthError } from '../auth/index.ts';
+// @effect-migrated
+import { Predicate, Schema } from 'effect';
+import type { TurnFailed } from '@wisp/agent/engine';
+import { ChatGPTAuthError } from '#/auth';
+import { modelFailureKinds } from '#/telemetry';
 import type { ModelFailureKind } from '#/telemetry';
 
 export function httpFailureKind(status: number): ModelFailureKind {
@@ -13,11 +15,7 @@ export function httpFailureKind(status: number): ModelFailureKind {
 }
 
 /** Undefined when the request was abandoned by the agent rather than failed. */
-export function thrownFailureKind(
-  error: unknown,
-  signal?: AbortSignal,
-): ModelFailureKind | undefined {
-  if (signal?.aborted) return undefined;
+export function thrownFailureKind(error: unknown): ModelFailureKind | undefined {
   const name = error instanceof Error || error instanceof DOMException ? error.name : '';
   if (name === 'TimeoutError') return 'timeout';
   if (name === 'AbortError') return undefined;
@@ -27,31 +25,41 @@ export function thrownFailureKind(
   return 'wisp_rejected';
 }
 
-/** The agent session a proxied model request belongs to, when the agent named it. */
-export function requestSession(headers: IncomingHttpHeaders) {
-  const value = headers[MODEL_SESSION_HEADER];
-  return typeof value === 'string' && /^[\w-]{1,128}$/.test(value) ? value : undefined;
-}
+/**
+ * The proxy refused or could not send a model request. The agent reads
+ * `message`; `kind` says why for chat telemetry, unless the agent abandoned it.
+ */
+export class ModelProxyFailure extends Schema.TaggedError<ModelProxyFailure>()(
+  'ModelProxyFailure',
+  {
+    message: Schema.String,
+    kind: Schema.optional(Schema.Literals(modelFailureKinds)),
+  },
+) {}
 
-const keptSessions = 256;
+const isProxyFailure = Schema.is(ModelProxyFailure);
+
+/** How many causes deep a turn's error is searched for the model request's failure. */
+const searchedCauses = 8;
 
 /**
- * The latest model failure of each agent session. A chat runs one turn at a time on
- * its own session, so a failure seen since the turn started is that turn's.
+ * Why the model request behind a failed turn failed, read from the error the
+ * turn failed with: the proxy's refusal says it, a provider's answer says it
+ * with its status, and a model call that broke on the network or its deadline
+ * says that. A turn that failed for another reason names none.
  */
-export class ModelFailures {
-  private latest = new Map<string, { kind: ModelFailureKind; at: number }>();
-  record(session: string | undefined, kind: ModelFailureKind | undefined) {
-    if (!session || !kind) return;
-    this.latest.delete(session);
-    this.latest.set(session, { kind, at: performance.now() });
-    if (this.latest.size > keptSessions) {
-      this.latest.delete(this.latest.keys().next().value!);
+export function turnFailureKind(
+  failed: Pick<TurnFailed, 'reason' | 'cause'>,
+): ModelFailureKind | undefined {
+  let link: unknown = failed.cause;
+  for (let depth = 0; depth < searchedCauses && link !== undefined; depth++) {
+    if (isProxyFailure(link)) return link.kind;
+    if (Predicate.hasProperty(link, 'statusCode') && Predicate.isNumber(link.statusCode)) {
+      return httpFailureKind(link.statusCode);
     }
+    link = Predicate.hasProperty(link, 'cause') ? link.cause : undefined;
   }
-  /** The session's latest failure at or after `since` (performance.now()). */
-  since(session: string | undefined, since: number) {
-    const failure = session ? this.latest.get(session) : undefined;
-    return failure && failure.at >= since ? failure.kind : undefined;
-  }
+  if (failed.reason === undefined) return undefined;
+  const kind = thrownFailureKind(failed.cause);
+  return kind === 'network' || kind === 'timeout' ? kind : undefined;
 }

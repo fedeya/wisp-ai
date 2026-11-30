@@ -1,54 +1,58 @@
 import { describe, expect, it } from '@effect/vitest';
 import { vi } from 'vitest';
-import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from 'effect';
 import type { Duration } from 'effect';
+import { SecureRandom } from 'effect/crypto';
 import { TestClock } from 'effect/testing';
-import type { EngineEvent, EngineResult, TurnInput } from '@wisp/agent/engine';
+import { TurnFailed } from '@wisp/agent/engine';
+import type { EngineEvent, TurnInput } from '@wisp/agent/engine';
 import { PRESENT_UI_TOOL } from '@wisp/agent/contract/reply-presentation';
 import type { CapabilityView } from '@wisp/protocol/capabilities';
 import { SnapshotGate } from '@wisp/wow-bridge/snapshots';
 import { ChatGPTAuthError, ChatGPTRequestError } from '#/auth';
 import { CapabilitySettings } from '#/capabilities';
 import { initialSession, SessionState } from '#/session';
-import type { AccountModel } from '#/session';
+import type { AccountModel, Chat } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
 import { newChat, projectChats, queryCharacterSections } from '#/chat';
-import { serverLogging } from '../../src/logger.ts';
+import { serverLogging } from '#/platform/logger';
 import {
-  httpFailureKind,
+  ModelProxyFailure,
   ModelConnectionError,
   ModelConnections,
-  ModelFailures,
   ModelRequestError,
 } from '#/models';
 import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
-import { sessionState } from '../session-fixture.ts';
+import { currentChat, sessionState } from '../session-fixture.ts';
 
 type ChatTelemetry = Parameters<UsageTelemetry['Service']['chat']>[0];
 
 const noUsage = { modelCalls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
 
-/** What the engine streams for one turn and how it settles, as tests script it. */
-interface Delivery {
-  /** `signal` aborts when the turn is interrupted or stalls. */
-  readonly stream: (signal: AbortSignal) => AsyncGenerator<EngineEvent>;
-  readonly result: () => Promise<EngineResult>;
-}
+/** What the engine streams for one turn: it ends when the turn completes and fails when it fails. */
+type Delivery = Stream.Stream<EngineEvent, TurnFailed>;
 
-const completed: EngineResult = { status: 'completed' };
+const delivered = (events: readonly EngineEvent[]): Delivery => Stream.fromIterable(events);
 
-const delivered = (events: readonly EngineEvent[], result: EngineResult = completed): Delivery => ({
-  async *stream() {
-    yield* events;
-  },
-  result: async () => result,
-});
-
+/** A turn the engine failed with `error`, as `TurnFailed` carries it. */
 const failedWith = (error: Error, reason?: 'rejected'): Delivery =>
-  delivered([], { status: 'failed', error, ...(reason ? { reason } : {}) });
+  Stream.fail(
+    new TurnFailed({ message: error.message, cause: error, ...(reason ? { reason } : {}) }),
+  );
+
+/** A delivery a test scripts as an async generator; what it throws fails the turn. */
+const scripted = (events: () => AsyncGenerator<EngineEvent>): Delivery =>
+  Stream.fromAsyncIterable(
+    { [Symbol.asyncIterator]: events },
+    (cause) => new TurnFailed({ message: String(cause), cause }),
+  );
+
+/** A turn whose model call failed with `cause`. */
+const modelFailed = (cause: unknown): Delivery =>
+  Stream.fail(new TurnFailed({ message: 'Private provider error', reason: 'other', cause }));
 
 const providerError = (message: string, fields: { name?: string; code?: string } = {}) =>
   Object.assign(new Error(message), fields);
@@ -58,25 +62,25 @@ const text = (delta: string): EngineEvent => ({
   data: { partId: 'reply', kind: 'text', delta },
 });
 
-/** Rejects once `signal` aborts, as a read the engine aborts does. */
-const abortedRead = (signal: AbortSignal) =>
-  new Promise<void>((_, reject) => {
-    signal.addEventListener('abort', () => reject(Error('Read aborted')), { once: true });
-  });
-
 /**
- * A delivery that never sends another event after `events`; its stream fails
- * once the turn aborts it. `reading` runs once it waits, and may interrupt.
+ * A delivery that never sends another event after `events`, until the turn
+ * stops reading it. `reading` runs once it waits, and may interrupt;
+ * `stopped` once the turn stopped it.
  */
-const silentAfter = (events: readonly EngineEvent[], reading?: () => void): Delivery => ({
-  async *stream(signal) {
-    yield* events;
-    const read = abortedRead(signal);
-    reading?.();
-    await read;
-  },
-  result: async () => completed,
-});
+const silentAfter = (
+  events: readonly EngineEvent[],
+  reading?: () => void,
+  stopped?: () => void,
+): Delivery =>
+  Stream.concat(
+    Stream.fromIterable(events),
+    Stream.fromEffect(
+      Effect.sync(() => reading?.()).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Effect.sync(() => stopped?.())),
+      ),
+    ),
+  );
 
 const model: AccountModel = { slug: 'model', displayName: 'Model', efforts: ['medium'] };
 
@@ -87,7 +91,6 @@ interface FixtureOptions {
   readonly titlesEnabled?: boolean;
   readonly defaultModel?: string;
   readonly idleTimeout?: Duration.Input;
-  readonly modelFailures?: ModelFailures;
   readonly provider?: (model: string) => ModelProvider | undefined;
 }
 
@@ -98,24 +101,15 @@ interface FixtureOptions {
  */
 const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const chat = newChat('chat', 'one');
-  const send = vi.fn(async (_input: string): Promise<Delivery> => delivered([text('Hello')]));
-  const end = vi.fn(async (_session: string) => {});
+  const send = vi.fn((_input: string): Delivery => delivered([text('Hello')]));
+  const end = vi.fn((_session: string) => {});
   const newSessionId = vi.fn(() => 'eve');
-  // The engine records each turn as JSON, so tests can look for what it carries.
+  // The engine records each turn as JSON when it runs, so tests can look for what it carries.
   const engine = {
     newSessionId,
-    end,
-    send: (_session: string, input: TurnInput, signal: AbortSignal, _chatId: string) => {
-      const sent = send(JSON.stringify(input));
-      const result = sent.then((delivery) => delivery.result());
-      result.catch(() => {});
-      return {
-        events: (async function* () {
-          yield* (await sent).stream(signal);
-        })(),
-        result,
-      };
-    },
+    end: (session: string) => Effect.sync(() => end(session)),
+    send: (_session: string, input: TurnInput, _chatId: string) =>
+      Stream.suspend(() => send(JSON.stringify(input))),
   };
   const models = vi.fn((): Effect.Effect<AccountModel[], ChatGPTAuthError | ChatGPTRequestError> =>
     Effect.succeed([model]),
@@ -144,6 +138,11 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const ready = yield* Latch.make(true);
   const stopping = yield* Latch.make();
   const services = Layer.mergeAll(
+    // Random bytes of zeros, so a message without an id gets a known one.
+    Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size)),
+    ),
     Layer.succeed(SessionState, session),
     Layer.mock(ModelConnections, {
       models: Effect.suspend(() => models()),
@@ -182,22 +181,35 @@ const fixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     stopping,
     defaultModel: Effect.succeed(options.defaultModel ?? 'model'),
     accountBusy: Effect.sync(() => accountBusy()),
-    modelFailures: options.modelFailures ?? new ModelFailures(),
-    isCustomMcpConnection: () => false,
+    isCustomMcpConnection: () => Effect.succeed(false),
     ...(options.idleTimeout ? { idleTimeout: options.idleTimeout } : {}),
   }).pipe(Scope.provide(scope), Effect.provide(services));
   // For the engine's callbacks, which run outside the test's Effect.
   const testContext = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(testContext);
+  // The chat as a turn last left it, for a chat the session dropped.
+  let left: Chat = chat;
   return {
-    chat,
+    /** The chat as the session holds it, or as its turn left it once deleted. */
+    get chat(): Chat {
+      left = currentChat(session, chat.id) ?? left;
+      return left;
+    },
+    /** Stores what `f` makes of the chat, as another part of Wisp would. */
+    edit: (f: (chat: Chat) => Chat) => session.stageChat(chat.id, f),
     session,
     turns,
     runPromise,
     runFork: Effect.runForkWith(testContext),
     runSync: Effect.runSyncWith(testContext),
     run: (input: string, messageId?: string, context?: unknown) =>
-      turns.run({ chat, text: input, messageId, context }),
+      turns.run({ chat, text: input, messageId, context }).pipe(
+        Effect.flatMap((chat) =>
+          Effect.sync(() => {
+            left = chat;
+          }),
+        ),
+      ),
     /** Runs `present` from outside the turn, as the agent server does. */
     present: (callId: string, input: Parameters<TurnRunner['Service']['present']>[2]) =>
       runPromise(turns.present(chat, callId, input)),
@@ -247,11 +259,21 @@ describe('TurnRunner', () => {
     }).pipe(Effect.provide(serverLogging)),
   );
 
+  it.effect('a message sent without an id gets a random one', () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ titlesEnabled: false });
+      yield* f.run('Question');
+      expect(f.chat.messages.find((message) => message.role === 'user')?.id).toBe(
+        '00000000-0000-4000-8000-000000000000',
+      );
+    }).pipe(Effect.provide(serverLogging)),
+  );
+
   it.effect('a second turn on a working chat does nothing', () =>
     Effect.gen(function* () {
       const f = yield* fixture({ titlesEnabled: false });
       const reading = yield* Deferred.make<void>();
-      f.send.mockResolvedValueOnce(silentAfter([], () => Deferred.doneUnsafe(reading, Exit.void)));
+      f.send.mockReturnValueOnce(silentAfter([], () => Deferred.doneUnsafe(reading, Exit.void)));
       const first = yield* Effect.forkChild(f.run('First'));
       yield* Deferred.await(reading);
       yield* f.run('Second');
@@ -278,17 +300,17 @@ describe('TurnRunner', () => {
   it.effect('a streamed comparison requests publication before the tool settles', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
+      const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
       const previews: string[] = [];
       f.flushSnapshot.mockImplementation(() => {
-        const row = projectChats(state).chats[0]?.messages?.at(-1);
+        const row = projectChats(state()).chats[0]?.messages?.at(-1);
         if (row?.role === 'tool') {
           previews.push(row.text);
         }
       });
       let previewsBeforeSettlement: string[] = [];
-      f.send.mockResolvedValueOnce({
-        stream: async function* () {
+      f.send.mockReturnValueOnce(
+        scripted(async function* () {
           yield text('I will compare the setups.');
           yield {
             type: 'call.input',
@@ -300,20 +322,19 @@ describe('TurnRunner', () => {
           };
           previewsBeforeSettlement = [...previews];
           yield { type: 'call.settled', data: { callId: 'comparison', outcome: 'failed' } };
-        },
-        result: async () => completed,
-      });
+        }),
+      );
       yield* f.run('Compare my setups');
       expect(f.chat.status).toBe('done');
       expect(previewsBeforeSettlement).toEqual(['Creating comparison']);
-      expect(projectChats(state).chats[0]?.messages?.some((m) => m.role === 'tool')).toBe(false);
+      expect(projectChats(state()).chats[0]?.messages?.some((m) => m.role === 'tool')).toBe(false);
     }).pipe(Effect.provide(serverLogging)),
   );
 
   it.effect('real streamed turns report their mode, outcome and tool lifecycle to telemetry', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.chat.inline = true;
+      yield* f.edit((chat) => ({ ...chat, inline: true }));
       yield* f.run('Private question');
       expect(f.observeTool).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'content.delta' }),
@@ -328,8 +349,7 @@ describe('TurnRunner', () => {
         firstTextMs: timing?.firstTextMs,
         usage: noUsage,
       });
-      f.chat.inline = false;
-      f.chat.routineId = 'private-routine-id';
+      yield* f.edit((chat) => ({ ...chat, inline: false, routineId: 'private-routine-id' }));
       yield* f.run('Private routine');
       expect(f.lastChat()).toMatchObject({
         mode: 'routine',
@@ -380,17 +400,18 @@ describe('TurnRunner', () => {
   it.effect('chat telemetry distinguishes failed, timed-out and interrupted turns', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.send.mockRejectedValueOnce(Error('Private provider error'));
+      // A stream that dies before its first event, which the engine itself never does.
+      f.send.mockReturnValueOnce(Stream.die(Error('Private provider error')));
       yield* f.run('Private question');
       expect(f.lastChat()).toMatchObject({ outcome: 'failed', errorCode: 'turn_start_failed' });
 
-      f.send.mockResolvedValueOnce(
+      f.send.mockReturnValueOnce(
         failedWith(providerError('Private provider error', { code: 'private-provider-code' })),
       );
       yield* f.run('Private question');
       expect(f.lastChat()).toMatchObject({ outcome: 'failed', errorCode: 'turn_result_failed' });
 
-      f.send.mockResolvedValueOnce(
+      f.send.mockReturnValueOnce(
         failedWith(providerError('Private provider error', { name: 'TimeoutError' })),
       );
       yield* f.run('Private question');
@@ -398,10 +419,14 @@ describe('TurnRunner', () => {
       expect(f.lastChat()).toMatchObject({ outcome: 'timeout', errorCode: 'timeout' });
 
       // Interrupted while the delivery fails: an interruption, not a failure.
-      f.send.mockImplementationOnce(async () => {
-        f.runFork(f.turns.interrupt(f.chat));
-        throw new DOMException('Private provider error', 'TimeoutError');
-      });
+      f.send.mockImplementationOnce(() =>
+        Stream.unwrap(
+          Effect.forkDetach(f.turns.interrupt(f.chat)).pipe(
+            Effect.andThen(Effect.yieldNow),
+            Effect.as(failedWith(new DOMException('Private provider error', 'TimeoutError'))),
+          ),
+        ),
+      );
       yield* f.run('Private question');
       expect(f.chat.status).toBe('interrupted');
       expect(f.lastChat()).toMatchObject({ outcome: 'cancelled', errorCode: undefined });
@@ -411,7 +436,7 @@ describe('TurnRunner', () => {
   it.effect('chat telemetry separates plan usage limits from other failures', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.send.mockResolvedValueOnce(
+      f.send.mockReturnValueOnce(
         failedWith(
           providerError('Private plan details', {
             code: 'subscription_sharing_usage_limit_exceeded',
@@ -424,8 +449,8 @@ describe('TurnRunner', () => {
       // Routines read this classification; the message alone does not mention a limit.
       expect(yield* f.turns.endedOnUsageLimit(f.chat)).toBe(true);
 
-      f.send.mockRejectedValueOnce(
-        Error('You exceeded your current quota, please check your plan.'),
+      f.send.mockReturnValueOnce(
+        failedWith(Error('You exceeded your current quota, please check your plan.')),
       );
       yield* f.run('Private question');
       expect(f.lastChat()).toMatchObject({ outcome: 'failed', errorCode: 'usage_limit' });
@@ -438,8 +463,8 @@ describe('TurnRunner', () => {
   it.effect('plain source schedules persistence before a reply can be rendered', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.send.mockResolvedValueOnce({
-        stream: async function* () {
+      f.send.mockReturnValueOnce(
+        scripted(async function* () {
           const before = f.changed.mock.calls.length;
           yield text('Primera parte');
           expect(f.chat.messages.find((message) => message.id === 'text-reply')?.text).toBe(
@@ -450,9 +475,8 @@ describe('TurnRunner', () => {
             type: 'content.completed',
             data: { partId: 'reply', kind: 'text', value: 'Primera parte completa' },
           };
-        },
-        result: async () => completed,
-      });
+        }),
+      );
       yield* f.run('Question');
       expect(f.chat.messages.find((message) => message.id === 'text-reply')?.text).toBe(
         'Primera parte completa',
@@ -469,28 +493,26 @@ describe('TurnRunner', () => {
       `source persistence retains preview coalescing throughout a reply (${interval} ms)`,
       () =>
         Effect.gen(function* () {
-          // The reply projection coalesces the previews `applyEvent` flushes on `Date.now()`.
-          let now = 0;
-          const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+          // The reply coalesces the previews it flushes on the clock's time.
           // Titles would publish mid-stream; this test measures reply previews only.
           const f = yield* fixture({ titlesEnabled: false });
-          const state = { ...initialSession([f.chat]), activeChat: f.chat.id };
+          const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
           const gate = new SnapshotGate();
           let publications = 0,
             previews = 0,
             completions = 0;
           f.changed.mockImplementation(() => {
-            const snapshot = gate.next(projectChats(state));
+            const snapshot = gate.next(projectChats(state()));
             if (snapshot) {
               publications++;
               expect(JSON.stringify(snapshot)).not.toContain('rawReply');
             }
           });
-          f.send.mockResolvedValueOnce({
-            stream: async function* () {
+          f.send.mockReturnValueOnce(
+            scripted(async function* () {
               const baseline = publications;
               for (let index = 0; index < 100; index++) {
-                now = (index + 1) * interval;
+                await f.runPromise(TestClock.setTime((index + 1) * interval));
                 const changes = f.changed.mock.calls.length;
                 yield text('a');
                 expect(f.changed.mock.calls.length).toBeGreaterThan(changes);
@@ -504,12 +526,10 @@ describe('TurnRunner', () => {
                 data: { partId: 'reply', kind: 'text', value: 'a'.repeat(100) },
               };
               completions = publications - baseline;
-              expect(projectChats(state).chats[0]?.messages?.at(-1)?.text).toBe('a'.repeat(100));
-            },
-            result: async () => completed,
-          });
+              expect(projectChats(state()).chats[0]?.messages?.at(-1)?.text).toBe('a'.repeat(100));
+            }),
+          );
           yield* f.run('Question');
-          clock.mockRestore();
           expect(previews).toBe(expectedPreviews);
           expect(completions).toBe(expectedPreviews + 1);
           expect(f.chat.status).toBe('done');
@@ -520,8 +540,8 @@ describe('TurnRunner', () => {
   it.effect('the active runner accepts presentation RPCs and rejects them after the turn', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.send.mockResolvedValueOnce({
-        stream: async function* () {
+      f.send.mockReturnValueOnce(
+        scripted(async function* () {
           // The local RPC may arrive before its requested event reaches the server.
           const accepted = f.present('ui', panel);
           yield { type: 'turn.started', data: { turnId: 'turn' } };
@@ -532,9 +552,8 @@ describe('TurnRunner', () => {
           const output = await accepted;
           expect(f.chat.messages.at(-1)?.ui).toEqual([]);
           yield { type: 'call.settled', data: { callId: 'ui', outcome: 'completed', output } };
-        },
-        result: async () => completed,
-      });
+        }),
+      );
       yield* f.run('Question');
       expect(f.chat.messages.at(-1)?.ui).toEqual(panel.nodes);
       expect(f.chat.activity).toEqual([]);
@@ -548,8 +567,8 @@ describe('TurnRunner', () => {
       Effect.gen(function* () {
         const f = yield* fixture();
         let rejected: Promise<void> | undefined;
-        f.send.mockResolvedValueOnce({
-          stream: async function* () {
+        f.send.mockReturnValueOnce(
+          scripted(async function* () {
             rejected = expect(f.present('ui', panel)).rejects.toThrow();
             if (change === 'character') {
               f.runSync(f.changeCharacter);
@@ -562,9 +581,8 @@ describe('TurnRunner', () => {
               type: 'call.requested',
               data: { callId: 'ui', capability: { name: PRESENT_UI_TOOL, kind: 'tool' } },
             };
-          },
-          result: async () => completed,
-        });
+          }),
+        );
         yield* f.run('Question');
         yield* Effect.promise(() => rejected ?? Promise.resolve());
         expect(f.chat.messages.some((message) => message.ui?.length)).toBe(false);
@@ -577,20 +595,19 @@ describe('TurnRunner', () => {
     Effect.gen(function* () {
       const f = yield* fixture();
       let failure: unknown;
-      f.send.mockResolvedValueOnce({
-        stream: async function* () {
+      f.send.mockReturnValueOnce(
+        scripted(async function* () {
           const accepted = f.present('ui', panel).catch((error: unknown) => {
             failure = error;
           });
           f.runFork(f.turns.interrupt(f.chat));
           yield { type: 'turn.started', data: { turnId: 'turn' } };
           await accepted;
-        },
-        result: async () => completed,
-      });
+        }),
+      );
       yield* f.run('Question');
       yield* settle;
-      expect(failure).toMatchObject({ message: 'This operation was aborted' });
+      expect(failure).toMatchObject({ message: 'The reply was stopped.' });
       expect(f.chat.status).toBe('interrupted');
       expect(f.chat.messages.at(-1)).toEqual({
         role: 'system',
@@ -602,8 +619,11 @@ describe('TurnRunner', () => {
   it.effect('old assistant messages cannot count as the first text of a new turn', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      f.chat.messages.push({ role: 'assistant', text: 'Previous answer' });
-      f.send.mockResolvedValueOnce(
+      yield* f.edit((chat) => ({
+        ...chat,
+        messages: [...chat.messages, { role: 'assistant', text: 'Previous answer' }],
+      }));
+      f.send.mockReturnValueOnce(
         delivered([
           {
             type: 'call.requested',
@@ -642,17 +662,25 @@ describe('TurnRunner', () => {
             },
           },
         };
+        const live = vi.fn(() => Effect.succeed({ sections: {} }));
+        // A tool of the turn reads the quests while the turn runs.
+        let sections: unknown;
+        f.send.mockReturnValueOnce(
+          scripted(async function* () {
+            sections = await f.runPromise(queryCharacterSections(f.chat, ['quests'], live));
+            yield text('Hello');
+          }),
+        );
         yield* f.run('What next?', 'message', context);
         expect(f.send.mock.calls[0]?.[0]).not.toContain('Private delivery');
-        const live = vi.fn(async () => ({ sections: {} }));
-        const sections = yield* Effect.promise(() =>
-          queryCharacterSections(f.chat, ['quests'], live),
-        );
         expect(JSON.stringify(sections)).toContain('Private delivery');
         expect(live).not.toHaveBeenCalled();
-        yield* f.run('Another question', 'message2', undefined);
-        yield* Effect.promise(() => queryCharacterSections(f.chat, ['quests'], live));
+        // The reading goes with the turn it was sent with.
+        yield* queryCharacterSections(f.chat, ['quests'], live);
         expect(live).toHaveBeenCalledTimes(1);
+        yield* f.run('Another question', 'message2', undefined);
+        yield* queryCharacterSections(f.chat, ['quests'], live);
+        expect(live).toHaveBeenCalledTimes(2);
       }).pipe(Effect.provide(serverLogging)),
   );
 
@@ -681,21 +709,18 @@ describe('TurnRunner', () => {
     );
   }
 
-  it.effect('interrupting a delivery aborts its stream and drains the runner', () =>
+  it.effect('interrupting a delivery interrupts its stream and drains the runner', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
       const reading = yield* Deferred.make<void>();
       let aborted = false;
-      f.send.mockResolvedValueOnce({
-        stream: async function* (signal) {
-          signal.addEventListener('abort', () => (aborted = true), { once: true });
-          const read = abortedRead(signal);
-          Deferred.doneUnsafe(reading, Exit.void);
-          await read;
-          yield { type: 'unused', data: {} };
-        },
-        result: async () => completed,
-      });
+      f.send.mockReturnValueOnce(
+        silentAfter(
+          [],
+          () => Deferred.doneUnsafe(reading, Exit.void),
+          () => (aborted = true),
+        ),
+      );
       const turn = yield* Effect.forkChild(f.run('Question'));
       yield* Deferred.await(reading);
       yield* f.turns.interrupt(f.chat);
@@ -706,11 +731,45 @@ describe('TurnRunner', () => {
     }).pipe(Effect.provide(serverLogging)),
   );
 
+  it.effect('a turn stopped while the engine runs it settles once its stream stops', () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ titlesEnabled: false });
+      // The engine's turn runs in the turn's own fiber: it starts reading here
+      // and stops the turn from inside, before anything else reads it.
+      f.send.mockReturnValueOnce(
+        Stream.concat(
+          Stream.make(text('Hal')),
+          Stream.fromEffect(
+            Effect.forkDetach(f.turns.interrupt(f.chat)).pipe(Effect.andThen(Effect.never)),
+          ),
+        ),
+      );
+      yield* f.run('Question');
+      expect(f.chat.status).toBe('interrupted');
+      expect(f.chat.messages.at(-1)).toEqual({
+        role: 'system',
+        text: 'This operation was aborted',
+      });
+    }).pipe(Effect.provide(serverLogging)),
+  );
+
+  it.effect('a turn the engine stops on its own settles as interrupted', () =>
+    Effect.gen(function* () {
+      const f = yield* fixture({ titlesEnabled: false });
+      f.send.mockReturnValueOnce(
+        Stream.concat(Stream.make(text('Hal')), Stream.fromEffect(Effect.interrupt)),
+      );
+      yield* f.run('Question');
+      expect(f.chat.status).toBe('interrupted');
+      expect(f.lastChat()).toMatchObject({ outcome: 'cancelled', errorCode: undefined });
+    }).pipe(Effect.provide(serverLogging)),
+  );
+
   it.effect('a cancelled turn settles as cancelled and keeps its message', () =>
     Effect.gen(function* () {
       const f = yield* fixture({ titlesEnabled: false });
       const reading = yield* Deferred.make<void>();
-      f.send.mockResolvedValueOnce(
+      f.send.mockReturnValueOnce(
         silentAfter([text('Hal')], () => Deferred.doneUnsafe(reading, Exit.void)),
       );
       const turn = yield* Effect.forkChild(f.run('Question'));
@@ -742,7 +801,7 @@ describe('TurnRunner', () => {
       const title = yield* Deferred.make<string>();
       const reading = yield* Deferred.make<void>();
       f.complete.mockReturnValueOnce(Deferred.await(title));
-      f.send.mockResolvedValueOnce(silentAfter([], () => Deferred.doneUnsafe(reading, Exit.void)));
+      f.send.mockReturnValueOnce(silentAfter([], () => Deferred.doneUnsafe(reading, Exit.void)));
       const turn = yield* Effect.forkChild(f.run('Ruta por Durotar'));
       yield* Deferred.await(reading);
       const drained = yield* Effect.forkChild(f.drain);
@@ -761,7 +820,7 @@ describe('TurnRunner', () => {
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* f.run('Earlier question', 'earlier');
-      f.send.mockRejectedValueOnce(new Error('Provider unavailable'));
+      f.send.mockReturnValueOnce(failedWith(new Error('Provider unavailable')));
       yield* f.run('Explain that quest', 'failed');
       expect(f.chat.status).toBe('error');
       expect(f.chat.agentSession).toBe('eve');
@@ -779,7 +838,7 @@ describe('TurnRunner', () => {
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* f.run('Earlier question', 'earlier');
-      f.send.mockResolvedValueOnce(
+      f.send.mockReturnValueOnce(
         failedWith(
           Object.assign(new Error('Invalid request'), { name: 'AI_APICallError' }),
           'rejected',
@@ -824,8 +883,7 @@ describe('TurnRunner', () => {
       const title = yield* Deferred.make<string>();
       f.complete.mockReturnValueOnce(Deferred.await(title));
       yield* f.run('Ruta por Durotar');
-      f.chat.title = 'Mi ruta';
-      f.chat.titleGenerated = true;
+      yield* f.edit((chat) => ({ ...chat, title: 'Mi ruta', titleGenerated: true }));
       yield* Deferred.succeed(title, 'Ruta por Durotar');
       yield* f.drain;
       expect(f.chat.title).toBe('Mi ruta');
@@ -870,7 +928,7 @@ describe('TurnRunner', () => {
     Effect.gen(function* () {
       for (const kind of ['inline', 'proactive'] as const) {
         const f = yield* fixture();
-        f.chat[kind] = true;
+        yield* f.edit((chat) => ({ ...chat, [kind]: true }));
         yield* f.run('A different title');
         yield* f.drain;
         expect(f.chat.title).toBe('New conversation');
@@ -920,7 +978,7 @@ describe('TurnRunner', () => {
     Effect.gen(function* () {
       const f = yield* fixture({ idleTimeout: '30 millis' });
       const reading = yield* Deferred.make<void>();
-      f.send.mockResolvedValueOnce(
+      f.send.mockReturnValueOnce(
         silentAfter([text('Hel')], () => Deferred.doneUnsafe(reading, Exit.void)),
       );
       const turn = yield* Effect.forkChild(f.run('Question'));
@@ -943,17 +1001,16 @@ describe('TurnRunner', () => {
       const f = yield* fixture({ idleTimeout: '40 millis' });
       const gaps = Array.from({ length: 5 }, () => Deferred.makeUnsafe<void>());
       const waiting = Array.from({ length: 5 }, () => Deferred.makeUnsafe<void>());
-      f.send.mockResolvedValueOnce({
-        stream: async function* () {
+      f.send.mockReturnValueOnce(
+        scripted(async function* () {
           for (const [index, gap] of gaps.entries()) {
             const next = waiting[index];
             if (next) Deferred.doneUnsafe(next, Exit.void);
             await f.runPromise(Deferred.await(gap));
             yield text('a');
           }
-        },
-        result: async () => completed,
-      });
+        }),
+      );
       const turn = yield* Effect.forkChild(f.run('Question'));
       for (const [index, gap] of gaps.entries()) {
         const next = waiting[index];
@@ -969,59 +1026,58 @@ describe('TurnRunner', () => {
   );
 
   it.effect(
-    'chat telemetry names the provider and why its own model requests failed during the turn',
+    'chat telemetry names the provider and why the model request behind a failed turn failed',
     () =>
       Effect.gen(function* () {
-        const failures = new ModelFailures();
         const connection = '00000000-0000-4000-8000-000000000001';
         const connectionModel = 'connection:' + connection + ':private-model';
         const f = yield* fixture({
           defaultModel: connectionModel,
-          modelFailures: failures,
           provider: (slug) => (slug === connectionModel ? 'google' : 'chatgpt'),
         });
         f.models.mockReturnValue(
           Effect.succeed([{ slug: connectionModel, displayName: 'Private', efforts: ['medium'] }]),
         );
-        const failedTurn = failedWith(providerError('Private provider error', { code: 'unknown' }));
+        const failureKind = Effect.fnUntraced(function* (delivery: Delivery) {
+          f.send.mockReturnValueOnce(delivery);
+          yield* f.run('Private question');
+          return f.lastChat()?.failureKind;
+        });
 
-        // A failure from an earlier turn is not this turn's cause.
-        failures.record('eve', 'rate_limited');
-        f.send.mockResolvedValueOnce(failedTurn);
-        yield* f.run('Private question');
+        // A turn that failed for another reason names none.
+        expect(
+          yield* failureKind(failedWith(providerError('Private provider error', { code: 'x' }))),
+        ).toBeUndefined();
         expect(f.lastChat()).toMatchObject({
           outcome: 'failed',
           errorCode: 'turn_result_failed',
           provider: 'google',
-          failureKind: undefined,
         });
-
-        f.send.mockImplementationOnce(async () => {
-          failures.record('eve', httpFailureKind(404));
-          // Another chat's failure on the same connection is not this turn's.
-          failures.record('other-eve-session', 'rate_limited');
-          return failedTurn;
-        });
-        yield* f.run('Private question');
-        expect(f.lastChat()).toMatchObject({
-          outcome: 'failed',
-          errorCode: 'turn_result_failed',
-          provider: 'google',
-          failureKind: 'not_found',
-        });
-
-        // A retried request that later succeeded does not mark a completed turn.
-        f.send.mockImplementationOnce(async () => {
-          failures.record('eve', 'provider_error');
-          return delivered([]);
-        });
-        yield* f.run('Private question');
-        expect(f.lastChat()).toMatchObject({
-          outcome: 'completed',
-          errorCode: undefined,
-          provider: 'google',
-          failureKind: undefined,
-        });
+        // The proxy's refusal says why it refused, behind whatever wrapped it.
+        expect(
+          yield* failureKind(
+            modelFailed(
+              new Error('Wrapped', {
+                cause: new ModelProxyFailure({ message: 'Private', kind: 'wisp_rejected' }),
+              }),
+            ),
+          ),
+        ).toBe('wisp_rejected');
+        // A provider's answer says it with its status.
+        expect(
+          yield* failureKind(
+            modelFailed(Object.assign(new Error('Not Found'), { statusCode: 404 })),
+          ),
+        ).toBe('not_found');
+        // A model call that broke on its deadline or the network.
+        expect(yield* failureKind(modelFailed(new DOMException('Private', 'TimeoutError')))).toBe(
+          'timeout',
+        );
+        expect(yield* failureKind(modelFailed(new TypeError('terminated')))).toBe('network');
+        expect(yield* failureKind(modelFailed(new Error('Private')))).toBeUndefined();
+        // A completed turn names none.
+        expect(yield* failureKind(delivered([]))).toBeUndefined();
+        expect(f.lastChat()).toMatchObject({ outcome: 'completed', provider: 'google' });
       }).pipe(Effect.provide(serverLogging)),
   );
 });

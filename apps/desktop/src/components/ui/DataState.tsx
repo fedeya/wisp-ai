@@ -1,3 +1,4 @@
+// @effect-migrated
 import { useNavigate } from 'react-router';
 import { useDesktop } from '../../use-desktop';
 import { Spinner } from './ActionProgress';

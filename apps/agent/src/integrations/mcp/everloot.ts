@@ -87,10 +87,11 @@ export const profile = {
 } satisfies BundledMcp;
 
 export type LookupTool = 'item_categories' | 'entity_relations';
-export type Lookup = (
+/** One Everloot lookup's structured answer, as `read` gives it. */
+export type Lookup<E> = (
   tool: LookupTool,
   args: Record<string, unknown>,
-) => Promise<Record<string, unknown>>;
+) => Effect.Effect<Readonly<Record<string, unknown>>, E>;
 
 /** Everloot is switched off, or did not answer a lookup with data. */
 export class EverlootError extends Schema.TaggedError<EverlootError>()('EverlootError', {
@@ -102,14 +103,14 @@ export const read = Effect.fn('Everloot.read')(function* (
   manager: Pick<McpManager.Interface, 'call'>,
   tool: LookupTool,
   args: Record<string, unknown>,
-  allowed: () => boolean,
+  allowed: Effect.Effect<boolean>,
 ) {
-  if (!allowed()) return yield* new EverlootError({ message: 'MCP tool disabled' });
+  if (!(yield* allowed)) return yield* new EverlootError({ message: 'MCP tool disabled' });
   const result = yield* manager.call(
     name,
     tool,
     args,
-    () => (allowed() ? undefined : 'MCP tool disabled'),
+    () => Effect.map(allowed, (ok) => (ok ? undefined : 'MCP tool disabled')),
     15_000,
   );
   if (result.isError || result.structuredContent === undefined) {

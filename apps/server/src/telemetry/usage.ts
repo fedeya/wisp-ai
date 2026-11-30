@@ -193,7 +193,7 @@ export class UsageTelemetry extends Context.Service<
      * tool can share a name with a built-in one.
      */
     readonly toolObserver: (
-      isCustomMcpConnection: (connection: string) => boolean,
+      isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>,
     ) => Effect.Effect<ToolObserver>;
   }
 >()('@wisp/server/telemetry/UsageTelemetry') {}
@@ -399,7 +399,7 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan('UsageTelemetry.usageObserver'));
 
   const toolObserver = Effect.fn('UsageTelemetry.toolObserver')(function* (
-    isCustomMcpConnection: (connection: string) => boolean,
+    isCustomMcpConnection: (connection: string) => Effect.Effect<boolean>,
   ) {
     const calls = yield* Ref.make<ReadonlyMap<string, { name: string; started: number }>>(
       new Map(),
@@ -413,7 +413,7 @@ export const make = Effect.gen(function* () {
       const safeName =
         kind === 'skill'
           ? 'skill'
-          : isCustomMcpConnection(name.split('__', 1)[0] ?? '')
+          : (yield* isCustomMcpConnection(name.split('__', 1)[0] ?? ''))
             ? 'external_tool'
             : (builtinTools.get(name) ?? 'external_tool');
       const started = yield* monotonicMillis;

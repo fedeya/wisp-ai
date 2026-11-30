@@ -1,13 +1,14 @@
 // @effect-migrated
 import { HostError } from '@wisp/agent/engine';
-import { Effect, Schema } from 'effect';
+import { Effect, Layer, Schema } from 'effect';
 import * as Memory from '@wisp/agent/contract/memory';
 import { MemoryEntries } from '@wisp/agent/contract/memory';
 import type { MemorySlot } from '@wisp/agent/contract/memory';
-import type { CapabilitySettings } from '#/capabilities';
+import { CapabilitySettings } from '#/capabilities';
 import type { Chat } from '#/session';
 import { SessionState, type MemoryView } from '#/session';
-import type { MemoryRepository } from './repo.ts';
+import { MemoryRepository } from './repo.ts';
+import { memoryView } from './view.ts';
 
 interface Dependencies {
   repository: MemoryRepository['Service'];
@@ -83,3 +84,17 @@ export const make = Effect.fnUntraced(function* (deps: Dependencies) {
     }, hostFailure),
   });
 });
+
+/** The agent's memory on `MemoryRepository`, switched by `CapabilitySettings`. */
+export const layer = Layer.effect(
+  Memory.Service,
+  Effect.gen(function* () {
+    const repository = yield* MemoryRepository;
+    return yield* make({
+      repository,
+      capabilities: yield* CapabilitySettings,
+      snapshot: (identity) =>
+        memoryView(identity).pipe(Effect.provideService(MemoryRepository, repository)),
+    });
+  }),
+);

@@ -1,18 +1,18 @@
 {
   "apps/server": {
-    "zodImports": 4,
+    "zodImports": 0,
     "honoImports": 0,
-    "nodeIoImports": 7,
+    "nodeIoImports": 1,
     "fetchCalls": 0,
-    "timers": 3,
+    "timers": 1,
     "processEnv": 0,
-    "newPromise": 1,
-    "asyncFunctions": 15,
-    "effectRuns": 20,
-    "effectPromises": 11,
-    "throwStatements": 18,
-    "tryBlocks": 10,
-    "jsonParse": 5
+    "newPromise": 0,
+    "asyncFunctions": 0,
+    "effectRuns": 3,
+    "effectPromises": 3,
+    "throwStatements": 0,
+    "tryBlocks": 0,
+    "jsonParse": 4
   },
   "apps/agent": {
     "zodImports": 0,
@@ -21,12 +21,12 @@
     "fetchCalls": 0,
     "timers": 0,
     "processEnv": 0,
-    "newPromise": 1,
-    "asyncFunctions": 3,
-    "effectRuns": 5,
+    "newPromise": 0,
+    "asyncFunctions": 0,
+    "effectRuns": 4,
     "effectPromises": 8,
-    "throwStatements": 7,
-    "tryBlocks": 1,
+    "throwStatements": 3,
+    "tryBlocks": 0,
     "jsonParse": 0
   },
   "apps/desktop": {

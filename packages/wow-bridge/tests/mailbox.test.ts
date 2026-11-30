@@ -18,6 +18,7 @@ import {
   encodeMessage,
   readUplink,
   readDownlink,
+  repeatedDownlinkHelpers,
   replaceDownlink,
   MailboxDecoder,
   inflateMessage,
@@ -162,9 +163,6 @@ test('lane publication preserves the uplink and unrelated CRLF settings, validat
   expect(readDownlink(updated + '\r\nWispAI_B001: disabled')).toBeNull();
   expect(readUplink(updated + '\r\nWispAI_S0257: nonsense')).toBeNull();
   expect(readUplink(updated.replace('WispAI_S1024: enabled', ''))).toEqual(readUplink(updated));
-  expect(failure(replaceDownlink(updated + '\r\nWispAI_B001: invalid', frame))).toBe(
-    'Duplicate Wisp mailbox helper',
-  );
   expect(failure(replaceDownlink(updated, frame.subarray(0, 47)))).toBe(
     'Wrong Wisp mailbox frame size',
   );
@@ -173,6 +171,56 @@ test('lane publication preserves the uplink and unrelated CRLF settings, validat
       Result.getOrThrow(replaceDownlink(updated.replace(/^WispAI_B001:[^\r\n]*/m, ''), frame)),
     ),
   ).toEqual(frame);
+});
+
+test('lane publication drops the later copies of a repeated helper and nothing else', () => {
+  const frame = Result.getOrThrow(
+    encodeFrame({
+      kind: DOWNLINK_KIND,
+      generation: 31,
+      sequence: 17,
+      flags: FIRST | LAST,
+      payload: Buffer.from('native response'),
+    }),
+  );
+  const clean = Result.getOrThrow(replaceDownlink(stateFile(), frame));
+  expect(repeatedDownlinkHelpers(clean)).toEqual([]);
+
+  for (const newline of ['\r\n', '\n']) {
+    const lines = clean.split(/\r?\n/);
+    const repeated = [
+      ...lines,
+      'WispAI_B001: disabled',
+      'Other: disabled',
+      'WispAI_B002: nonsense',
+      'WispAI_B001: enabled',
+      'Other: disabled',
+    ].join(newline);
+    expect(repeatedDownlinkHelpers(repeated)).toEqual([
+      'WispAI_B001',
+      'WispAI_B002',
+      'WispAI_B001',
+    ]);
+    // The first copy keeps its place and every line that is not a downlink helper stays.
+    const repaired = Result.getOrThrow(replaceDownlink(repeated, frame));
+    expect(readDownlink(repaired)).toEqual(frame);
+    const kept = repaired.split(newline);
+    expect(kept.filter((line) => line.startsWith('WispAI_B001:'))).toHaveLength(1);
+    expect(kept.filter((line) => line === 'Other: disabled')).toHaveLength(3);
+    expect(kept.at(-1)).toBe('Other: disabled');
+    expect(kept.indexOf('Other: disabled')).toBe(lines.indexOf('Other: disabled'));
+  }
+
+  // A repeated last line without a line ending leaves the line ending before it, nothing else.
+  const expected = Result.getOrThrow(replaceDownlink(clean, frame));
+  expect(
+    Result.getOrThrow(replaceDownlink(clean.trimEnd() + '\r\nWispAI_B001: enabled', frame)),
+  ).toBe(expected + '\r\n');
+  // A repeat in the uplink lane is not a downlink helper, so publishing leaves it alone.
+  const uplinkRepeat = '\r\nWispAI_S0257: disabled\r\n';
+  expect(Result.getOrThrow(replaceDownlink(clean + uplinkRepeat, frame))).toBe(
+    expected + uplinkRepeat,
+  );
 });
 
 test('omitted enabled helpers decode a valid uplink and missing downlink lines are created', () => {

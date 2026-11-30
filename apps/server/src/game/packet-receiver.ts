@@ -1,18 +1,19 @@
+// @effect-migrated
 import { expectedCharacter } from '@wisp/protocol/character-key';
 import type { Connection, GameEvent } from '@wisp/wow-bridge';
 import { selectionValues } from '@wisp/agent/contract/ui-schema';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { routineInput, routineEvent } from '@wisp/protocol/routines';
-import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
-import { writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { SessionState, type AccountModel, type MemoryView, type Session } from '#/session';
+import { Clock, Effect, Exit, FileSystem, Option, Path, Predicate, Schema } from 'effect';
+import { SecureRandom } from 'effect/crypto';
+import { replaceChat, SessionState } from '#/session';
+import type { AccountModel, Chat, Message, Session } from '#/session';
 import type { CapabilitySettings, IntegrationState } from '#/capabilities';
+import type { McpCapabilities } from '#/integrations/mcp';
 import type { ModelCatalog, ModelConnections } from '#/models';
-import type { RoutineRepository } from '../routines/repo.ts';
-import type { PanelRepository } from '../panels/repo.ts';
-import type { MemoryRepository } from '../memory/repo.ts';
+import type { RoutineRepository } from '#/routines';
+import type { PanelRepository } from '#/panels';
+import { MemoryRepository, memoryView } from '#/memory';
 import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
   characterIdentity,
@@ -26,17 +27,47 @@ import {
   promoteChat,
   isWorking,
   settleTurn,
+  reviseReplyMessage,
 } from '#/chat';
 import type { CharacterProfile } from '#/chat';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '#/platform/errors';
 import type { UsageTelemetry } from '#/telemetry';
 import { endSession, type AgentEngine } from '../agent/agent-session.ts';
 import type { SnapshotPublisher } from './snapshot-publisher.ts';
 import type { TurnRunner } from '#/turns';
-import { Effect, Option, Schema } from 'effect';
+
 // The addon's routine packets are strict, like the protocol schemas.
 const decodeRoutineEvent = Schema.decodeUnknownOption(routineEvent, rejectUnknownKeys);
 const decodeRoutineAction = Schema.decodeUnknownOption(routineInput, rejectUnknownKeys);
+
+const nonnegative = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+/** When the first text of a quick question's reply showed in WoW, for the logs. */
+const decodeFirstText = Schema.decodeUnknownOption(
+  Schema.Struct({
+    event: Schema.Literal('first_text'),
+    messageId: Schema.String.check(Schema.isBetweenLength(1, 200)),
+    totalMs: nonnegative,
+    afterSendingMs: Schema.optional(nonnegative),
+  }),
+);
+
+/** A packet asked for something its content or the chat's state does not allow. */
+class PacketRefused extends Schema.TaggedError<PacketRefused>()('PacketRefused', {
+  message: Schema.String,
+}) {}
+
+/** A model change the chat did not take, with the reason the addon shows. */
+const modelRefused = (message: string) =>
+  Effect.succeed({ fields: { modelError: message }, available: Option.none<AccountModel[]>() });
+
+/** The message of whatever a background job died with, as a thrown error showed it. */
+const defectMessage = (defect: unknown) =>
+  defect instanceof Error ? defect.message : String(defect);
+
+/** A field of an addon reply that may not be an object at all. */
+const field = (value: unknown, key: string) =>
+  Predicate.hasProperty(value, key) ? value[key] : undefined;
+
 interface ReceiverDependencies {
   telemetry?: UsageTelemetry['Service'];
   engine: Pick<AgentEngine, 'end'>;
@@ -46,29 +77,36 @@ interface ReceiverDependencies {
   models: Pick<ModelConnections['Service'], 'models'>;
   routineRepository: RoutineRepository['Service'];
   panelRepository: PanelRepository['Service'];
+  /** Memory as the addon's memory page reads and edits it. */
   memoryRepository: MemoryRepository['Service'];
   catalog: Pick<ModelCatalog['Service'], 'refresh'>;
-  setCapability: (id: string, enabled: boolean) => Effect.Effect<void, unknown>;
-  memorySnapshot: (identity: string | undefined) => Effect.Effect<MemoryView, Error>;
+  /** Saves a capability the player switched in the addon, starting or stopping its MCP server. */
+  setCapability: (
+    id: string,
+    enabled: boolean,
+  ) => Effect.Effect<void, Effect.Error<ReturnType<McpCapabilities['Service']['setCapability']>>>;
   /** Runs the chats' turns; a cancel packet stops a turn as cancelled. */
   turns: Pick<TurnRunner['Service'], 'start' | 'run' | 'interrupt' | 'cancel'>;
+  /** The folder the latest quick question's diagnostic is written to. */
   runtime: string;
   /** Told when routines or capabilities the snapshot shows change. */
   snapshot: Pick<SnapshotPublisher['Service'], 'invalidate'>;
   /** Records a character's name and moves its pre-GUID data before the packet is handled. */
   adoptCharacter?: (character: CharacterProfile) => Effect.Effect<void>;
-  now?: () => number;
 }
+
 /**
  * Handles the addon's packets on `SessionState`. A packet's bookkeeping is
  * staged and told to the subscribers with the update that ends it, so one
- * packet still makes one change.
+ * packet still makes one change. What a packet asks that takes longer (a
+ * model change, a settings action, a capability switch, a memory edit) runs
+ * in a fiber of its own, and its outcome is stored when it ends.
  */
 export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverDependencies) {
-  const context = yield* Effect.context<never>();
-  const runFork = Effect.runForkWith(context);
-  const runPromise = Effect.runPromiseWith(context);
   const session = yield* SessionState;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
   const {
     engine,
     request,
@@ -80,25 +118,29 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     memoryRepository,
     catalog,
     setCapability,
-    memorySnapshot,
     turns,
     runtime,
     snapshot,
   } = deps;
   const chatFor = (state: Session, id: string | undefined) =>
     state.chats.find((chat) => chat.id === id);
+  const memorySnapshot = (identity: string | undefined) =>
+    memoryView(identity).pipe(Effect.provideService(MemoryRepository, memoryRepository));
   let contextCache = new TurnContextCache();
   let lastDelivery = '';
-  const now = deps.now ?? Date.now;
   let activeSeenAt = 0;
   // Staged: the packet that asks for the chat tells the subscribers.
-  const createChat = Effect.fnUntraced(function* (id: string) {
-    const chat = newChat(id, (yield* session.get).activeTransport);
+  const createChat = Effect.fnUntraced(function* (id: string, fields: Partial<Chat> = {}) {
+    const chat: Chat = { ...newChat(id, (yield* session.get).activeTransport), ...fields };
     yield* session.stage((state) => ({ ...state, chats: [...state.chats, chat] }));
     return chat;
   });
+  /** A quick question's chat: shown inline, and named without asking the model. */
+  const inline = { inline: true, title: 'Quick question', titleGenerated: true };
+  /** The chat `id` as the session holds it now. */
+  const chatNow = (id: string) => Effect.map(session.get, (state) => chatFor(state, id));
   return Effect.fnUntraced(function* receive(packet: GameEvent) {
-    const receivedAt = now();
+    const receivedAt = yield* Clock.currentTimeMillis;
     const before = yield* session.get;
     if (before.activeTransport && packet.session === before.activeTransport) {
       activeSeenAt = receivedAt;
@@ -112,14 +154,12 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     const beforeIntegrations = JSON.stringify(yield* capabilitySettings.snapshot);
     const newTransport = establishesSession && before.activeTransport !== packet.session;
     if (newTransport) {
-      runFork(
-        Effect.logInfo('Game window connected').pipe(
-          Effect.annotateLogs({
-            event: 'transport.session_changed',
-            reason: packet.takeover ? 'takeover' : packet.heartbeat ? 'heartbeat' : packet.type,
-            previousIdleMs: before.activeTransport ? receivedAt - activeSeenAt : undefined,
-          }),
-        ),
+      yield* Effect.logInfo('Game window connected').pipe(
+        Effect.annotateLogs({
+          event: 'transport.session_changed',
+          reason: packet.takeover ? 'takeover' : packet.heartbeat ? 'heartbeat' : packet.type,
+          previousIdleMs: before.activeTransport ? receivedAt - activeSeenAt : undefined,
+        }),
       );
       activeSeenAt = receivedAt;
       contextCache = new TurnContextCache();
@@ -128,7 +168,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         (chat) => chat.owner === before.activeTransport && isWorking(chat),
       )) {
         yield* turns.interrupt(chat);
-        settleTurn(chat, 'interrupted');
+        yield* session.stageChat(chat.id, (chat) => settleTurn(chat, 'interrupted'));
       }
       const transportSession = packet.session;
       yield* session.stage((state) => ({
@@ -184,10 +224,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     const delivery = packet.transport?.delivery;
     if (delivery && delivery.messageId !== lastDelivery) {
       lastDelivery = delivery.messageId;
-      runFork(
-        Effect.logInfo('Message delivery').pipe(
-          Effect.annotateLogs({ event: 'transport.message_delivery', ...delivery }),
-        ),
+      yield* Effect.logInfo('Message delivery').pipe(
+        Effect.annotateLogs({ event: 'transport.message_delivery', ...delivery }),
       );
     }
     if (packet.type === 'model_catalog') {
@@ -205,67 +243,68 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (!chat) {
         return;
       }
+      const id = chat.id;
       if (packet.data.inline && !chat.messages.length) {
-        chat.inline = true;
-        chat.title = 'Quick question';
-        chat.titleGenerated = true;
-        yield* session.stage((state) => ({ ...state, inlineChat: chat.id }));
+        yield* session.stage((state) => ({
+          ...replaceChat(state, id, (chat) => ({ ...chat, ...inline }))[1],
+          inlineChat: id,
+        }));
       }
       const requestId = packet.requestId;
       const input = packet.data;
-      void (async () => {
-        let available: readonly AccountModel[] | undefined;
-        try {
-          if (isWorking(chat)) {
-            throw Error('Wait for this reply before changing model settings.');
-          }
-          const loaded = await runPromise(models.models);
-          if (isWorking(chat)) {
-            throw Error('Wait for this reply before changing model settings.');
-          }
-          const selected = chooseChatModel(loaded, input.model, input.effort);
-          // The chat keeps its agent session: the agent replays each message's
-          // provider-native data only to the model that wrote it.
-          chat.modelSettings = selected;
-          chat.modelError = undefined;
-          available = loaded;
-        } catch (error) {
-          chat.modelError = errorMessage(error);
-        } finally {
-          chat.modelRequestId = requestId;
-          const modelCatalog = available;
-          runFork(session.update((state) => (modelCatalog ? { ...state, modelCatalog } : state)));
+      const busy = new PacketRefused({
+        message: 'Wait for this reply before changing model settings.',
+      });
+      /** The chat's new model settings, and the models it chose from. */
+      const choose = Effect.gen(function* () {
+        if (isWorking(chat)) {
+          return yield* busy;
         }
-      })();
+        const loaded = yield* models.models;
+        if (isWorking((yield* chatNow(id)) ?? chat)) {
+          return yield* busy;
+        }
+        const selected = yield* Effect.fromResult(
+          chooseChatModel(loaded, input.model, input.effort),
+        );
+        // The chat keeps its agent session: the agent replays each message's
+        // provider-native data only to the model that wrote it.
+        const fields: Partial<Chat> = { modelSettings: selected, modelError: undefined };
+        return { fields, available: Option.some(loaded) };
+      });
+      // Not awaited: the answer is stored once the models are read.
+      yield* choose.pipe(
+        Effect.catch((error) => modelRefused(errorMessage(error))),
+        Effect.catchDefect((defect) => modelRefused(errorMessage(defect))),
+        Effect.flatMap(({ fields, available }) => {
+          const edit = { ...fields, modelRequestId: requestId };
+          return session.update((state) => {
+            const [, next] = replaceChat(state, id, (chat) => ({ ...chat, ...edit }));
+            return Option.isSome(available) ? { ...next, modelCatalog: available.value } : next;
+          });
+        }),
+        Effect.forkDetach({ startImmediately: true }),
+      );
       return;
     }
     if (packet.type === 'inline_status') {
       const data = packet.data;
       if (data?.event === 'first_text') {
-        const timing = z
-          .object({
-            event: z.literal('first_text'),
-            messageId: z.string().min(1).max(200),
-            totalMs: z.number().finite().nonnegative(),
-            afterSendingMs: z.number().finite().nonnegative().optional(),
-          })
-          .safeParse(data);
-        if (timing.success) {
-          runFork(
-            Effect.logInfo('First text in WoW').pipe(
-              Effect.annotateLogs({
-                ...timing.data,
-                event: 'chat.first_text_in_wow',
-                chat: packet.chat,
-              }),
-            ),
+        const timing = decodeFirstText(data);
+        if (Option.isSome(timing)) {
+          yield* Effect.logInfo('First text in WoW').pipe(
+            Effect.annotateLogs({
+              ...timing.value,
+              event: 'chat.first_text_in_wow',
+              chat: packet.chat,
+            }),
           );
         }
         yield* session.commit;
         return;
       }
       const status = {
-        at: Date.now(),
+        at: receivedAt,
         event: String(data?.event ?? '').slice(0, 40),
         key: typeof data?.key === 'string' ? data.key.slice(0, 80) : undefined,
         action: typeof data?.action === 'string' ? data.action.slice(0, 120) : undefined,
@@ -273,19 +312,20 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
         hasReference: data?.hasReference === true,
         error: typeof data?.error === 'string' ? data.error.slice(0, 300) : undefined,
       };
-      void writeFile(
-        path.join(runtime, 'inline-status.json'),
-        JSON.stringify(status, null, 2),
-      ).catch((error) =>
-        runFork(
-          Effect.logWarning('Inline diagnostic save failed').pipe(
-            Effect.annotateLogs({
-              event: 'addon.inline_status_save_failed',
-              error: errorMessage(error),
-            }),
+      // Not awaited: the packet does not wait for the diagnostic.
+      yield* fs
+        .writeFileString(path.join(runtime, 'inline-status.json'), JSON.stringify(status, null, 2))
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning('Inline diagnostic save failed').pipe(
+              Effect.annotateLogs({
+                event: 'addon.inline_status_save_failed',
+                error: errorMessage(error),
+              }),
+            ),
           ),
-        ),
-      );
+          Effect.forkDetach({ startImmediately: true }),
+        );
       yield* session.commit;
       return;
     }
@@ -303,14 +343,14 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (packet.type === 'routine_tick' || packet.type === 'routine_event') {
       const identity = characterIdentity(packet.context);
       const data = packet.data;
-      if (!identity || Math.abs(Date.now() - packet.at * 1000) > 90000) {
+      if (!identity || Math.abs(receivedAt - packet.at * 1000) > 90000) {
         return;
       }
       const routinePresence = {
         identity,
         context: packet.context,
         ready: data?.ready === true,
-        at: Date.now(),
+        at: receivedAt,
         session: packet.session,
       };
       // For the routine scheduler; the snapshot does not show it.
@@ -365,8 +405,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (packet.type === 'dismiss_tip' && packet.chat) {
       const chat = chatFor(yield* session.get, packet.chat);
       if (chat?.proactive) {
-        chat.dismissed = true;
-        yield* session.commit;
+        yield* session.updateChat(chat.id, (chat) => ({ ...chat, dismissed: true }));
       }
       return;
     }
@@ -383,14 +422,10 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (!values) {
         return;
       }
-      const id = packet.chat || 'panel-' + randomUUID();
-      let chat = chatFor(yield* session.get, id);
-      if (!chat) {
-        chat = yield* createChat(id);
-        chat.inline = true;
-        chat.title = panel.title;
-        chat.titleGenerated = true;
-      }
+      const id = packet.chat || 'panel-' + (yield* random.uuidV4());
+      const chat =
+        chatFor(yield* session.get, id) ??
+        (yield* createChat(id, { inline: true, title: panel.title, titleGenerated: true }));
       // Told before the turn starts, which tells them again in the same go.
       yield* session.update((state) => ({ ...state, inlineChat: id }));
       yield* turns.start({
@@ -413,100 +448,122 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       const node = message?.ui?.find((n) => n.id === packet.nodeId);
       if (
         !chat ||
+        !message ||
         chat.owner !== current.activeTransport ||
         chat.status === 'working' ||
         node?.kind !== 'button'
       ) {
         return;
       }
-      void (async () => {
-        if (node.action.kind === 'ask') {
-          const values = selectionValues(message!.ui || [], packet.values);
+      /** Tells the player `text` in the chat, as a system message. */
+      const notify = (text: string) =>
+        session.updateChat(chat.id, (chat) => ({
+          ...chat,
+          messages: [...chat.messages, { role: 'system', text }],
+        }));
+      const button = node.action;
+      const ask = (prompt: string) =>
+        Effect.gen(function* () {
+          const values = selectionValues(message.ui || [], packet.values);
           if (!values) {
-            // Reported as the catch below reports a failure.
-            chat.messages.push({ role: 'system', text: 'Invalid panel input' });
-            runFork(session.commit);
+            // Reported as a failure of the action is reported.
+            yield* notify('Invalid panel input');
             return;
           }
-          await runPromise(
-            turns.run({
-              chat,
-              text: node.action.prompt + '\n\nSelected panel values: ' + JSON.stringify(values),
-              context: packet.context,
-            }),
-          );
-        } else {
-          const undo = node.action.kind === 'undo_settings',
-            tool = undo ? 'undo_settings' : 'update_settings';
-          if (!(await runPromise(capabilitySettings.enabled('tool:' + tool)))) {
-            throw new Error('This tool is disabled in Settings');
-          }
-          const identity = characterIdentity(packet.context);
-          if (identity && chat.characterKey && identity !== chat.characterKey) {
-            throw new Error('Character identity changed; ask again for this character');
-          }
-          const id = randomUUID();
-          const action = {
-            kind: tool,
-            args: undo
-              ? { transactionId: node.action.transactionId }
-              : { operation: 'apply', transactionId: node.action.transactionId },
-            expectedCharacter: expectedCharacter(identity ?? chat.characterKey),
-          };
-          chat.status = 'working';
-          runFork(session.commit);
-          try {
-            const result = await runPromise(
-              session.get.pipe(
-                Effect.flatMap((state) =>
-                  request({
-                    chat: chat.id,
-                    session: state.activeTransport,
-                    operation: { kind: 'act', action },
-                  }),
-                ),
-              ),
-            );
-            chat.lastUIResult = result;
-            const value = result as {
-              status?: string;
-              data?: {
-                verified?: boolean;
-                status?: string;
-              };
-              error?: string;
-            };
-            chat.messages.push({
-              id: 'settings-' + id,
-              role: 'system',
-              text:
-                value.status === 'completed' && value.data?.verified
-                  ? undo
-                    ? 'Settings restored.'
-                    : 'Settings applied. You can undo these changes.'
-                  : 'Settings were not applied: ' + (value.error || 'Verification failed.'),
-            });
-            if (!undo && value.status === 'completed' && value.data?.verified) {
-              const undoId = node.id.slice(0, 55) + '_undo';
-              if (!message!.ui!.some((n) => n.id === undoId)) {
-                message!.ui!.push({
-                  id: undoId,
-                  parent: node.parent,
-                  kind: 'button',
-                  label: 'Undo changes',
-                  action: { kind: 'undo_settings', transactionId: node.action.transactionId },
-                });
-              }
-            }
-          } finally {
-            chat.status = 'done';
-            runFork(session.commit);
-          }
+          yield* turns.run({
+            chat,
+            text: prompt + '\n\nSelected panel values: ' + JSON.stringify(values),
+            context: packet.context,
+          });
+        });
+      const settings = Effect.fnUntraced(function* (undo: boolean, transactionId: string) {
+        const tool = undo ? 'undo_settings' : 'update_settings';
+        if (!(yield* capabilitySettings.enabled('tool:' + tool))) {
+          return yield* new PacketRefused({ message: 'This tool is disabled in Settings' });
         }
-      })().catch((error) => {
-        chat.messages.push({ role: 'system', text: error.message });
-        runFork(session.commit);
+        const identity = characterIdentity(packet.context);
+        const { characterKey } = (yield* chatNow(chat.id)) ?? chat;
+        if (identity && characterKey && identity !== characterKey) {
+          return yield* new PacketRefused({
+            message: 'Character identity changed; ask again for this character',
+          });
+        }
+        const id = yield* random.uuidV4();
+        const action = {
+          kind: tool,
+          args: undo ? { transactionId } : { operation: 'apply', transactionId },
+          expectedCharacter: expectedCharacter(identity ?? characterKey),
+        };
+        yield* session.updateChat(chat.id, (chat) => ({ ...chat, status: 'working' }));
+        const reply = yield* Effect.exit(
+          session.get.pipe(
+            Effect.flatMap((state) =>
+              request({
+                chat: chat.id,
+                session: state.activeTransport,
+                operation: { kind: 'act', action },
+              }),
+            ),
+          ),
+        );
+        /** What the result leaves in the chat. */
+        const applied = (result: unknown) => {
+          const verified =
+            field(result, 'status') === 'completed' &&
+            Boolean(field(field(result, 'data'), 'verified'));
+          // The addon's failures carry their reason as text.
+          const error = field(result, 'error');
+          const outcome = {
+            id: 'settings-' + id,
+            role: 'system' as const,
+            text: verified
+              ? undo
+                ? 'Settings restored.'
+                : 'Settings applied. You can undo these changes.'
+              : 'Settings were not applied: ' +
+                (Predicate.isString(error) && error ? error : 'Verification failed.'),
+          };
+          const undoId = node.id.slice(0, 55) + '_undo';
+          const undoNode = {
+            id: undoId,
+            parent: node.parent,
+            kind: 'button' as const,
+            label: 'Undo changes',
+            action: { kind: 'undo_settings' as const, transactionId },
+          };
+          // The applied settings can be undone from the message that applied them.
+          const offerUndo = (message: Message): Message =>
+            message.ui?.some((n) => n.id === undoId)
+              ? message
+              : { ...message, ui: [...(message.ui ?? []), undoNode] };
+          return (chat: Chat): Chat => {
+            const index = chat.messages.findIndex((m) => m.id === packet.messageId);
+            const target = chat.messages[index];
+            const messages =
+              !undo && verified && target
+                ? chat.messages.with(index, reviseReplyMessage(target, offerUndo))
+                : chat.messages;
+            return { ...chat, lastUIResult: result, messages: [...messages, outcome] };
+          };
+        };
+        // The chat settles as done however the action ends.
+        yield* session.updateChat(chat.id, (chat) => ({
+          ...(Exit.isSuccess(reply) ? applied(reply.value)(chat) : chat),
+          status: 'done',
+        }));
+        return yield* reply;
       });
+      const act =
+        button.kind === 'ask'
+          ? ask(button.prompt)
+          : settings(button.kind === 'undo_settings', button.transactionId);
+      // Not awaited: the action's outcome is told in the chat when it ends.
+      yield* act.pipe(
+        Effect.asVoid,
+        Effect.catch((error) => notify(error.message)),
+        Effect.catchDefect((defect) => notify(defectMessage(defect))),
+        Effect.forkDetach({ startImmediately: true }),
+      );
       return;
     }
     if (
@@ -516,13 +573,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       packet.text.length <= 16000 &&
       !(yield* session.get).deletedChatIds.has(packet.chat)
     ) {
-      let chat = chatFor(yield* session.get, packet.chat);
-      if (!chat) {
-        chat = yield* createChat(packet.chat);
-        chat.inline = true;
-        chat.title = 'Quick question';
-        chat.titleGenerated = true;
-      }
+      const chat =
+        chatFor(yield* session.get, packet.chat) ?? (yield* createChat(packet.chat, inline));
       if (!chat.inline) {
         return;
       }
@@ -540,8 +592,12 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     if (packet.type === 'promote_inline' && packet.chat) {
       const chat = chatFor(yield* session.get, packet.chat);
       if (chat?.inline) {
-        promoteChat(chat);
-        yield* session.update((state) => ({ ...state, activeChat: chat.id, inlineChat: '' }));
+        const id = chat.id;
+        yield* session.update((state) => ({
+          ...replaceChat(state, id, promoteChat)[1],
+          activeChat: id,
+          inlineChat: '',
+        }));
       }
       return;
     }
@@ -550,83 +606,89 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       const requestId = packet.requestId;
       const sameTransport = (state: Session) => state.activeTransport === transportSession;
       const { key, enabled } = packet;
-      void (async () => {
+      const failed = (message: string) =>
+        session.update((state) =>
+          sameTransport(state) ? { ...state, capabilityError: { requestId, message } } : state,
+        );
+      // Not awaited: the setting shows once it is saved.
+      yield* Effect.gen(function* () {
         if (typeof key !== 'string' || typeof enabled !== 'boolean') {
-          throw new Error('Invalid capability setting');
+          return yield* new PacketRefused({ message: 'Invalid capability setting' });
         }
-        await runPromise(setCapability(key, enabled));
-        runFork(
-          session.update((state) =>
-            sameTransport(state)
-              ? {
-                  ...state,
-                  capabilityAcks: { ...state.capabilityAcks, [key]: requestId || '' },
-                  capabilityError: undefined,
-                }
-              : state,
-          ),
+        yield* setCapability(key, enabled);
+        yield* session.update((state) =>
+          sameTransport(state)
+            ? {
+                ...state,
+                capabilityAcks: { ...state.capabilityAcks, [key]: requestId || '' },
+                capabilityError: undefined,
+              }
+            : state,
         );
-      })().catch((error) => {
-        runFork(
-          session.update((state) =>
-            sameTransport(state)
-              ? { ...state, capabilityError: { requestId, message: error.message } }
-              : state,
-          ),
-        );
-      });
+      }).pipe(
+        Effect.catch((error) => failed(error.message)),
+        Effect.catchDefect((defect) => failed(defectMessage(defect))),
+        Effect.forkDetach({ startImmediately: true }),
+      );
       // What this packet staged shows now; the setting shows once it is saved.
       yield* session.commit;
       return;
     }
-    if (['memory_list', 'memory_save', 'memory_remove'].includes(packet.type)) {
+    if (
+      packet.type === 'memory_list' ||
+      packet.type === 'memory_save' ||
+      packet.type === 'memory_remove'
+    ) {
       const identity = characterIdentity(packet.context),
         transportSession = (yield* session.get).activeTransport;
       const requestId = packet.requestId;
       // A view is stored for the request it answers, on the transport that asked.
       const awaited = (state: Session) =>
         state.activeTransport === transportSession && state.memoryViewRequest === requestId;
+      const unavailable = (error: unknown) =>
+        session.update((state) =>
+          awaited(state)
+            ? {
+                ...state,
+                memoryView: { status: 'unavailable', error: errorMessage(error), requestId },
+              }
+            : state,
+        );
       // Told before the request runs; its view is told when it arrives.
       yield* session.update((state) => ({ ...state, memoryViewRequest: requestId }));
-      void (async () => {
-        let readSnapshot = memorySnapshot(identity);
+      yield* Effect.gen(function* () {
         if (packet.type !== 'memory_list') {
           if (packet.slot !== 'preferences' && packet.slot !== 'character') {
-            throw new Error('Invalid memory scope');
+            return yield* new PacketRefused({ message: 'Invalid memory scope' });
           }
           const owner = packet.slot === 'preferences' ? 'local-player' : identity;
           if (!owner || typeof packet.key !== 'string') {
-            throw new Error('A fresh character identity and memory key are required');
+            return yield* new PacketRefused({
+              message: 'A fresh character identity and memory key are required',
+            });
           }
           const scope = { slot: packet.slot, owner };
           const key = packet.key;
           let edit: MemoryEdit;
           if (packet.type === 'memory_save') {
-            if (typeof packet.text !== 'string') throw new Error('Memory text is required');
+            if (typeof packet.text !== 'string') {
+              return yield* new PacketRefused({ message: 'Memory text is required' });
+            }
             edit = { operation: 'save', key, text: packet.text };
           } else {
             edit = { operation: 'remove', key };
           }
-          readSnapshot = Effect.andThen(memoryRepository.update(scope, edit), readSnapshot);
+          yield* memoryRepository.update(scope, edit);
         }
-        const view = await runPromise(readSnapshot);
-        runFork(
-          session.update((state) =>
-            awaited(state) ? { ...state, memoryView: { ...view, requestId } } : state,
-          ),
+        const view = yield* memorySnapshot(identity);
+        yield* session.update((state) =>
+          awaited(state) ? { ...state, memoryView: { ...view, requestId } } : state,
         );
-      })().catch((error: unknown) => {
-        runFork(
-          session.update((state) =>
-            awaited(state)
-              ? {
-                  ...state,
-                  memoryView: { status: 'unavailable', error: errorMessage(error), requestId },
-                }
-              : state,
-          ),
-        );
-      });
+      }).pipe(
+        Effect.catch(unavailable),
+        Effect.catchDefect(unavailable),
+        Effect.forkDetach({ startImmediately: true }),
+      );
       return;
     }
     if (packet.type === 'delete' && packet.chat) {
@@ -635,6 +697,8 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       if (removed) {
         yield* turns.interrupt(removed);
       }
+      // The session the interrupted turn left the chat on.
+      const ended = (yield* chatNow(deleted)) ?? removed;
       const nextChat = packet.nextChat;
       yield* session.update((state) => {
         const chats = state.chats.filter((c) => c.id !== deleted);
@@ -645,7 +709,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
           activeChat: resumeChat(chats, nextChat)?.id || '',
         };
       });
-      endSession(engine, removed?.agentSession);
+      yield* endSession(engine, ended?.agentSession);
       return;
     }
     if (
@@ -678,12 +742,19 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       typeof packet.text === 'string' &&
       packet.text.length <= 16000
     ) {
-      const chat = chatFor(yield* session.get, chatId);
+      const found = chatFor(yield* session.get, chatId);
+      // A routine's run becomes a conversation of its own once the player answers it.
+      const chat =
+        found?.routineId && found.status !== 'working'
+          ? Option.getOrUndefined(
+              yield* session.stageChat(chatId, (chat) => ({
+                ...chat,
+                proactive: false,
+                dismissed: true,
+              })),
+            )
+          : found;
       if (chat) {
-        if (chat.routineId && chat.status !== 'working') {
-          chat.proactive = false;
-          chat.dismissed = true;
-        }
         yield* turns.start({
           chat,
           text: packet.text,
@@ -708,7 +779,7 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
       const chat = chatFor(yield* session.get, chatId);
       if (chat) {
         if (chat.status !== 'working') {
-          openChat(chat);
+          yield* session.stageChat(chat.id, (chat) => openChat(chat));
         }
       }
     }

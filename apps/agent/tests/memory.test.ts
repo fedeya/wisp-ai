@@ -1,5 +1,6 @@
 import { expect, it } from '@effect/vitest';
-import { Effect, FileSystem, Layer } from 'effect';
+import { Effect, FileSystem, Fiber, Layer } from 'effect';
+import { TestClock } from 'effect/testing';
 import { asSchema } from 'ai';
 import * as Capabilities from '../src/config/capabilities.ts';
 import { HostError } from '../src/contract/errors.ts';
@@ -103,4 +104,36 @@ it.effect('a memory edit the host refuses reads as the message of the error it c
       message: 'This memory capability is disabled in Settings',
     });
   }),
+);
+
+it.effect(
+  'a memory edit past its budget fails with a message that says memory did not answer',
+  () =>
+    Effect.gen(function* () {
+      const memory = localMemory(
+        'preferences',
+        Memory.Service.of({
+          characterKey: () => Effect.succeed(null),
+          read: () => Effect.succeed([]),
+          update: () => Effect.never,
+        }),
+      );
+      const { preferences__save_memory: save } = memory.tools();
+      if (!save) return yield* Effect.die(new Error('Missing memory tool'));
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(
+          authored('preferences__save_memory', save).run(
+            { key: 'guide', text: 'Guide' },
+            { session: 'session', callId: 'call' },
+          ),
+        ),
+      );
+      yield* TestClock.adjust('34 seconds');
+      expect(fiber.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust('1 second');
+      expect(yield* Fiber.join(fiber)).toMatchObject({
+        _tag: 'ToolError',
+        message: 'Memory did not answer within 35 seconds.',
+      });
+    }),
 );

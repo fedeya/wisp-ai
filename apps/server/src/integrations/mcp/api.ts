@@ -4,7 +4,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { McpManager } from '@wisp/agent/mcp';
 import { DesktopApi } from '@wisp/protocol/desktop-api';
 import { CapabilitySettings } from '#/capabilities';
-import { refused } from '../../errors.ts';
+import { refused } from '#/platform/errors';
 import { McpCapabilities } from './mcp-capabilities.ts';
 
 /**
