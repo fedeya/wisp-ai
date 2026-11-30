@@ -130,7 +130,7 @@ const doubles = Layer.unwrap(
         McpCapabilities,
         McpCapabilities.of({
           refreshCatalog: Effect.void,
-          applySavedSettings: () => Effect.void,
+          applySavedSettings: Effect.void,
           setCapability: (id, enabled) =>
             Effect.as(record(`capability ${id} ${String(enabled)}`), undefined),
         }),
