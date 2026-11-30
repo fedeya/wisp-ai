@@ -79,41 +79,48 @@ it('event definitions reject invented capabilities, invalid operators and execut
 
 layer(NodeServices.layer)('RoutineRepository', (it) => {
   // Each one used to be followed by the snapshot publisher's invalidate.
-  it.effect('announces each routine mutate changes, and not reads, refusals or runs', () =>
-    Effect.gen(function* () {
-      const file = yield* temporaryDatabase;
-      yield* open(file, (routines) =>
-        Effect.gen(function* () {
-          const heard = yield* Ref.make(0);
-          yield* routines.changes.pipe(
-            Stream.runForEach(() => Ref.update(heard, (count) => count + 1)),
-            Effect.forkScoped({ startImmediately: true }),
-          );
-          const count = Effect.yieldNow.pipe(
-            Effect.repeat({ times: 3 }),
-            Effect.andThen(Ref.get(heard)),
-          );
-          yield* TestClock.setTime(1_000_000);
-          yield* routines.mutate('mage', { operation: 'save', routine: definition() });
-          expect(yield* count).toBe(1);
-          for (const operation of ['list', 'catalog'] as const) {
-            yield* routines.mutate('mage', { operation });
-          }
-          yield* routines.mutate('mage', { operation: 'get', id: 'mage' });
-          yield* Effect.flip(routines.mutate('mage', { operation: 'pause', id: 'missing' }));
-          expect(yield* count).toBe(1);
-          // The scheduler's writes change the runs, which the chats they open announce.
-          yield* routines.observe('mage', { event: 'level_up', values: { level: 24 } });
-          const claimed = yield* claimAt(routines, 1_000_000);
-          yield* routines.finish(claimed.run.id, 'no_tip', 'Nothing to say');
-          expect(yield* count).toBe(1);
-          for (const operation of ['pause', 'resume', 'remove'] as const) {
-            yield* routines.mutate('mage', { operation, id: 'mage' });
-          }
-          expect(yield* count).toBe(4);
-        }).pipe(Effect.scoped),
-      );
-    }),
+  it.effect(
+    'announces each routine mutate changes or an event leaves pending, and not reads, refusals or runs',
+    () =>
+      Effect.gen(function* () {
+        const file = yield* temporaryDatabase;
+        yield* open(file, (routines) =>
+          Effect.gen(function* () {
+            const heard = yield* Ref.make(0);
+            yield* routines.changes.pipe(
+              Stream.runForEach(() => Ref.update(heard, (count) => count + 1)),
+              Effect.forkScoped({ startImmediately: true }),
+            );
+            const count = Effect.yieldNow.pipe(
+              Effect.repeat({ times: 3 }),
+              Effect.andThen(Ref.get(heard)),
+            );
+            yield* TestClock.setTime(1_000_000);
+            yield* routines.mutate('mage', { operation: 'save', routine: definition() });
+            expect(yield* count).toBe(1);
+            for (const operation of ['list', 'catalog'] as const) {
+              yield* routines.mutate('mage', { operation });
+            }
+            yield* routines.mutate('mage', { operation: 'get', id: 'mage' });
+            yield* Effect.flip(routines.mutate('mage', { operation: 'pause', id: 'missing' }));
+            expect(yield* count).toBe(1);
+            // An event no routine waits for changes nothing; one that leaves a routine pending does.
+            yield* routines.observe('mage', { event: 'bags_changed', values: {} });
+            yield* routines.observe('other', { event: 'level_up', values: { level: 24 } });
+            expect(yield* count).toBe(1);
+            yield* routines.observe('mage', { event: 'level_up', values: { level: 24 } });
+            expect(yield* count).toBe(2);
+            // The scheduler's writes change the runs, which the chats they open announce.
+            const claimed = yield* claimAt(routines, 1_000_000);
+            yield* routines.finish(claimed.run.id, 'no_tip', 'Nothing to say');
+            expect(yield* count).toBe(2);
+            for (const operation of ['pause', 'resume', 'remove'] as const) {
+              yield* routines.mutate('mage', { operation, id: 'mage' });
+            }
+            expect(yield* count).toBe(5);
+          }).pipe(Effect.scoped),
+        );
+      }),
   );
 
   it.effect(
