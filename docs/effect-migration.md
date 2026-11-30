@@ -891,10 +891,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       reads `NotFound: Dns.lookup (host)` instead of
       `getaddrinfo ENOTFOUND host`, and a name with no address is a lookup
       failure, not an unsafe destination.
-- [ ] Settings: write `config.local.json` encoded with its own schema instead of
+- [x] Settings: write `config.local.json` encoded with its own schema instead of
       the saved object through `Record(String, Unknown)`; its keys then follow
       the schema's field order instead of the order they were first saved in
-      ([#341](https://github.com/fedeya/wisp-ai/pull/341)).
+      ([#341](https://github.com/fedeya/wisp-ai/pull/341), done in [#503](https://github.com/fedeya/wisp-ai/pull/503)). A value it could not read back fails and is not written.
 - [ ] JSON settings files: accept a UTF-8 byte order mark. They are read like
       Node's `readFile(file, 'utf8')`, which keeps it, so the file fails to
       parse ([#341](https://github.com/fedeya/wisp-ai/pull/341)). The tests that pin the failure change with
