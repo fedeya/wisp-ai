@@ -36,7 +36,7 @@ const keys = Record.keys(criteria);
 const score = IntBetween(0, 2);
 const grades = Schema.Struct({ ...Record.map(criteria, () => score), notes: Schema.String });
 // The judge's structured output, with the JSON Schema zod wrote for it.
-const gradesOutput = effectToolInput(grades, { layout: 'zod' });
+const gradesOutput = effectToolInput(grades);
 const decodeGrades = Schema.decodeUnknownSync(grades);
 
 /** The judge: the eval model through the eval bridge, at the grading effort. */
@@ -44,11 +44,11 @@ export function judgeModel(origin: string, token: string, model: string) {
   const effort = process.env.WISP_GRADE_EFFORT || 'medium';
   return wrapLanguageModel({
     model: Effect.runSync(
-      connectionModel(
-        { model, effort },
-        evalModelHost({ origin, token }).send,
-        Effect.succeed(false),
-      ),
+      connectionModel({
+        selected: { model, effort },
+        send: evalModelHost({ origin, token }).send,
+        webSearchEnabled: Effect.succeed(false),
+      }),
     ),
     middleware: {
       specificationVersion: 'v4',

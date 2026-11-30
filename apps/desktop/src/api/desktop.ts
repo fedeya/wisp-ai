@@ -1,3 +1,4 @@
+// @effect-migrated allow=asyncFunctions: the Promise adapter over Tauri's invoke, which decodes each reply at the IPC boundary
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Schema } from 'effect';
 import {

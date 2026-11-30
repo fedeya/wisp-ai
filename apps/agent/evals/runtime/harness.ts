@@ -63,7 +63,6 @@ function matches(stub: ToolStub, tool: string, input: unknown) {
 // The bridge's route each tool port replaced, as the evals named it before.
 const evalRoutes = {
   title: '/title',
-  database: '/database',
   panels: '/panels',
   present: '/present',
   routines: '/routines',
@@ -75,6 +74,14 @@ const evalRefusal = (port: ToolPorts.ToolPort) =>
   new HostError({
     cause: new Error('Not available in evals: stub this tool (' + evalRoutes[port] + ').'),
   });
+
+// The catalog lookups run in the agent now, so an eval answers the ones its case
+// does not stub as it did when they were a host port, instead of reaching TheWoWDB.
+const catalogTools = new Set(['thewowdb__search_database', 'thewowdb__get_database_entity']);
+const offline = (tool: string): ToolStubOutcome | undefined =>
+  catalogTools.has(tool)
+    ? { throw: { message: 'Not available in evals: stub this tool (/database).' } }
+    : undefined;
 
 /** Where a run reaches the eval bridge, and the capability settings it reads, if not the environment's. */
 export interface EvalBridge extends EvalModels {
@@ -94,7 +101,8 @@ export const wispHarness = createHarness<WispInput, { reply: string }>({
       throw new Error('Start the eval bridge before running evals.');
     }
     const config = EngineConfig.of({
-      stub: (tool, args) => input.stubs.find((stub) => matches(stub, tool, args))?.outcome,
+      stub: (tool, args) =>
+        input.stubs.find((stub) => matches(stub, tool, args))?.outcome ?? offline(tool),
     });
     const gameAccess = Game.Service.of({
       ...unavailableGameAccess,

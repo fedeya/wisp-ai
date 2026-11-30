@@ -1,3 +1,4 @@
+// @effect-migrated
 export type StatusTone = 'positive' | 'attention' | 'neutral';
 
 const toneClass: Record<StatusTone, string> = {

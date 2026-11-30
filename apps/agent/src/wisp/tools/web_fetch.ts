@@ -8,7 +8,7 @@ export default enabledTool(
   'web_fetch',
   defineTool({
     deferred: false,
-    inputSchema: effectToolInput(WebFetch.Input, { layout: 'zod' }),
+    inputSchema: effectToolInput(WebFetch.Input),
     outputSchema: effectToolInput(Page),
     label: {
       start: ({ url }) => 'Reading page from ' + (new URL(url).hostname || 'the web'),
