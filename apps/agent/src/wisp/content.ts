@@ -29,8 +29,10 @@ const readInstructions = Effect.fnUntraced(function* (root: string) {
 
 /**
  * Reads every `skills/<name>/SKILL.md`; the frontmatter name must match its folder.
- * Entries are listed by name only: the packaged engine reads these files from
- * pkg's snapshot, whose readdir ignores `withFileTypes`.
+ * Entries are listed by name only, and a file is told apart by the failure of
+ * reading under it: the packaged engine reads these files from pkg's snapshot,
+ * whose readdir ignores `withFileTypes` and whose stat has no bigint fields,
+ * which `FileSystem.stat` reads ("Cannot convert 0 to a BigInt").
  */
 export const readSkills = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;

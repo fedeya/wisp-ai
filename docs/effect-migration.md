@@ -1109,11 +1109,14 @@ its description; it is added here, with a link to that PR, after the PR merges.
       error text the model read before, so it never stops the rest of the
       session. A new result whose parts JSON cannot hold is logged as a failed
       call with that text.
-- [ ] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
+- [x] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
       `ENOTDIR` code on the platform error's cause. A `Path` or `FileSystem`
       stat of each entry would say it directly, but pkg's snapshot `readdir` is
       why entries are listed by name only, so check it in the packaged engine
-      first ([#472](https://github.com/fedeya/wisp-ai/pull/472)).
+      first ([#472](https://github.com/fedeya/wisp-ai/pull/472), checked in [#525](https://github.com/fedeya/wisp-ai/pull/525)). The stat fails there:
+      `FileSystem.stat` reads bigint stats, which pkg's snapshot does not give
+      ("Cannot convert 0 to a BigInt"), so the `ENOTDIR` check stays, with a
+      test of its own.
 - [x] Connection models: `connectionModel` keeps five positional arguments; an
       options object would read better at its call sites. A `transformParams`
       whose signal aborts rejects with Effect's interruption, as `runPromise`
