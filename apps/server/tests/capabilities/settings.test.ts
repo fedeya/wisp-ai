@@ -2,16 +2,32 @@ import { assert, describe, layer } from '@effect/vitest';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
-import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect';
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  PubSub,
+  Queue,
+  Ref,
+  Schema,
+  Stream,
+} from 'effect';
 import * as PlatformError from 'effect/PlatformError';
 import type { Capability } from '@wisp/protocol/capabilities';
 import * as Capabilities from '#/capabilities';
+import { Features } from '#/features';
 import type { FeatureValues } from '#/features';
-import { featuresAt } from './fixture.ts';
 
 /** Makes the next writes of the file system below fail, as a full disk would. */
 class FailWrites extends Context.Service<FailWrites, Ref.Ref<boolean>>()(
   '@wisp/server/tests/capabilities/FailWrites',
+) {}
+
+/** Each file the file system below wrote in full, and each write that failed, in order. */
+class Written extends Context.Service<Written, Queue.Queue<string>>()(
+  '@wisp/server/tests/capabilities/Written',
 ) {}
 
 /** The Node file system, with writes that fail while `FailWrites` is on. */
@@ -19,11 +35,15 @@ const fileSystem = Layer.effectContext(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const failing = yield* Ref.make(false);
+    const written = yield* Queue.unbounded<string>();
     const service = FileSystem.FileSystem.of({
       ...fs,
+      // Files are written to a temporary file and renamed into place.
+      rename: (from, to) => fs.rename(from, to).pipe(Effect.tap(() => Queue.offer(written, to))),
       writeFileString: (path, data, options) =>
         Effect.gen(function* () {
           if (yield* Ref.get(failing)) {
+            yield* Queue.offer(written, 'failed');
             return yield* PlatformError.systemError({
               _tag: 'Unknown',
               module: 'FileSystem',
@@ -35,7 +55,10 @@ const fileSystem = Layer.effectContext(
           return yield* fs.writeFileString(path, data, options);
         }),
     });
-    return Context.make(FileSystem.FileSystem, service).pipe(Context.add(FailWrites, failing));
+    return Context.make(FileSystem.FileSystem, service).pipe(
+      Context.add(FailWrites, failing),
+      Context.add(Written, written),
+    );
   }),
 ).pipe(Layer.provide(NodeFileSystem.layer));
 
@@ -72,6 +95,8 @@ const files = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-capabilities-' });
+  // What the tests before this one wrote.
+  yield* Queue.clear(yield* Written);
   return {
     file: path.join(directory, 'capabilities.json'),
     agentFile: path.join(directory, 'agent-capabilities.json'),
@@ -80,15 +105,31 @@ const files = Effect.gen(function* () {
 
 type Files = Effect.Success<typeof files>;
 
-/** Capability settings on `at`, read now, with the feature flags `flags` holds. */
-const settingsAt = (at: Files, flags: Ref.Ref<FeatureValues>) =>
-  Capabilities.CapabilitySettings.useSync((settings) => settings).pipe(
-    Effect.provide(
-      Capabilities.settingsLayerWith({ ...at, catalog, toolFlags: { coach: 'combat_coach' } }).pipe(
-        Layer.provide(featuresAt(Ref.get(flags))),
+/**
+ * Capability settings on `at`, read now, with the feature flags `flags`
+ * holds, until the test ends. `changes` replaces the flags' change stream.
+ */
+const settingsAt = (
+  at: Files,
+  flags: Ref.Ref<FeatureValues>,
+  changes: Stream.Stream<FeatureValues> = Stream.never,
+) =>
+  Layer.build(
+    Capabilities.settingsLayerWith({ ...at, catalog, toolFlags: { coach: 'combat_coach' } }).pipe(
+      Layer.provide(
+        Layer.mock(Features, { channel: 'development', values: Ref.get(flags), changes }),
       ),
     ),
-  );
+  ).pipe(Effect.map(Context.get(Capabilities.CapabilitySettings)));
+
+/** Waits for the next write of `file` to end, or for the next one to fail. */
+const writeOf = (file: string) =>
+  Effect.gen(function* () {
+    const written = yield* Written;
+    return yield* Queue.take(written).pipe(
+      Effect.repeat({ until: (path) => path === file || path === 'failed' }),
+    );
+  });
 
 /** Feature flags a test changes as it goes. */
 const flagsOf = (values: FeatureValues) => Ref.make(values);
@@ -265,6 +306,7 @@ layer(Layer.mergeAll(fileSystem, NodePath.layer, NodeCrypto.layerSecureRandom))(
           const flags = yield* Ref.make<FeatureValues>({ combat_coach: true, new_panel: true });
           const settings = yield* settingsAt(at, flags);
           yield* settings.set('mcp:notes', false);
+          yield* settings.publish;
           assert.strictEqual(
             yield* FileSystem.FileSystem.use((fs) => fs.readFileString(at.agentFile)),
             JSON.stringify(
@@ -323,9 +365,59 @@ layer(Layer.mergeAll(fileSystem, NodePath.layer, NodeCrypto.layerSecureRandom))(
       );
     });
 
+    describe('the agent file', () => {
+      it.effect('follows each change of the capabilities and the flags on its own', () =>
+        Effect.gen(function* () {
+          const at = yield* files;
+          const fs = yield* FileSystem.FileSystem;
+          const flags = yield* Ref.make<FeatureValues>({ combat_coach: true, new_panel: true });
+          const flagChanges = yield* PubSub.unbounded<FeatureValues>();
+          const settings = yield* settingsAt(at, flags, Stream.fromPubSub(flagChanges));
+          // Nothing is written until something changes.
+          yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }));
+          assert.isFalse(yield* fs.exists(at.agentFile));
+          yield* settings.set('mcp:notes', false);
+          yield* writeOf(at.agentFile);
+          assert.deepNestedInclude(yield* readJson(at.agentFile), { 'enabled.mcp:notes': false });
+          yield* settings.setCatalog(catalog.filter((entry) => entry.id !== 'tool:coach'));
+          yield* writeOf(at.agentFile);
+          assert.notNestedProperty(yield* readJson(at.agentFile), 'enabled.tool:coach');
+          yield* settings.setAvailability({
+            'integration:questie': { available: false, status: 'missing' },
+          });
+          yield* writeOf(at.agentFile);
+          assert.deepNestedInclude(yield* readJson(at.agentFile), {
+            'enabled.tool:get_quest': false,
+          });
+          yield* Ref.set(flags, { combat_coach: true, new_panel: false });
+          yield* PubSub.publish(flagChanges, { combat_coach: true, new_panel: false });
+          yield* writeOf(at.agentFile);
+          assert.deepNestedInclude(yield* readJson(at.agentFile), {
+            'features.new_panel': false,
+          });
+        }),
+      );
+
+      it.effect('is written with the next change after a write failed', () =>
+        Effect.gen(function* () {
+          const at = yield* files;
+          const fs = yield* FileSystem.FileSystem;
+          const settings = yield* settingsAt(at, yield* flagsOf({ combat_coach: true }));
+          const { allow } = yield* failWrites;
+          yield* settings.setCatalog(catalog.filter((entry) => entry.id !== 'tool:coach'));
+          assert.strictEqual(yield* writeOf(at.agentFile), 'failed');
+          yield* allow;
+          assert.isFalse(yield* fs.exists(at.agentFile));
+          yield* settings.setCatalog(catalog);
+          yield* writeOf(at.agentFile);
+          assert.deepNestedInclude(yield* readJson(at.agentFile), { 'enabled.tool:coach': true });
+        }),
+      );
+    });
+
     // Each one used to be followed by the snapshot publisher's invalidate.
     describe('changes', () => {
-      it.effect('announce each switch saved and each catalog replaced, and nothing else', () =>
+      it.effect('announce each switch saved, catalog replaced and availability changed', () =>
         Effect.gen(function* () {
           const at = yield* files;
           const settings = yield* settingsAt(at, yield* flagsOf({ combat_coach: true }));
@@ -342,18 +434,23 @@ layer(Layer.mergeAll(fileSystem, NodePath.layer, NodeCrypto.layerSecureRandom))(
           assert.strictEqual(yield* count, 1);
           yield* settings.setCatalog(catalog.filter((entry) => entry.id !== 'mcp:notes'));
           assert.strictEqual(yield* count, 2);
-          // What can be used and the agent's file are not the player's changes.
-          yield* settings.setAvailability({ 'core:wow': { available: true, status: 'ready' } });
+          // What can be used right now, once it says something new.
+          const ready = { 'core:wow': { available: true, status: 'ready' } } as const;
+          yield* settings.setAvailability(ready);
+          assert.strictEqual(yield* count, 3);
+          yield* settings.setAvailability(ready);
+          assert.strictEqual(yield* count, 3);
+          // Writing the agent's file is not a change.
           yield* settings.publish;
-          assert.strictEqual(yield* count, 2);
+          assert.strictEqual(yield* count, 3);
           // Nor is a switch that was refused or not saved.
           yield* Effect.flip(settings.set('tool:query_character', false));
           const { allow } = yield* failWrites;
           yield* Effect.flip(settings.set('integration:questie', true));
-          assert.strictEqual(yield* count, 2);
+          assert.strictEqual(yield* count, 3);
           yield* allow;
           yield* settings.set('integration:questie', true);
-          assert.strictEqual(yield* count, 3);
+          assert.strictEqual(yield* count, 4);
         }).pipe(Effect.scoped),
       );
     });

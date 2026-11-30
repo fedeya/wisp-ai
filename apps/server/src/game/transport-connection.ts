@@ -15,7 +15,7 @@ import {
 } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import { WowBridge } from '@wisp/wow-bridge';
-import { CapabilitySettings, IntegrationState } from '#/capabilities';
+import { IntegrationState } from '#/capabilities';
 import { errorMessage } from '#/platform/errors';
 import { Lifecycle } from '#/platform/lifecycle';
 import { SessionState } from '#/session';
@@ -82,7 +82,6 @@ export const layer = Layer.effect(
     const running = yield* GameConnection;
     const wowBridge = yield* WowBridge;
     const integrationState = yield* IntegrationState;
-    const capabilitySettings = yield* CapabilitySettings;
     const settings = yield* Settings;
     const packets = yield* GamePackets;
     const { stopping } = yield* Lifecycle;
@@ -111,7 +110,6 @@ export const layer = Layer.effect(
       yield* integrationState.reset;
       yield* session.commit;
       if (Option.isSome(previous)) yield* Scope.close(previous.value, Exit.void);
-      yield* capabilitySettings.publish.pipe(Effect.catch(logError));
     });
 
     const saveWow = (wow: string) =>

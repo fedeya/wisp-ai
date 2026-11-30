@@ -51,14 +51,23 @@ const failure = <A, E extends { readonly message: string }>(exit: Exit.Exit<A, E
 /** One request the previous server received: its method and path. */
 type Received = `${string} /${string}`;
 
+/** A connection that failed, with the system error Node's `fetch` gives as the cause. */
+type Failed = 'unreachable' | 'reset';
+
+/** What Node's `fetch` rejects with when the connection fails with `code`. */
+const fetchFailed = (code: string) =>
+  new TypeError('fetch failed', {
+    cause: Object.assign(new Error(`connect ${code} 127.0.0.1:4567`), { code }),
+  });
+
 /**
  * The previous server as the HTTP client sees it: `respond` answers each
- * request with a status, or as if nothing listened on the port, and
- * `received` reports each request in order.
+ * request with a status, as if nothing listened on the port, or as if the
+ * connection was reset, and `received` reports each request in order.
  */
 const serverClient = (
   received: Queue.Queue<Received>,
-  respond: (request: Received) => Effect.Effect<number | 'unreachable'>,
+  respond: (request: Received) => Effect.Effect<number | Failed>,
 ) =>
   Layer.succeed(
     HttpClient.HttpClient,
@@ -68,11 +77,11 @@ const serverClient = (
         assert.strictEqual(request.headers.authorization, 'Bearer secret');
         yield* Queue.offer(received, line);
         const status = yield* respond(line);
-        if (status === 'unreachable') {
+        if (status === 'unreachable' || status === 'reset') {
           return yield* new HttpClientError.HttpClientError({
             reason: new HttpClientError.TransportError({
               request,
-              cause: new TypeError('fetch failed'),
+              cause: fetchFailed(status === 'unreachable' ? 'ECONNREFUSED' : 'ECONNRESET'),
             }),
           });
         }
@@ -130,6 +139,40 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
           assert.strictEqual(
             failure(exit),
             'Close the previous Wisp application after its active reply finishes, then import again.',
+          );
+          assert.strictEqual(yield* readConfig(root), undefined);
+        }),
+      );
+
+      it.effect('stops the import when the connection fails for another reason', () =>
+        Effect.gen(function* () {
+          const root = yield* folder;
+          const received = yield* Queue.unbounded<Received>();
+          // Something listens on the port and resets the connection: it may be the server.
+          const exit = yield* importWithServer(root).pipe(
+            Effect.provide(serverClient(received, () => Effect.succeed('reset'))),
+          );
+          assert.strictEqual(
+            failure(exit),
+            'Could not reach the previous Wisp application to stop it. Close it, then import again.',
+          );
+          assert.strictEqual(yield* readConfig(root), undefined);
+        }),
+      );
+
+      it.effect('says the server did not answer when /stop takes 15 seconds', () =>
+        Effect.gen(function* () {
+          const root = yield* folder;
+          const received = yield* Queue.unbounded<Received>();
+          const fiber = yield* importWithServer(root).pipe(
+            Effect.provide(serverClient(received, () => Effect.never)),
+            Effect.forkChild,
+          );
+          assert.strictEqual(yield* Queue.take(received), 'POST /stop');
+          yield* TestClock.adjust('15 seconds');
+          assert.strictEqual(
+            failure(yield* Fiber.join(fiber)),
+            'The previous Wisp application did not answer. Close it, then import again.',
           );
           assert.strictEqual(yield* readConfig(root), undefined);
         }),
@@ -313,6 +356,20 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.laye
           'This installation already has saved data; no data was overwritten.',
         );
         assert.isTrue(yield* fs.exists(database));
+        assert.strictEqual(yield* readConfig(root), undefined);
+      }),
+    );
+
+    it.effect("reports Wisp's own message when the legacy panels do not import", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const root = yield* folder;
+        const source = yield* previousInstallation(root, { 'panels.json': '[{}]' });
+        const exit = yield* migrateDesktop({ source, destination: path.join(root, 'new') }).pipe(
+          Effect.provide(noServer),
+          Effect.exit,
+        );
+        assert.strictEqual(failure(exit), 'Missing key at [0]["id"]');
         assert.strictEqual(yield* readConfig(root), undefined);
       }),
     );

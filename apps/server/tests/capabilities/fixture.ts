@@ -1,14 +1,14 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
-import { Context, Effect, FileSystem, Layer, Path } from 'effect';
+import { Context, Effect, FileSystem, Layer, Path, Stream } from 'effect';
 import { defaultCapabilities, toolFeatures } from '@wisp/protocol/capabilities';
 import type { Capability } from '@wisp/protocol/capabilities';
 import * as Capabilities from '#/capabilities';
 import { Features } from '#/features';
 import type { FeatureValues } from '#/features';
 
-/** `Features` whose flags read as `values`; nothing else of it is used. */
+/** `Features` whose flags read as `values` and never change; nothing else of it is used. */
 export const featuresAt = (values: Effect.Effect<FeatureValues>) =>
-  Layer.mock(Features, { channel: 'development', values });
+  Layer.mock(Features, { channel: 'development', values, changes: Stream.never });
 
 /**
  * Capability settings and the integration state over them, with nothing

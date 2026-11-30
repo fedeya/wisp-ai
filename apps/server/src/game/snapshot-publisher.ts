@@ -10,14 +10,14 @@ import {
   Ref,
   Schedule,
   Stream,
+  SubscriptionRef,
 } from 'effect';
 import type { Connection } from '@wisp/wow-bridge';
-import { CapabilitySettings, IntegrationState } from '#/capabilities';
+import { CapabilitySettings } from '#/capabilities';
 import { defaultModel } from '#/chat';
 import { Features } from '#/features';
 import { AppVersion } from '#/platform/app-version';
 import { AppConfig } from '#/platform/config';
-import { errorMessage } from '#/platform/errors';
 import { SessionState, type Session } from '#/session';
 import type { Settings } from '#/settings';
 import { EngineReady, ReplyPublisher } from '#/turns';
@@ -32,19 +32,11 @@ import * as PublishScheduler from './publish-scheduler.ts';
 /**
  * Publishes the addon snapshot to the current transport: after each change of
  * `SessionState` and of the other sources' change streams, coalesced by
- * `PublishScheduler`, and when told that something else the snapshot shows
- * changed.
+ * `PublishScheduler`.
  */
 export class SnapshotPublisher extends Context.Service<
   SnapshotPublisher,
   {
-    /**
-     * Something the snapshot shows that has no change stream changed: the
-     * flags, the app update, whether the agent is ready, or what the game
-     * reported. Publishes with the next coalesced snapshot. Each source moves
-     * to a change stream of its own as it migrates.
-     */
-    readonly invalidate: Effect.Effect<void>;
     /**
      * Publishes now, skipping the coalescing window. Call it after the update
      * it should show: the snapshot is built from the session as it is.
@@ -60,8 +52,8 @@ export interface SnapshotSources {
   readonly inputs: Effect.Effect<Omit<AddonSnapshotInputs, 'state'>>;
   /**
    * The change streams of what `inputs` reads, such as the panels, routines
-   * and capabilities: each element marks the snapshot stale as `invalidate`
-   * does. Each is subscribed to before `make` returns.
+   * and capabilities: each element marks the snapshot stale and schedules it.
+   * Each is subscribed to before `make` returns.
    */
   readonly changes: readonly Stream.Stream<unknown>[];
 }
@@ -142,7 +134,6 @@ export const make = Effect.fn('SnapshotPublisher.make')(function* (sources: Snap
   );
 
   return SnapshotPublisher.of({
-    invalidate,
     flush: Ref.set(dirty, true).pipe(Effect.andThen(publish('flush'))),
   });
 });
@@ -151,8 +142,8 @@ export const make = Effect.fn('SnapshotPublisher.make')(function* (sources: Snap
  * The publisher of the server's snapshot to the running transport. Besides
  * the session, the snapshot shows the character's panels and routines, the
  * capabilities and flags, the app update and whether the agent is ready, and
- * each of those marks it stale when it changes. A health check that stopped
- * counting a report does too.
+ * each of those marks it stale when it changes. The capabilities change with
+ * what the game reports, and when a report stops counting.
  */
 export const layer = Layer.effect(
   SnapshotPublisher,
@@ -168,7 +159,6 @@ export const layer = Layer.effect(
     const panels = yield* PanelRepository;
     const routines = yield* RoutineRepository;
     const capabilities = yield* CapabilitySettings;
-    const integrations = yield* IntegrationState;
     const features = yield* Features;
     const chatModel = Effect.provideContext(
       defaultModel,
@@ -180,20 +170,6 @@ export const layer = Layer.effect(
         Effect.map(addonVersionFromToc),
         Effect.orElseSucceed(() => undefined),
       );
-    // A saved override changed a flag: the agent reads it on its next turn, the
-    // addon on its next snapshot and the desktop on its next status poll. The
-    // capabilities read the flags from `Features`, so they only need publishing.
-    const flagsPublished = features.changes.pipe(
-      Stream.mapEffect(() =>
-        capabilities.publish.pipe(
-          Effect.catch((error) =>
-            Effect.logWarning('Feature flags could not reach the agent').pipe(
-              Effect.annotateLogs({ event: 'features.publish_failed', error: errorMessage(error) }),
-            ),
-          ),
-        ),
-      ),
-    );
     return yield* make({
       transport: connection.current,
       // A routine read that fails is a defect here, as its throw was before.
@@ -204,7 +180,7 @@ export const layer = Layer.effect(
           connected: ready.isOpen(),
           bridgeVersion,
           expectedAddonVersion,
-          appUpdateVersion: yield* Ref.get(appUpdate),
+          appUpdateVersion: yield* SubscriptionRef.get(appUpdate),
           contextWindowTokens: catalog.find((m) => m.slug === model)?.contextWindow,
           defaultModel: model,
           panels: character ? yield* panels.list(character) : [],
@@ -223,8 +199,10 @@ export const layer = Layer.effect(
         capabilities.changes,
         panels.changes,
         routines.changes,
-        flagsPublished,
-        integrations.healthChecks,
+        // A saved override changed a flag; the capabilities write the agent's file.
+        features.changes,
+        // The desktop reported an app update.
+        SubscriptionRef.changes(appUpdate).pipe(Stream.drop(1)),
         // The agent finished loading.
         Stream.fromEffect(ready.await),
       ],

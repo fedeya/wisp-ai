@@ -142,7 +142,7 @@ describe('SnapshotPublisher', () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect('a staged change waits for an update, and invalidate publishes it', () =>
+  it.effect('a staged change waits for an update, or for a source change', () =>
     Effect.gen(function* () {
       const f = yield* publisher();
       yield* f.change('first');
@@ -151,7 +151,7 @@ describe('SnapshotPublisher', () => {
       yield* f.settle;
       yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS * 3);
       expect((yield* f.published).map(({ activeChat }) => activeChat)).toEqual(['first']);
-      yield* f.service.invalidate;
+      yield* f.panelsChanged;
       yield* TestClock.adjust(PUBLISH_COALESCE_MS);
       expect((yield* f.published).map(({ activeChat }) => activeChat)).toEqual(['first', 'staged']);
     }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -171,7 +171,7 @@ describe('SnapshotPublisher', () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect('a source change publishes once, after the coalescing window, as invalidate did', () =>
+  it.effect('a source change publishes once, after the coalescing window', () =>
     Effect.gen(function* () {
       const f = yield* publisher();
       yield* f.change('chat');
@@ -185,8 +185,8 @@ describe('SnapshotPublisher', () => {
         PUBLISH_COALESCE_MS,
         PUBLISH_MIN_INTERVAL_MS + PUBLISH_COALESCE_MS,
       ]);
-      // The same as the invalidate the handler made after the change.
-      yield* f.service.invalidate;
+      // Each change is another snapshot.
+      yield* f.routinesChanged;
       yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS);
       expect(yield* f.published).toHaveLength(3);
     }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -201,20 +201,17 @@ describe('SnapshotPublisher', () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
-  it.effect(
-    'source changes heard with a session change or an invalidate publish one snapshot',
-    () =>
-      Effect.gen(function* () {
-        const f = yield* publisher();
-        // A desktop save: the change and a catalog and switch of its own; an
-        // agent tool: its repository's change and the invalidate it still makes.
-        yield* f.change('chat');
-        yield* f.panelsChanged;
-        yield* f.routinesChanged;
-        yield* f.routinesChanged;
-        yield* f.service.invalidate;
-        yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS * 3);
-        expect(yield* f.published).toEqual([{ at: PUBLISH_COALESCE_MS, activeChat: 'chat' }]);
-      }).pipe(Effect.scoped, Effect.provide(layer)),
+  it.effect('source changes heard with a session change publish one snapshot', () =>
+    Effect.gen(function* () {
+      const f = yield* publisher();
+      // A desktop save: the change and a catalog and switch of its own; a
+      // routine action from the addon: the packet's change and the routine's.
+      yield* f.change('chat');
+      yield* f.panelsChanged;
+      yield* f.routinesChanged;
+      yield* f.routinesChanged;
+      yield* TestClock.adjust(PUBLISH_MIN_INTERVAL_MS * 3);
+      expect(yield* f.published).toEqual([{ at: PUBLISH_COALESCE_MS, activeChat: 'chat' }]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });

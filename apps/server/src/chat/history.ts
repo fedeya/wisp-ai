@@ -53,7 +53,6 @@ export function rebuildHistory(
     }
   }
   rebuilt = parts.finish(rebuilt);
-  parts.flush(now, true);
   // Never replace local history if a snapshot is incomplete or differs from it.
   if (userIndex !== users.length || !userIndex) {
     return null;
