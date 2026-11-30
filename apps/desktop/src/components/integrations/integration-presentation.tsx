@@ -1,3 +1,4 @@
+// @effect-migrated
 import type { CapabilityView } from '@wisp/protocol/capabilities';
 import type { ComponentProps } from 'react';
 import type { Mcp } from '../../api';

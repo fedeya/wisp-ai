@@ -170,7 +170,7 @@ turns/            agent engine wiring, turn runner, turn context, agent history 
 auth/             ChatGPT sign-in and its callback page, account operations
 models/           connections, catalog, failures, timing, proxy handler, response stream
 capabilities/     capability switches and integration availability
-integrations/     one domain per external service: everloot/, mcp/, search/, simulation/, thewowdb/
+integrations/     one domain per external service: everloot/, mcp/, search/, simulation/
 memory/  panels/  features/  telemetry/  settings/  migrations/  evals/
 ```
 
@@ -237,7 +237,7 @@ contract/      what the agent needs from its host: each port, the data it carrie
 config/        the agent's own settings: AgentConfig, environment variables, capability switches
 session/       the session log, with its HistoryStore port
 models/        providers, reasoning, context windows, tool support, session models, ModelError
-integrations/  mcp/ (connections, manager, MCP tools, Everloot) and web/ (fetch, tunnel, impit)
+integrations/  mcp/ (connections, manager, MCP tools, Everloot), thewowdb/ (the catalog client) and web/ (fetch, tunnel, impit)
 tools/         the API for writing a tool: defineTool, enabledTool, runGame
 wisp/          the catalog: instructions, skills, authored tools and registry, memory, dungeon loot
 execution/     the turn: loop, events, input, compaction, usage, toolbox, tool_search and tool_call
@@ -576,7 +576,8 @@ merges.
 - [x] Desktop client: `HttpApiClient` over an `HttpClient` that sends requests
       through Tauri's `server_request`, with each payload checked before IPC and
       each reply decoded; removes `hono` from Desktop ([#414](https://github.com/fedeya/wisp-ai/pull/414)). Components
-      still await Promises, so `api/index.ts` runs the client's effects (phase 8).
+      awaited Promises, so `api/index.ts` ran the client's effects until phase 8
+      handed them to the store's runtime and removed `callServer`.
 - [x] Agent server: the seven routes that stay the host's job became ports in
       `apps/agent/src/contract/` (`ConversationTitle`, `ReplyPresentation`,
       `Panels`, `Routines`, `Simulation`, `Database` and `WebSearch`) that the
@@ -797,6 +798,49 @@ usage errors print `effect/cli`'s help.
       `native-shell.ts`, `onboarding-telemetry.ts`) and the Promise transports
       under them (`api/index.ts`, `api/server-request.ts`, `api/desktop.ts`),
       which stay until the components move onto Effect (phase 4 left `api/index.ts` running the client, [#414](https://github.com/fedeya/wisp-ai/pull/414)).
+- [x] **Decision (2026-11-29): React and Zustand stay, and components hand
+      Effects to the store's runtime.** Zustand is the only owner of state;
+      neither `@effect/atom-react` nor React Query is added. Every export of
+      `@effect/atom-react` is unstable, the spike above added 19 kB gzip and
+      test friction, and its `AtomHttpApi` turns transport errors into defects.
+      Almost all of Wisp's server data is the one status the store polls every
+      3 s, so atoms would gain little. Revisit atoms only if that status becomes
+      a stream.
+  - [x] `DesktopCallError` is a union of the real failures instead of a
+        `Schema.Defect`: `HostCallFailed` (the native host or Tauri rejected a
+        call, with the Rust host's message), the contract's
+        `DesktopRequestError`, `Schema.SchemaError` and `HttpClientError`, so
+        components can `catchTag`; the text players read is the same ([#509](https://github.com/fedeya/wisp-ai/pull/509)).
+  - [x] The store's operations are the `DesktopSession` service on its
+        runtime. `work(label, action, success?, target?)` succeeds with
+        `Option<A>`, and `call`, `write`, `refresh` and the rest are Effects.
+        The store's `run` (`useDesktopRun()`) forks a component's Effect into a
+        `FiberSet` the session owns, so a write lives as long as the session:
+        one started in a dialog still finishes and refreshes after the dialog
+        unmounts, and disposing the session interrupts it. No component-lifetime
+        variant was needed, because the reads made on mount went into the
+        store. `ConnectionEditor`'s discover and save flow is one `Effect.gen`
+        ([#516](https://github.com/fedeya/wisp-ai/pull/516)).
+  - [x] `McpForm` decodes its JSON fields with `Schema.fromJsonString` and
+        fails with `InvalidMcpField` instead of throwing ([#519](https://github.com/fedeya/wisp-ai/pull/519)); the other
+        server-calling components hand their writes to `run`, and a
+        confirmation holds an Effect ([#524](https://github.com/fedeya/wisp-ai/pull/524)).
+  - [x] "Start with Windows" and usage analytics live in the store and are
+        read and saved with `nativeCall` ([#529](https://github.com/fedeya/wisp-ai/pull/529)). The store clears its
+        feedback with `Effect.sleep`, and the four copy-feedback timers are
+        one plain React hook, `useCopyFeedback`, kept on purpose with an
+        allowance ([#532](https://github.com/fedeya/wisp-ai/pull/532)).
+  - [x] `callServer`, its `Effect.runPromise` and `promised` are deleted, every
+        component and route is marked `// @effect-migrated`, and oxlint forbids
+        importing `ManagedRuntime` and calling `Effect.run*` in
+        `components/**` and `routes/**`, apart from the Updates and updater
+        window stores, which own a runtime each.
+  - Kept as they are on purpose: `useCopyFeedback`, `WindowTitleBar`'s
+    `Promise` calls to the Tauri window (its `getCurrentWindow()` guard is a
+    `Result.try`), the adapters `api/calls.ts`, `api/server.ts` and
+    `api/desktop.ts`, the runtime owners `desktop-controller.ts`,
+    `updates-store.ts` and `updater-store.ts`, `native-shell.ts`,
+    `onboarding-telemetry.ts` and the test helpers.
 
 ### 9. Deferred behavior changes
 
@@ -856,7 +900,7 @@ its description; it is added here, with a link to that PR, after the PR merges.
       parse ([#341](https://github.com/fedeya/wisp-ai/pull/341)). The tests that pin the failure change with
       it: `search.json` in `web-search.test.ts` [#343](https://github.com/fedeya/wisp-ai/pull/343), the telemetry file in
       `usage.test.ts` [#353](https://github.com/fedeya/wisp-ai/pull/353), and `platform/json-file.test.ts`.
-- [ ] Tool schemas: drop `effectToolInput`'s `layout: 'zod'`, now that every
+- [x] Tool schemas: drop `effectToolInput`'s `layout: 'zod'`, now that every
       family is on `Schema`, and send the model Effect's own JSON Schema. The shim
       rewrites it as zod wrote it: zod's keyword order, `properties: {}` on every
       object without properties, and no `additionalProperties: true`. One
@@ -864,7 +908,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `Const`, `DiscriminatedUnion` and the `zodJsonSchemaKey` marker in
       `contract/tool-inputs.ts`, the `const` and `oneOf` rewrites in
       `zodLayoutObject`, and the other zod wording there (`StringRecord`,
-      `KeyedRecord`, `Described`) ([#346](https://github.com/fedeya/wisp-ai/pull/346), [#352](https://github.com/fedeya/wisp-ai/pull/352), [#356](https://github.com/fedeya/wisp-ai/pull/356), [#363](https://github.com/fedeya/wisp-ai/pull/363)).
+      `KeyedRecord`, `Described`) ([#346](https://github.com/fedeya/wisp-ai/pull/346), [#352](https://github.com/fedeya/wisp-ai/pull/352), [#356](https://github.com/fedeya/wisp-ai/pull/356), [#363](https://github.com/fedeya/wisp-ai/pull/363), done in [#513](https://github.com/fedeya/wisp-ai/pull/513)).
+      Tagged unions read as `anyOf` with one-value `enum`s, and a keyed record's
+      values sit under `patternProperties`; the evals pass 9/9 before and after.
+      `KeyedRecord` and `LimitedString` stay, since they decode differently
+      from the plain schema.
 - [ ] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
   - [ ] The startup read of chats takes `BEGIN IMMEDIATE`; every write
         transaction already does, and the read stays deferred.
@@ -976,16 +1024,22 @@ its description; it is added here, with a link to that PR, after the PR merges.
       after the stop; the limits stay; panels and routines answer
       `PanelReading` and `RoutineReading`, and the read-only ports keep
       `HostReading` until their integrations settle.
-- [ ] TheWoWDB in the agent: the lookups need no host authority, so they could
+- [x] TheWoWDB in the agent: the lookups need no host authority, so they could
       move into `apps/agent` as the [package boundaries](package-boundaries.md#keep-tool-implementation-with-the-agent)
       ask. That drops the check for a live connection every lookup makes today
-      ([#423](https://github.com/fedeya/wisp-ai/pull/423)).
-- [ ] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
+      ([#423](https://github.com/fedeya/wisp-ai/pull/423), done in [#541](https://github.com/fedeya/wisp-ai/pull/541)). The client lives in
+      `integrations/thewowdb/` and the `Database` port is gone. The live
+      connection and per-call capability checks are dropped: the catalog is
+      public, and the tools are still offered only while their capability is on.
+- [x] `ToolDefinition` keeps `any` defaults for `Input` and `Output`, because
       the registry mixes tools of different types. Replace them with an erased
       tool built by `defineTool`, whose labels read decoded input, so a label
       never sees the model's raw `tool_call` input; that changes when labels show
       ([#412](https://github.com/fedeya/wisp-ai/pull/412), [#419](https://github.com/fedeya/wisp-ai/pull/419)). `wisp/dungeon-loot.json` is typed by its JSON import,
-      not decoded with `Schema` ([#410](https://github.com/fedeya/wisp-ai/pull/410)).
+      not decoded with `Schema` ([#410](https://github.com/fedeya/wisp-ai/pull/410), done in [#545](https://github.com/fedeya/wisp-ai/pull/545)). `defineTool`
+      returns a `Tool` that opens its definition with `use`, and a call whose
+      input does not decode shows no label; the loot catalog decodes with
+      `LootData`.
 - [x] Model proxy: when a provider's stream breaks after its status, the agent
       reads what the transport failed with, or the deadline's `TimeoutError`,
       where the closed loopback socket read "terminated"; a model request that
@@ -1050,20 +1104,26 @@ its description; it is added here, with a link to that PR, after the PR merges.
       ([#490](https://github.com/fedeya/wisp-ai/pull/490), done in [#536](https://github.com/fedeya/wisp-ai/pull/536)). `turnFailureKind` reads the
       proxy's `ModelProxyFailure`, a provider's status or a broken model call
       from `TurnFailed's` causes; a turn that failed for another reason names none.
-- [ ] Session log: `session-message.ts` stores a tool's `content` output as
+- [x] Session log: `session-message.ts` stores a tool's `content` output as
       `Array(Unknown)`, and `session/replay.ts` checks the parts when it replays
       them ([#471](https://github.com/fedeya/wisp-ai/pull/471)). Giving the log's `ToolOutput` the part schema would
       reject a malformed row when the session loads instead; that changes which
-      stored rows load.
+      stored rows load (done in [#535](https://github.com/fedeya/wisp-ai/pull/535)). The parts decode when the session
+      loads; a result that does not decode still loads and replays as the
+      error text the model read before, so it never stops the rest of the
+      session. A new result whose parts JSON cannot hold is logged as a failed
+      call with that text.
 - [ ] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
       `ENOTDIR` code on the platform error's cause. A `Path` or `FileSystem`
       stat of each entry would say it directly, but pkg's snapshot `readdir` is
       why entries are listed by name only, so check it in the packaged engine
       first ([#472](https://github.com/fedeya/wisp-ai/pull/472)).
-- [ ] Connection models: `connectionModel` keeps five positional arguments; an
+- [x] Connection models: `connectionModel` keeps five positional arguments; an
       options object would read better at its call sites. A `transformParams`
       whose signal aborts rejects with Effect's interruption, as `runPromise`
-      with a `signal` did before ([#481](https://github.com/fedeya/wisp-ai/pull/481)).
+      with a `signal` did before ([#481](https://github.com/fedeya/wisp-ai/pull/481), done in [#520](https://github.com/fedeya/wisp-ai/pull/520)). It takes
+      `ConnectionModelOptions`, and an aborted `transformParams` rejects with
+      the signal's reason, as the model's fetch does.
 
 ## Done
 

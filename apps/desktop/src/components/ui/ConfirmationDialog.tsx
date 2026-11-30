@@ -1,11 +1,13 @@
+// @effect-migrated
 import { AlertDialog } from '@base-ui/react/alert-dialog';
-import { useDesktop, useDesktopActions } from '../../use-desktop';
+import { useDesktop, useDesktopActions, useDesktopRun } from '../../use-desktop';
 import { button, dialogBackdrop, floatingSurface } from './Controls/styles';
 import { Button } from './Controls';
 
 export default function ConfirmationDialog() {
   const confirm = useDesktop((state) => state.confirm);
   const { setConfirmation } = useDesktopActions();
+  const run = useDesktopRun();
   return (
     <AlertDialog.Root
       open={!!confirm}
@@ -27,9 +29,9 @@ export default function ConfirmationDialog() {
               <Button
                 intent="danger"
                 onClick={() => {
-                  const action = confirm?.run;
+                  const action = confirm?.action;
                   setConfirmation(null);
-                  void action?.();
+                  if (action) void run(action);
                 }}
               >
                 Confirm

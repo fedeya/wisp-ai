@@ -1,3 +1,4 @@
+// @effect-migrated
 export type DiagnosticsInput = {
   version?: string;
   platform?: string;
