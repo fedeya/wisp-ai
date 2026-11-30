@@ -8,7 +8,7 @@ import {
   defaultCapabilities,
   type ToolName,
 } from '@wisp/protocol/capabilities';
-import { enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
+import { defineTool, enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
 
@@ -31,11 +31,14 @@ layer(platform)('integrations', (it) => {
         const files = yield* capabilityFiles;
         const { settings, integrations: state } = yield* capabilitiesIn(files);
         yield* TestClock.setTime(1000);
-        const definition = enabledTool('find_npc_locations', {
-          description: 'Questie lookup',
-          inputSchema: effectToolInput(NoArgs),
-          execute: () => Effect.succeed(null),
-        });
+        const definition = enabledTool(
+          'find_npc_locations',
+          defineTool({
+            description: 'Questie lookup',
+            inputSchema: effectToolInput(NoArgs),
+            execute: () => Effect.succeed(null),
+          }),
+        );
         const resolve = Effect.map(agentReads(files.agentFile), (capabilities) =>
           toolOffered(definition, capabilities) ? definition : null,
         );

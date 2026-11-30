@@ -8,7 +8,7 @@ export default enabledTool(
     deferred: true,
     description:
       'Undo a previously applied settings transaction for the same character. Checks that the current values still equal Wisp’s changes; never overwrites subsequent player changes. No code editing.',
-    inputSchema: effectToolInput(settingsUndo, { layout: 'zod' }),
+    inputSchema: effectToolInput(settingsUndo),
     label: {
       start: () => 'Restoring settings',
       complete: (_, output) =>

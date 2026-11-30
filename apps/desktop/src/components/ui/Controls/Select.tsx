@@ -1,3 +1,4 @@
+// @effect-migrated
 import { Select as BaseSelect } from '@base-ui/react/select';
 import Icon from '../Icon';
 import { floatingSurface, selectTrigger } from './styles';
