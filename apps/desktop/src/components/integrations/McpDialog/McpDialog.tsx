@@ -1,3 +1,4 @@
+// @effect-migrated
 import { Dialog } from '@base-ui/react/dialog';
 import { useRef } from 'react';
 import { dialogBackdrop, floatingSurface } from '../../ui/Controls/styles';

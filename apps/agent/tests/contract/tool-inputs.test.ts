@@ -10,9 +10,6 @@ import {
   trainingInput,
 } from '../../src/contract/game-inspection.ts';
 import {
-  Const,
-  Described,
-  DiscriminatedUnion,
   KeyedRecord,
   LimitedString,
   NoArgs,
@@ -20,7 +17,6 @@ import {
   NumberBetween,
   StringRecord,
   withDefault,
-  zodJsonSchemaKey,
 } from '../../src/contract/tool-inputs.ts';
 import { effectToolInput } from '../../src/tools/tool.ts';
 import type { GameInspection } from '../../src/contract/game-inspection-results.ts';
@@ -87,13 +83,18 @@ describe('a bounded number', () => {
   });
 });
 
-describe('a discriminated union', () => {
-  const union = DiscriminatedUnion([
-    Schema.Struct({ operation: Const('preview'), id: LimitedString(1, 400) }),
-    Schema.Struct({ operation: Const('apply'), transactionId: LimitedString(1, 100) }),
+// The model reads each tool's input as Effect writes its JSON Schema: no
+// keyword is rewritten into another library's layout.
+const modelSchema = (schema: Parameters<typeof effectToolInput>[0], parseOptions = {}) =>
+  effectToolInput(schema, { parseOptions })['~standard'].jsonSchema.input({
+    target: 'draft-2020-12',
+  });
+
+describe('a union tagged by a literal', () => {
+  const union = Schema.Union([
+    Schema.Struct({ operation: Schema.Literal('preview'), id: LimitedString(1, 400) }),
+    Schema.Struct({ operation: Schema.Literal('apply'), transactionId: LimitedString(1, 100) }),
   ]);
-  const modelSchema = (layout: 'effect' | 'zod') =>
-    effectToolInput(union, { layout })['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
 
   it('decodes the member its literal names, and nothing else', () => {
     const decode = Schema.decodeUnknownExit(union);
@@ -111,47 +112,49 @@ describe('a discriminated union', () => {
     }
   });
 
-  it('shows the model oneOf and const, as zod wrote them', () => {
-    // Effect writes anyOf here: a string length is looser in JSON Schema.
-    expect(modelSchema('zod')).toEqual({
+  it('shows the model anyOf and one-value enums, as Effect writes them', () => {
+    expect(modelSchema(union)).toEqual({
       $schema: 'https://json-schema.org/draft/2020-12/schema',
-      oneOf: [
+      anyOf: [
         {
           type: 'object',
           properties: {
-            operation: { type: 'string', const: 'preview' },
+            operation: { type: 'string', enum: ['preview'] },
             id: { type: 'string', minLength: 1, maxLength: 400 },
           },
           required: ['operation', 'id'],
+          additionalProperties: true,
         },
         {
           type: 'object',
           properties: {
-            operation: { type: 'string', const: 'apply' },
+            operation: { type: 'string', enum: ['apply'] },
             transactionId: { type: 'string', minLength: 1, maxLength: 100 },
           },
           required: ['operation', 'transactionId'],
+          additionalProperties: true,
         },
       ],
     });
   });
+});
 
-  it('leaves Effect’s own layout as Effect writes it', () => {
-    const json = JSON.stringify(modelSchema('effect'));
-    expect(json).toContain('"anyOf"');
-    expect(json).toContain('"enum":["preview"]');
-    expect(json).not.toContain(zodJsonSchemaKey);
+describe('an object without properties', () => {
+  it('shows the model no properties, and closes a strict one', () => {
+    expect(modelSchema(NoArgs)).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+    });
+    expect(modelSchema(NoArgsStrict, rejectUnknownKeys)).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      additionalProperties: false,
+    });
   });
 });
 
 describe('a string record', () => {
-  const modelSchema = (value: Schema.Codec<unknown>, layout: 'effect' | 'zod') =>
-    effectToolInput(Schema.Struct({ request: StringRecord(value) }), {
-      parseOptions: rejectUnknownKeys,
-      layout,
-    })['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
-
-  it('takes any object of its values, and nothing else, as zod’s z.record(z.string(), …)', () => {
+  it('takes any object of its values, and nothing else', () => {
     const decode = Schema.decodeUnknownExit(StringRecord(Schema.Unknown));
     for (const input of [{}, { raid: { parties: [] } }, { '': null }]) {
       expect(decoded(decode(input, rejectUnknownKeys))).toEqual(input);
@@ -164,7 +167,7 @@ describe('a string record', () => {
     );
   });
 
-  it('drops an own __proto__ key and keeps the rest, as zod did', () => {
+  it('drops an own __proto__ key and keeps the rest', () => {
     const input: unknown = JSON.parse('{"__proto__":{"polluted":true},"raid":{"parties":[]}}');
     const decode = Schema.decodeUnknownExit(StringRecord(Schema.Unknown));
     // Dropped under any parse options, not rejected as an excess key.
@@ -186,28 +189,16 @@ describe('a string record', () => {
     expect(Exit.isFailure(numbers({ a: 'x' }))).toBe(true);
   });
 
-  it('shows the model propertyNames and additionalProperties, as zod wrote them', () => {
-    const record = (additionalProperties: object) => ({
+  it('shows the model an object, as Effect writes a record of any key', () => {
+    expect(
+      modelSchema(Schema.Struct({ request: StringRecord(Schema.Unknown) }), rejectUnknownKeys),
+    ).toEqual({
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
-      properties: {
-        request: { type: 'object', propertyNames: { type: 'string' }, additionalProperties },
-      },
+      properties: { request: { type: 'object' } },
       required: ['request'],
       additionalProperties: false,
     });
-    expect(modelSchema(Schema.Unknown, 'zod')).toEqual(record({}));
-    expect(modelSchema(Schema.Boolean, 'zod')).toEqual(record({ type: 'boolean' }));
-    // The keywords keep zod's order: type, propertyNames, additionalProperties.
-    expect(JSON.stringify(modelSchema(Schema.Unknown, 'zod'))).toContain(
-      '"request":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{}}',
-    );
-  });
-
-  it('leaves Effect’s own layout as Effect writes it', () => {
-    const json = JSON.stringify(modelSchema(Schema.Unknown, 'effect'));
-    expect(json).toContain('"request":{"type":"object"}');
-    expect(json).not.toContain(zodJsonSchemaKey);
   });
 });
 
@@ -217,12 +208,8 @@ describe('a keyed record', () => {
     Schema.makeFilter((name: string) => name !== 'proto'),
   );
   const record = KeyedRecord(key, Schema.Finite);
-  const modelSchema = (layout: 'effect' | 'zod') =>
-    effectToolInput(Schema.Struct({ references: withDefault(record, () => ({})) }), { layout })[
-      '~standard'
-    ].jsonSchema.input({ target: 'draft-2020-12' });
 
-  it('rejects a key its key schema rejects, as zod’s z.record(key, …) did', () => {
+  it('rejects a key its key schema rejects', () => {
     const decode = Schema.decodeUnknownExit(record);
     expect(decoded(decode({ a: 1, bc: 2 }))).toEqual({ a: 1, bc: 2 });
     for (const input of [{ A: 1 }, { proto: 1 }, { a: '1' }, [], null]) {
@@ -230,42 +217,34 @@ describe('a keyed record', () => {
     }
   });
 
-  it('drops an own __proto__ key without reading it, as zod did', () => {
+  it('drops an own __proto__ key without reading it', () => {
     const decode = Schema.decodeUnknownExit(record);
     const value = decoded(decode(JSON.parse('{"__proto__":"not a number","a":1}')));
     expect(value).toEqual({ a: 1 });
     expect(Object.keys(value ?? {})).toEqual(['a']);
   });
 
-  it('shows the model the key’s JSON Schema as propertyNames, as zod wrote it', () => {
-    expect(JSON.stringify(modelSchema('zod'))).toContain(
-      '"references":{"default":{},"type":"object","propertyNames":{"type":"string","pattern":"^[a-z]+$"},"additionalProperties":{"type":"number"}}',
-    );
-    expect(JSON.stringify(modelSchema('effect'))).not.toContain(zodJsonSchemaKey);
-  });
-});
-
-describe('a description zod wrote last', () => {
-  it('follows the schema’s own keywords, where a wrapper’s description leads them', () => {
-    const json = effectToolInput(
-      Schema.Struct({
-        title: Described(Schema.String, 'A title.').check(Schema.isMaxLength(60)),
-        open: withDefault(Schema.Boolean.annotate({ description: 'Open it.' }), () => true),
-      }),
-      { layout: 'zod' },
-    )['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
-    expect(JSON.stringify(json)).toContain(
-      '"title":{"type":"string","maxLength":60,"description":"A title."},"open":{"default":true,"description":"Open it.","type":"boolean"}',
-    );
+  it('shows the model its values under patternProperties and the key’s JSON Schema as propertyNames', () => {
+    expect(modelSchema(Schema.Struct({ references: withDefault(record, () => ({})) }))).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        references: {
+          type: 'object',
+          patternProperties: { '^(?!__proto__$)': { type: 'number' } },
+          additionalProperties: true,
+          propertyNames: { type: 'string', pattern: '^[a-z]+$' },
+          default: {},
+        },
+      },
+      additionalProperties: true,
+    });
   });
 });
 
 describe('a bounded string', () => {
-  it('shows the model zod’s minLength, in UTF-16 units', () => {
-    const json = effectToolInput(Schema.Struct({ guid: LimitedString(3, 150) }), {
-      layout: 'zod',
-    })['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
-    expect(JSON.stringify(json)).toContain(
+  it('shows the model its minLength in UTF-16 units, as it counts them', () => {
+    expect(JSON.stringify(modelSchema(Schema.Struct({ guid: LimitedString(3, 150) })))).toContain(
       '"guid":{"type":"string","minLength":3,"maxLength":150}',
     );
     const decode = Schema.decodeUnknownExit(LimitedString(3, 150));
