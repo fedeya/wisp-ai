@@ -1,13 +1,6 @@
 // @effect-migrated
 import { Predicate, Schema } from 'effect';
-import {
-  Const,
-  DiscriminatedUnion,
-  IntBetween,
-  LimitedString,
-  NumberBetween,
-  refine,
-} from './tool-inputs.ts';
+import { IntBetween, LimitedString, NumberBetween, refine } from './tool-inputs.ts';
 
 // Objects here drop unknown keys, as zod's `z.object` did.
 
@@ -21,22 +14,22 @@ const MaxString = (maxLength: number) => Schema.String.check(Schema.isMaxLength(
 const Finite = Schema.Finite;
 
 const transactionId = LimitedString(1, 100);
-export const uiAction = DiscriminatedUnion([
-  Schema.Struct({ kind: Const('ask'), prompt: LimitedString(1, 1000) }),
-  Schema.Struct({ kind: Const('apply_settings'), transactionId }),
-  Schema.Struct({ kind: Const('undo_settings'), transactionId }),
+export const uiAction = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('ask'), prompt: LimitedString(1, 1000) }),
+  Schema.Struct({ kind: Schema.Literal('apply_settings'), transactionId }),
+  Schema.Struct({ kind: Schema.Literal('undo_settings'), transactionId }),
 ]);
 const base = { id: UIKey, parent: Schema.optionalKey(UIKey) };
 const title = Schema.optionalKey(MaxString(120));
 const container = (kind: 'column' | 'row' | 'card') =>
-  Schema.Struct({ ...base, kind: Const(kind), title });
-export const uiNode = DiscriminatedUnion([
+  Schema.Struct({ ...base, kind: Schema.Literal(kind), title });
+export const uiNode = Schema.Union([
   container('column'),
   container('row'),
   container('card'),
   Schema.Struct({
     ...base,
-    kind: Const('table'),
+    kind: Schema.Literal('table'),
     title,
     columns: Schema.Array(
       Schema.Struct({
@@ -55,7 +48,7 @@ export const uiNode = DiscriminatedUnion([
   ),
   Schema.Struct({
     ...base,
-    kind: Const('comparison'),
+    kind: Schema.Literal('comparison'),
     title,
     unit: Schema.optionalKey(MaxString(24)),
     precision: Schema.optionalKey(IntBetween(0, 4)),
@@ -71,20 +64,30 @@ export const uiNode = DiscriminatedUnion([
     winnerLabel: Schema.optionalKey(LimitedString(1, 60)),
     baseline: Schema.optionalKey(UIKey),
   }),
-  Schema.Struct({ ...base, kind: Const('text'), text: MaxString(3000) }),
+  Schema.Struct({ ...base, kind: Schema.Literal('text'), text: MaxString(3000) }),
   Schema.Struct({
     ...base,
-    kind: Const('stat'),
+    kind: Schema.Literal('stat'),
     label: MaxString(100),
     value: MaxString(200),
     detail: Schema.optionalKey(MaxString(300)),
   }),
-  Schema.Struct({ ...base, kind: Const('reference'), reference: UIKey }),
-  Schema.Struct({ ...base, kind: Const('button'), label: LimitedString(1, 80), action: uiAction }),
-  Schema.Struct({ ...base, kind: Const('toggle'), label: MaxString(100), value: Schema.Boolean }),
+  Schema.Struct({ ...base, kind: Schema.Literal('reference'), reference: UIKey }),
   Schema.Struct({
     ...base,
-    kind: Const('select'),
+    kind: Schema.Literal('button'),
+    label: LimitedString(1, 80),
+    action: uiAction,
+  }),
+  Schema.Struct({
+    ...base,
+    kind: Schema.Literal('toggle'),
+    label: MaxString(100),
+    value: Schema.Boolean,
+  }),
+  Schema.Struct({
+    ...base,
+    kind: Schema.Literal('select'),
     label: MaxString(100),
     value: MaxString(100),
     options: Schema.Array(Schema.Struct({ value: MaxString(100), label: MaxString(100) })).check(
@@ -94,7 +97,7 @@ export const uiNode = DiscriminatedUnion([
   }),
   Schema.Struct({
     ...base,
-    kind: Const('slider'),
+    kind: Schema.Literal('slider'),
     label: MaxString(100),
     value: Finite,
     min: Finite,
@@ -103,11 +106,11 @@ export const uiNode = DiscriminatedUnion([
   }),
   Schema.Struct({
     ...base,
-    kind: Const('progress'),
+    kind: Schema.Literal('progress'),
     label: MaxString(100),
     value: NumberBetween(0, 1),
   }),
-  Schema.Struct({ ...base, kind: Const('divider') }),
+  Schema.Struct({ ...base, kind: Schema.Literal('divider') }),
 ]);
 export type UINode = typeof uiNode.Type;
 

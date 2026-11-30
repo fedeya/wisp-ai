@@ -12,6 +12,6 @@ test('the static tool registry lists every authored tool', async () => {
   expect(Object.keys(authoredTools).sort()).toEqual(names);
   for (const [name, tool] of Object.entries(authoredTools)) {
     expect(tool.description, name).toBeTruthy();
-    expect(typeof tool.execute, name).toBe('function');
+    expect(typeof tool.use, name).toBe('function');
   }
 });

@@ -1,6 +1,6 @@
 // @effect-migrated
 import { Schema } from 'effect';
-import { Const, LimitedString, NumberBetween, PositiveInt, refine } from './tool-inputs.ts';
+import { LimitedString, NumberBetween, PositiveInt, refine } from './tool-inputs.ts';
 
 // Objects here drop unknown keys, as zod's `z.object` did. zod's refinements
 // without a message failed with its default, kept here.
@@ -20,7 +20,7 @@ const common = {
 const entity = <const K extends 'spell' | 'item' | 'quest'>(kind: K) =>
   Schema.Struct({
     ...common,
-    kind: Const(kind),
+    kind: Schema.Literal(kind),
     id: PositiveInt,
     // The `u` flag lets the pattern reach the model; it matches the same payloads.
     payload: Schema.optionalKey(
@@ -41,7 +41,7 @@ const entity = <const K extends 'spell' | 'item' | 'quest'>(kind: K) =>
 export const referenceSchema = Schema.Union([
   Schema.Struct({
     ...common,
-    kind: Const('unit'),
+    kind: Schema.Literal('unit'),
     guid: LimitedString(3, 150).check(Schema.isPattern(/^[A-Za-z]+-[A-Za-z0-9-]+$/u)),
   }),
   entity('spell'),
@@ -49,14 +49,14 @@ export const referenceSchema = Schema.Union([
   entity('quest'),
   Schema.Struct({
     ...common,
-    kind: Const('map'),
+    kind: Schema.Literal('map'),
     mapId: PositiveInt,
     x: Schema.optionalKey(NumberBetween(0, 100)),
     y: Schema.optionalKey(NumberBetween(0, 100)),
   }).check(refine((value) => (value.x === undefined) === (value.y === undefined), invalid)),
   Schema.Struct({
     ...common,
-    kind: Const('macro'),
+    kind: Schema.Literal('macro'),
     name: LimitedString(1, 16).check(
       refine(
         (value) =>

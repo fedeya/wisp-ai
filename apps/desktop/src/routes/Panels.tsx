@@ -1,4 +1,5 @@
-import { desktopLocked } from '../desktop-controller';
+// @effect-migrated
+import { desktopLocked, withDesktopSession } from '../desktop-controller';
 import { ActionProgress } from '../components/ui/ActionProgress';
 import DataState from '../components/ui/DataState';
 import Icon from '../components/ui/Icon';
@@ -71,7 +72,7 @@ export default function Panels() {
               onClick={() =>
                 app.setConfirmation({
                   label: `Delete “${panel.title}”?`,
-                  run: () => app.panelAction(panel, 'remove'),
+                  action: withDesktopSession((session) => session.panelAction(panel, 'remove')),
                 })
               }
             >

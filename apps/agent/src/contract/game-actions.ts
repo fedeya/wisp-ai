@@ -3,8 +3,6 @@ import { Schema } from 'effect';
 import { rejectUnknownKeys, TrimmedString } from '@wisp/protocol/checks';
 import { settingsUpdate, settingsUndo } from './settings.ts';
 import {
-  Const,
-  DiscriminatedUnion,
   IntBetween,
   LimitedString,
   NoArgs,
@@ -71,38 +69,44 @@ const count = Schema.optionalKey(IntBetween(1, 1000));
 const location = { location: guideText(80) };
 // Goal types and fields mirror Polestar's goal table (its ARCHITECTURE.md,
 // "Guide data"); the addon renames the fields to Polestar's. Strict.
-export const guideGoal = DiscriminatedUnion([
-  Schema.Struct({ type: Const('accept'), ...goalBase, ...quest, ...npc }),
-  Schema.Struct({ type: Const('turnin'), ...goalBase, ...quest, ...npc }),
-  Schema.Struct({ type: Const('complete'), ...goalBase, ...quest }),
+export const guideGoal = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('accept'), ...goalBase, ...quest, ...npc }),
+  Schema.Struct({ type: Schema.Literal('turnin'), ...goalBase, ...quest, ...npc }),
+  Schema.Struct({ type: Schema.Literal('complete'), ...goalBase, ...quest }),
   Schema.Struct({
-    type: Const('kill'),
+    type: Schema.Literal('kill'),
     ...goalBase,
     ...objective,
     target: guideText(80),
     npcId: Schema.optionalKey(id),
     count,
   }),
-  Schema.Struct({ type: Const('collect'), ...goalBase, ...objective, ...item, count }),
-  Schema.Struct({ type: Const('goto'), ...goalBase, mapId: id, x: coordinate, y: coordinate }),
-  Schema.Struct({ type: Const('talk'), ...goalBase, npcId: id, npcName: guideText(80) }),
+  Schema.Struct({ type: Schema.Literal('collect'), ...goalBase, ...objective, ...item, count }),
   Schema.Struct({
-    type: Const('interact'),
+    type: Schema.Literal('goto'),
+    ...goalBase,
+    mapId: id,
+    x: coordinate,
+    y: coordinate,
+  }),
+  Schema.Struct({ type: Schema.Literal('talk'), ...goalBase, npcId: id, npcName: guideText(80) }),
+  Schema.Struct({
+    type: Schema.Literal('interact'),
     ...goalBase,
     ...objective,
     objectId: id,
     objectName: guideText(80),
   }),
-  Schema.Struct({ type: Const('use'), ...goalBase, ...objective, ...item }),
-  Schema.Struct({ type: Const('buy'), ...goalBase, ...item, ...npc, count }),
-  Schema.Struct({ type: Const('vendor'), ...goalBase, ...npc }),
-  Schema.Struct({ type: Const('train'), ...goalBase, ...npc }),
-  Schema.Struct({ type: Const('getfp'), ...goalBase, ...location, ...npc }),
-  Schema.Struct({ type: Const('fly'), ...goalBase, ...location }),
-  Schema.Struct({ type: Const('hearth'), ...goalBase, ...location }),
-  Schema.Struct({ type: Const('sethome'), ...goalBase, ...location, ...npc }),
-  Schema.Struct({ type: Const('level'), ...goalBase, level: IntBetween(2, 60) }),
-  Schema.Struct({ type: Const('note'), ...goalBase, text: guideText(200) }),
+  Schema.Struct({ type: Schema.Literal('use'), ...goalBase, ...objective, ...item }),
+  Schema.Struct({ type: Schema.Literal('buy'), ...goalBase, ...item, ...npc, count }),
+  Schema.Struct({ type: Schema.Literal('vendor'), ...goalBase, ...npc }),
+  Schema.Struct({ type: Schema.Literal('train'), ...goalBase, ...npc }),
+  Schema.Struct({ type: Schema.Literal('getfp'), ...goalBase, ...location, ...npc }),
+  Schema.Struct({ type: Schema.Literal('fly'), ...goalBase, ...location }),
+  Schema.Struct({ type: Schema.Literal('hearth'), ...goalBase, ...location }),
+  Schema.Struct({ type: Schema.Literal('sethome'), ...goalBase, ...location, ...npc }),
+  Schema.Struct({ type: Schema.Literal('level'), ...goalBase, level: IntBetween(2, 60) }),
+  Schema.Struct({ type: Schema.Literal('note'), ...goalBase, text: guideText(200) }),
 ]).check(
   refine(
     (goal) =>
