@@ -18,7 +18,7 @@ export default defineTool({
   execute: (input, ctx) =>
     Effect.flatMap(ReplyPresentation.Service, (reply) =>
       reply.present(ctx.session.id, ctx.callId, input),
-    ).pipe(hostDeadline(35_000), Effect.mapError(hostToolError)),
+    ).pipe(hostDeadline('The reply', 35_000), Effect.mapError(hostToolError)),
   // Clients receive the full panel through call.settled; the model only needs
   // an acknowledgement instead of another copy of its presentation arguments.
   toModelOutput: () => toolOutput.json({ accepted: true }),

@@ -30,7 +30,7 @@ export default enabledTool(
     },
     execute: (args, ctx) =>
       Effect.flatMap(WebSearch.Service, (search) => search.search(ctx.session.id, args)).pipe(
-        hostDeadline(searchBudget(args).timeoutSeconds * 1000 + 15000),
+        hostDeadline('Web search', searchBudget(args).timeoutSeconds * 1000 + 15000),
         Effect.mapError(hostToolError),
       ),
   }),
