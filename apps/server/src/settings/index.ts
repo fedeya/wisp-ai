@@ -27,22 +27,18 @@ export const SettingsFile = Schema.Struct({
 });
 export type SettingsValues = typeof SettingsFile.Type;
 
-/**
- * How the file is written: the saved object as it is, so its keys keep the
- * order they were first saved in. Encoding with `SettingsFile`, which changes
- * no value, would put them in its field order instead.
- */
-const SavedObject = Schema.Record(Schema.String, Schema.Unknown);
-
 export class Settings extends Context.Service<
   Settings,
   {
     /** The settings as last saved. */
     readonly get: Effect.Effect<SettingsValues>;
     /**
-     * Merges `patch` into the saved settings and returns them. Writes run one
-     * at a time in call order, and `get` reflects a patch once its write has
-     * succeeded; a failed write leaves the settings as they were.
+     * Merges `patch` into the saved settings and returns them. The file is
+     * encoded with `SettingsFile`, its keys in the schema's field order, so a
+     * value the file could not be read back with fails with a `SchemaError`
+     * and is not written. Writes run one at a time in call order, and `get`
+     * reflects a patch once its write has succeeded; a failed write leaves the
+     * settings as they were.
      */
     readonly update: (
       patch: Partial<SettingsValues>,
@@ -60,7 +56,7 @@ const make = Effect.fn('Settings.make')(function* (file: string) {
   const update = Effect.fn('Settings.update')(
     function* (patch: Partial<SettingsValues>) {
       const next = { ...(yield* Ref.get(saved)), ...patch };
-      yield* JsonFile.write(file, SavedObject, next);
+      yield* JsonFile.write(file, SettingsFile, next);
       yield* Ref.set(saved, next);
       return next;
     },

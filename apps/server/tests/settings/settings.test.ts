@@ -144,17 +144,36 @@ layer(Layer.mergeAll(fileSystem, NodePath.layer, NodeCrypto.layerSecureRandom))(
         }),
       );
 
-      it.effect('writes two-space JSON with the keys in the order they were saved', () =>
+      it.effect('writes two-space JSON with the keys in the schema field order', () =>
         Effect.gen(function* () {
           const file = yield* configFile;
-          yield* writeConfig(file, '{"model":"connection:local:test","model2":"x"}');
+          yield* writeConfig(
+            file,
+            '{"features":{},"mcpConfig":"mcp.json","model":"connection:local:test","model2":"x"}',
+          );
           const settings = yield* settingsAt(file);
           yield* settings.update({ wow: 'C:/WoW' });
           yield* settings.update({ model: 'connection:local:other' });
           assert.strictEqual(
             yield* readConfig(file),
-            '{\n  "model": "connection:local:other",\n  "wow": "C:/WoW"\n}',
+            '{\n  "wow": "C:/WoW",\n  "model": "connection:local:other",\n  "mcpConfig": "mcp.json",\n  "features": {}\n}',
           );
+        }),
+      );
+
+      it.effect('refuses a value it could not read back and keeps the file', () =>
+        Effect.gen(function* () {
+          const file = yield* configFile;
+          const settings = yield* settingsAt(file);
+          yield* settings.update({ wow: 'C:/WoW' });
+          for (const patch of [{ wow: '' }, { mcpConfig: '' }, { model: '' }]) {
+            const error = yield* Effect.flip(settings.update(patch));
+            assert.strictEqual(error._tag, 'SchemaError');
+          }
+          assert.deepStrictEqual(yield* settings.get, { wow: 'C:/WoW' });
+          assert.strictEqual(yield* readConfig(file), '{\n  "wow": "C:/WoW"\n}');
+          const reloaded = yield* settingsAt(file);
+          assert.deepStrictEqual(yield* reloaded.get, { wow: 'C:/WoW' });
         }),
       );
 
@@ -197,7 +216,7 @@ layer(Layer.mergeAll(fileSystem, NodePath.layer, NodeCrypto.layerSecureRandom))(
           ]);
           assert.strictEqual(
             yield* readConfig(file),
-            '{\n  "model": "connection:local:b",\n  "wow": "C:/WoW"\n}',
+            '{\n  "wow": "C:/WoW",\n  "model": "connection:local:b"\n}',
           );
         }),
       );

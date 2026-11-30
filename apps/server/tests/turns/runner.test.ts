@@ -26,7 +26,7 @@ import {
 } from '#/models';
 import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
-import { currentChat, sessionState } from '../session-fixture.ts';
+import { current, currentChat, sessionState } from '../session-fixture.ts';
 
 type ChatTelemetry = Parameters<UsageTelemetry['Service']['chat']>[0];
 
@@ -300,7 +300,7 @@ describe('TurnRunner', () => {
   it.effect('a streamed comparison requests publication before the tool settles', () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
+      const state = () => ({ ...current(f.session), activeChat: f.chat.id });
       const previews: string[] = [];
       f.flushSnapshot.mockImplementation(() => {
         const row = projectChats(state()).chats[0]?.messages?.at(-1);
@@ -496,7 +496,7 @@ describe('TurnRunner', () => {
           // The reply coalesces the previews it flushes on the clock's time.
           // Titles would publish mid-stream; this test measures reply previews only.
           const f = yield* fixture({ titlesEnabled: false });
-          const state = () => ({ ...initialSession([f.chat]), activeChat: f.chat.id });
+          const state = () => ({ ...current(f.session), activeChat: f.chat.id });
           const gate = new SnapshotGate();
           let publications = 0,
             previews = 0,

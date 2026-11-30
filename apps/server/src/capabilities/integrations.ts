@@ -1,6 +1,5 @@
 // @effect-migrated
 import { Clock, Context, Effect, Option, Ref, Schedule, Schema, Semaphore, Stream } from 'effect';
-import { errorMessage } from '#/platform/errors';
 import { CapabilitySettings } from './settings.ts';
 import type { Availability } from './settings.ts';
 
@@ -157,13 +156,6 @@ export class IntegrationState extends Context.Service<
     readonly reset: Effect.Effect<void>;
     /** Updates what can be used; a report counts for three minutes after it arrived. */
     readonly refresh: Effect.Effect<void>;
-    /**
-     * The health check: every 30 seconds from when the stream starts, a
-     * refresh, and when that changed the capabilities (a report stopped
-     * counting) a publish, after which it emits. A failed publish is logged.
-     * Each run of the stream checks on its own, so the server runs it once.
-     */
-    readonly healthChecks: Stream.Stream<void>;
   }
 >()('@wisp/server/capabilities/IntegrationState') {}
 
@@ -173,7 +165,11 @@ interface Received {
   readonly at: number;
 }
 
-/** The integration state of the capabilities in `CapabilitySettings`, refreshed once here. */
+/**
+ * The integration state of the capabilities in `CapabilitySettings`,
+ * refreshed once here and then every 30 seconds until the scope closes: the
+ * health check, which notices a report that stopped counting.
+ */
 export const make = Effect.fn('IntegrationState.make')(function* () {
   const capabilities = yield* CapabilitySettings;
   const received = yield* Ref.make<Received>({ report: Option.none(), at: 0 });
@@ -203,37 +199,17 @@ export const make = Effect.fn('IntegrationState.make')(function* () {
     .withPermit(Effect.andThen(Ref.set(received, { report: Option.none(), at: 0 }), update))
     .pipe(Effect.withSpan('IntegrationState.reset'));
 
-  // Whether refreshing changed what the capabilities look like.
-  const check = lock.withPermit(
-    Effect.gen(function* () {
-      const before = JSON.stringify(yield* capabilities.snapshot);
-      yield* update;
-      return JSON.stringify(yield* capabilities.snapshot) !== before;
-    }),
-  );
-
   yield* update;
+  // What a report that stopped counting changes, the capabilities announce.
+  yield* Stream.fromSchedule(Schedule.fixed(HEALTH_CHECK_INTERVAL)).pipe(
+    Stream.runForEach(() => refresh),
+    Effect.forkScoped,
+  );
 
   return IntegrationState.of({
     report: Effect.map(Ref.get(received), ({ report }) => report),
     receive,
     reset,
     refresh,
-    healthChecks: Stream.fromSchedule(Schedule.fixed(HEALTH_CHECK_INTERVAL)).pipe(
-      Stream.mapEffect(() => check),
-      Stream.filter(Boolean),
-      Stream.mapEffect(() =>
-        capabilities.publish.pipe(
-          Effect.catch((error) =>
-            Effect.logWarning('Integration update failed').pipe(
-              Effect.annotateLogs({
-                event: 'integration.update_failed',
-                error: errorMessage(error),
-              }),
-            ),
-          ),
-        ),
-      ),
-    ),
   });
 });

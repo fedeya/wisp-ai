@@ -891,10 +891,10 @@ its description; it is added here, with a link to that PR, after the PR merges.
       reads `NotFound: Dns.lookup (host)` instead of
       `getaddrinfo ENOTFOUND host`, and a name with no address is a lookup
       failure, not an unsafe destination.
-- [ ] Settings: write `config.local.json` encoded with its own schema instead of
+- [x] Settings: write `config.local.json` encoded with its own schema instead of
       the saved object through `Record(String, Unknown)`; its keys then follow
       the schema's field order instead of the order they were first saved in
-      ([#341](https://github.com/fedeya/wisp-ai/pull/341)).
+      ([#341](https://github.com/fedeya/wisp-ai/pull/341), done in [#503](https://github.com/fedeya/wisp-ai/pull/503)). A value it could not read back fails and is not written.
 - [ ] JSON settings files: accept a UTF-8 byte order mark. They are read like
       Node's `readFile(file, 'utf8')`, which keeps it, so the file fails to
       parse ([#341](https://github.com/fedeya/wisp-ai/pull/341)). The tests that pin the failure change with
@@ -914,37 +914,42 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `KeyedRecord` and `LimitedString` stay, since they decode differently
       from the plain schema.
 - [ ] Repositories (proposed in [#307](https://github.com/fedeya/wisp-ai/pull/307); the stores moved in [#384](https://github.com/fedeya/wisp-ai/pull/384)):
-  - [ ] The startup read of chats takes `BEGIN IMMEDIATE`; every write
-        transaction already does, and the read stays deferred.
+  - [x] The startup read of chats takes `BEGIN IMMEDIATE`; every write
+        transaction already does, and the read stays deferred (done in [#518](https://github.com/fedeya/wisp-ai/pull/518)).
   - [ ] Rows are validated against their schemas when read, and a damaged row
         fails with `CorruptRecord`.
   - [ ] The legacy JSON import (`importProductData`) runs once as a startup step
         instead of lazily in every store method.
   - [ ] Panels are read from SQLite on every call instead of an in-memory copy.
-  - [ ] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
-        `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383)).
+  - [x] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
+        `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383), done in [#517](https://github.com/fedeya/wisp-ai/pull/517)).
   - [ ] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`
         (`Digest`), which can reject legacy files it accepts today ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
-- [ ] Capabilities: keep the capability state in a `SubscriptionRef`, and
+- [x] Capabilities: keep the capability state in a `SubscriptionRef`, and
       publish the agent's file and call `changed()` from one subscriber instead
       of the explicit `publish` calls and the before and after comparisons in
       the packet receiver and the health check. It changes when the addon and
-      the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360)).
+      the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360), done in [#508](https://github.com/fedeya/wisp-ai/pull/508)). An availability that says
+      something new is a change too; `publish` stays only where the file has to be
+      current first, the agent's start and a turn's start.
 - [ ] Model connections: decode a provider's discovery body strictly, per
       provider, instead of reading each listed model through lenient fields,
       and keep the connection state in a `SubscriptionRef`, so the catalog
       refreshes when connections change rather than after each account
       operation ([#371](https://github.com/fedeya/wisp-ai/pull/371)).
-- [ ] Reply previews: they live in the `WeakMap` beside the chats, so
+- [x] Reply previews: they live in the `WeakMap` beside the chats, so
       publishing one is a `commit` without a chat change, and every new version
       of a reply message has to carry its preview (`carryReplyPreview`). Keeping
       the preview in the session, or on the chat's view, would make every tell
-      follow a stored change ([#487](https://github.com/fedeya/wisp-ai/pull/487)).
-- [ ] The undo button's preview: after a settings action, "Undo changes"
+      follow a stored change ([#487](https://github.com/fedeya/wisp-ai/pull/487), done in [#544](https://github.com/fedeya/wisp-ai/pull/544)). `Session.replyPreviews`
+      holds them, stored with the chat by `SessionState.stageReply`.
+- [x] The undo button's preview: after a settings action, "Undo changes"
       reached the reply's preview through an array the preview's shallow copy
       shared with the message. `reviseReplyMessage` adds it to the shown preview
       explicitly now; when the last preview was taken from an equal but different
-      array, the button shows where it did not before ([#487](https://github.com/fedeya/wisp-ai/pull/487)).
+      array, the button shows where it did not before ([#487](https://github.com/fedeya/wisp-ai/pull/487), done in [#547](https://github.com/fedeya/wisp-ai/pull/547)).
+      A turn's previews end with the turn, so a reply changed after it shows itself
+      and the button always shows.
 - [x] The turn runner's default message id comes from `node:crypto`'s
       `randomUUID`; `SecureRandom.uuidV4` needs the runner's layer to provide it,
       as `server.ts` does for the packet receiver ([#487](https://github.com/fedeya/wisp-ai/pull/487), [#495](https://github.com/fedeya/wisp-ai/pull/495), done in
@@ -976,13 +981,16 @@ its description; it is added here, with a link to that PR, after the PR merges.
       version: the rewrite drops the later copies of a downlink helper, keeps the
       first and touches no other line, and logs `transport.addons_repaired`. The
       `addons_unwritable` warning stays for a frame the lane cannot hold.
-- [ ] Desktop import: `storageError` picks the storage-layer error tags from a
+- [x] Desktop import: `storageError` picks the storage-layer error tags from a
       fixed list to show the driver's message, so a new tag would show its own
       text; decide whether Desktop should show Wisp's own text for storage
       failures ([#384](https://github.com/fedeya/wisp-ai/pull/384)). `stopPreviousServer` finds "nothing listens" by
       matching `fetch failed` on the transport error, where a typed check on
       the reason would be sturdier, and a `/stop` that times out still reads
-      "The operation was aborted due to timeout" ([#379](https://github.com/fedeya/wisp-ai/pull/379)).
+      "The operation was aborted due to timeout" ([#379](https://github.com/fedeya/wisp-ai/pull/379), done in [#537](https://github.com/fedeya/wisp-ai/pull/537)).
+      Desktop keeps the driver's message for the storage layers, now from an
+      exhaustive switch; only a refused connection means "not running", and a
+      `/stop` that times out says so in Wisp's words.
 - [x] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
       `Effect.runPromise`; move it onto `effect/cli` like the other scripts
       ([#384](https://github.com/fedeya/wisp-ai/pull/384), done in [#542](https://github.com/fedeya/wisp-ai/pull/542)).
@@ -1063,17 +1071,22 @@ its description; it is added here, with a link to that PR, after the PR merges.
       `400 { error }` instead of the text 415, so the host can show it; a chunked
       body over the limit answers "Request is too large" again; and an invalid
       reply stays a 500, now `{ error }` and logged as `desktop.reply_invalid`.
-- [ ] Snapshot publishing: `invalidate` still follows what has no change stream
+- [x] Snapshot publishing: `invalidate` still follows what has no change stream
       (the app update and the game's reports; the flags, health checks and
       engine readiness became publisher change streams in [#465](https://github.com/fedeya/wisp-ai/pull/465)), and
       the packet receiver's `invalidate` after a `routine_action` is redundant
       now that `RoutineRepository` announces its changes; give each a stream and
-      drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422)).
-- [ ] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
+      drop the calls ([#422](https://github.com/fedeya/wisp-ai/pull/422), done in [#528](https://github.com/fedeya/wisp-ai/pull/528)). `AppUpdate` is a
+      `SubscriptionRef`, `RoutineRepository.observe` announces a routine it left
+      pending, and `SnapshotPublisher` keeps only `flush`.
+- [x] MCP capability switch: `McpCapabilities.setCapability` starts or stops an
       MCP server before it saves the switch, undoes that when the save fails and
       fails the request when the server cannot be switched. Reacting to
       `CapabilitySettings.changes` would save first and only log a failed
-      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425)).
+      switch, so moving it onto the stream is a behavior change ([#425](https://github.com/fedeya/wisp-ai/pull/425), done in [#521](https://github.com/fedeya/wisp-ai/pull/521)).
+      The servers follow every saved switch; `setCapability` saves first, then waits
+      for the switch, and a server that cannot be switched fails the request with the
+      switch kept saved.
 - [x] The engine's `send` stream: the server's turn runner,
       `agent/agent-session.ts` and the packet receiver read a turn through
       `send`'s `AsyncIterable` and Promise and `end`'s Promise. Reading
@@ -1109,11 +1122,14 @@ its description; it is added here, with a link to that PR, after the PR merges.
       error text the model read before, so it never stops the rest of the
       session. A new result whose parts JSON cannot hold is logged as a failed
       call with that text.
-- [ ] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
+- [x] Skills: `wisp/content.ts` tells a skill folder that is a file apart by the
       `ENOTDIR` code on the platform error's cause. A `Path` or `FileSystem`
       stat of each entry would say it directly, but pkg's snapshot `readdir` is
       why entries are listed by name only, so check it in the packaged engine
-      first ([#472](https://github.com/fedeya/wisp-ai/pull/472)).
+      first ([#472](https://github.com/fedeya/wisp-ai/pull/472), checked in [#525](https://github.com/fedeya/wisp-ai/pull/525)). The stat fails there:
+      `FileSystem.stat` reads bigint stats, which pkg's snapshot does not give
+      ("Cannot convert 0 to a BigInt"), so the `ENOTDIR` check stays, with a
+      test of its own.
 - [x] Connection models: `connectionModel` keeps five positional arguments; an
       options object would read better at its call sites. A `transformParams`
       whose signal aborts rejects with Effect's interruption, as `runPromise`
