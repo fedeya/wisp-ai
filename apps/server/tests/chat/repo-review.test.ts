@@ -13,7 +13,7 @@ import { temporaryDatabase, withChats } from '../storage-fixture.ts';
 
 layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
   it.effect(
-    'startup reads messages, private state and revisions from one snapshot during a concurrent commit',
+    'startup reads chats in a write transaction: another connection writes once the read ends',
     () =>
       Effect.gen(function* () {
         const file = yield* temporaryDatabase;
@@ -28,8 +28,13 @@ layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
           Effect.sync(() => new DatabaseSync(file, { timeout: 5000 })),
           (db) => Effect.sync(() => db.close()),
         );
-        let committed = false;
-        // Another connection commits right after the reader has read the messages.
+        // A writer that does not wait, so it reports the lock instead of blocking the thread.
+        const impatient = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(file, { timeout: 0 })),
+          (db) => Effect.sync(() => db.close()),
+        );
+        let attempt: { readonly locked: boolean; readonly error: unknown } | undefined;
+        // Another connection tries to write right after the reader has read the messages.
         const prepare = DatabaseSync.prototype.prepare;
         const intercepted = vi
           .spyOn(DatabaseSync.prototype, 'prepare')
@@ -39,23 +44,14 @@ layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
               const all = statement.all;
               vi.spyOn(statement, 'all').mockImplementation((...parameters) => {
                 const result = Reflect.apply(all, statement, parameters);
-                if (!committed) {
-                  committed = true;
-                  writer.exec('BEGIN IMMEDIATE');
-                  writer
-                    .prepare("UPDATE messages SET text='Concurrent message' WHERE chat_id='chat'")
-                    .run();
-                  writer
-                    .prepare(
-                      "UPDATE chats SET title='Concurrent title', revision=revision+1 WHERE id='chat'",
-                    )
-                    .run();
-                  writer
-                    .prepare(
-                      "UPDATE chat_instance_state SET agent_session='new-session', history_revision=1, revision=revision+1 WHERE chat_id='chat'",
-                    )
-                    .run();
-                  writer.exec('COMMIT');
+                if (attempt === undefined) {
+                  try {
+                    impatient.exec('BEGIN IMMEDIATE');
+                    impatient.exec('ROLLBACK');
+                    attempt = { locked: false, error: undefined };
+                  } catch (error) {
+                    attempt = { locked: true, error };
+                  }
                 }
                 return result;
               });
@@ -67,7 +63,25 @@ layer(NodeServices.layer)('ChatRepository under concurrent access', (it) => {
           Effect.gen(function* () {
             const loaded = yield* reader.load;
             intercepted.mockRestore();
-            expect(committed).toBe(true);
+            // The read held the write lock, so no writer could start in the middle of it.
+            expect(attempt?.locked).toBe(true);
+            expect(String(attempt?.error)).toMatch(/database is locked/);
+            // Once the read has ended, the other connection commits.
+            writer.exec('BEGIN IMMEDIATE');
+            writer
+              .prepare("UPDATE messages SET text='Concurrent message' WHERE chat_id='chat'")
+              .run();
+            writer
+              .prepare(
+                "UPDATE chats SET title='Concurrent title', revision=revision+1 WHERE id='chat'",
+              )
+              .run();
+            writer
+              .prepare(
+                "UPDATE chat_instance_state SET agent_session='new-session', history_revision=1, revision=revision+1 WHERE chat_id='chat'",
+              )
+              .run();
+            writer.exec('COMMIT');
             const [chat] = loaded;
             const [message] = chat?.messages ?? [];
             if (!chat || !message) throw new Error('The chat loaded with its message');
