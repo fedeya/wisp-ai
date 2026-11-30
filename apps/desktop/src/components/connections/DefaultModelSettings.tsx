@@ -1,12 +1,13 @@
+// @effect-migrated
 import { useForm, useSelector } from '@tanstack/react-form';
 import { parseConnectionModel, type ProviderId } from '@wisp/protocol/providers';
+import { Effect, Option } from 'effect';
 import { useEffect, useRef } from 'react';
-import { callServer } from '../../api';
 import { ActionProgress } from '../ui/ActionProgress';
 import Icon from '../ui/Icon';
 import { Button, Card, Select } from '../ui/Controls';
-import { desktopConnected, desktopLocked } from '../../desktop-controller';
-import { useDesktop, useDesktopActions } from '../../use-desktop';
+import { desktopConnected, desktopLocked, withDesktopSession } from '../../desktop-controller';
+import { useDesktop, useDesktopRun } from '../../use-desktop';
 import { ProviderLogo, providerPresentation } from './provider-directory';
 
 const defaultValues: { model: string | null } = { model: null };
@@ -31,7 +32,7 @@ export default function DefaultModelSettings({
     locked: desktopLocked(state),
     connected: desktopConnected(state),
   }));
-  const { loadModels, work } = useDesktopActions();
+  const run = useDesktopRun();
   const heading = useRef<HTMLHeadingElement>(null);
   const models = review
     ? app.models.filter(
@@ -47,23 +48,32 @@ export default function DefaultModelSettings({
 
   const modelForm = useForm({
     defaultValues,
-    onSubmit: async ({ value, formApi }) => {
+    onSubmit: ({ value, formApi }) => {
       const model = models.some(({ slug }) => slug === value.model) ? value.model : defaultModel;
       if (!model) return;
       if (model === savedModel) {
         if (app.connected) onFinish?.();
         return;
       }
-      const saved = await work(
-        'Updating default model',
-        () => callServer((client) => client.models.setDefault({ payload: { model } })),
-        'Default model updated.',
-        'model',
+      return run(
+        withDesktopSession((session) =>
+          session.write(
+            'Updating default model',
+            (client) => client.models.setDefault({ payload: { model } }),
+            'Default model updated.',
+            'model',
+          ),
+        ).pipe(
+          Effect.flatMap((saved) =>
+            Option.isSome(saved)
+              ? Effect.sync(() => {
+                  formApi.reset();
+                  onFinish?.();
+                })
+              : Effect.void,
+          ),
+        ),
       );
-      if (saved) {
-        formApi.reset();
-        onFinish?.();
-      }
     },
   });
   useEffect(() => {
@@ -125,7 +135,18 @@ export default function DefaultModelSettings({
             <Button
               intent="quiet"
               size="text"
-              onClick={() => work('Loading models', loadModels, 'Models refreshed.', 'model')}
+              onClick={() =>
+                void run(
+                  withDesktopSession((session) =>
+                    session.work(
+                      'Loading models',
+                      session.loadModels,
+                      'Models refreshed.',
+                      'model',
+                    ),
+                  ),
+                )
+              }
               disabled={locked || !app.online}
             >
               <Icon name="refresh" size={14} />

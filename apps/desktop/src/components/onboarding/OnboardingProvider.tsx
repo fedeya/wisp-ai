@@ -1,8 +1,9 @@
+// @effect-migrated
 import type { ProviderId } from '@wisp/protocol/providers';
+import { Effect, Option } from 'effect';
 import { useEffect, useRef, useState } from 'react';
-import { callServer } from '../../api';
-import { desktopLocked } from '../../desktop-controller';
-import { useDesktop, useDesktopActions } from '../../use-desktop';
+import { desktopLocked, withDesktopSession } from '../../desktop-controller';
+import { useDesktop, useDesktopRun } from '../../use-desktop';
 import ConnectionEditor from '../connections/ConnectionEditor';
 import DefaultModelSettings from '../connections/DefaultModelSettings';
 import { ProviderLogo, providerPresentation } from '../connections/provider-directory';
@@ -32,7 +33,7 @@ export default function OnboardingProvider({
     locked: desktopLocked(state),
     busy: state.busy,
   }));
-  const { signIn, work } = useDesktopActions();
+  const run = useDesktopRun();
   const [method, setMethod] = useState<'choose' | 'api' | 'subscription'>(
     provider === 'openai' ? 'choose' : 'api',
   );
@@ -132,10 +133,10 @@ export default function OnboardingProvider({
                   disabled={!!busy}
                   onClick={() => {
                     signInTracking.cancelling();
-                    void work(
-                      'Cancelling sign-in',
-                      () => callServer((client) => client.auth.cancel()),
-                      null,
+                    void run(
+                      withDesktopSession((session) =>
+                        session.write('Cancelling sign-in', (client) => client.auth.cancel(), null),
+                      ),
                     );
                   }}
                 >
@@ -150,9 +151,17 @@ export default function OnboardingProvider({
                     // An existing session was already reported when its sign-in ended.
                     if (connected) return;
                     signInTracking.started(provider);
-                    void signIn(auth?.activeId || undefined).then((opened) => {
-                      if (!opened) signInTracking.openFailed(provider);
-                    });
+                    void run(
+                      withDesktopSession((session) =>
+                        session.signIn(auth?.activeId || undefined),
+                      ).pipe(
+                        Effect.flatMap((opened) =>
+                          Option.isNone(opened)
+                            ? Effect.sync(() => signInTracking.openFailed(provider))
+                            : Effect.void,
+                        ),
+                      ),
+                    );
                   }}
                 >
                   {busy === 'Opening sign-in'

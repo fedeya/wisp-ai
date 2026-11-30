@@ -59,15 +59,15 @@ export class SessionModels extends Context.Service<
           );
         }),
         model: (session, selected, cache) =>
-          connectionModel(
+          connectionModel({
             selected,
-            host.send,
+            send: host.send,
             webSearchEnabled,
-            cache
+            cacheKey: cache
               ? 'wisp-' + createHash('sha256').update(session).digest('hex').slice(0, 32)
               : undefined,
-            session,
-          ).pipe(Effect.mapError((cause) => new HostError({ cause }))),
+            sessionId: session,
+          }).pipe(Effect.mapError((cause) => new HostError({ cause }))),
       });
     }),
   );

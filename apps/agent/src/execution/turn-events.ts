@@ -1,9 +1,10 @@
 // @effect-migrated
 import type { TextStreamPart, ToolSet } from 'ai';
-import { Option, Result, Schema } from 'effect';
+import { Option, Schema } from 'effect';
 import type { Effect } from 'effect';
 import { CONTROL_TOOLS, TOOL_CALL, type assembleTools } from './turn-tools.ts';
 import { errorText } from '../contract/errors.ts';
+import type { CallInput } from '../tools/tool.ts';
 import { stepUsage } from './usage.ts';
 
 /** The stream events the bridge projects into a reply (`chat/events.ts`). */
@@ -13,9 +14,6 @@ export interface EngineEvent {
 }
 
 export type Emit = (event: EngineEvent) => Effect.Effect<unknown>;
-
-/** A tool's label, or none when its label function throws. */
-const safeLabel = (label: () => string | undefined) => Result.getOrUndefined(Result.try(label));
 
 type Labels = Pick<Effect.Success<ReturnType<typeof assembleTools>>, 'labels' | 'deferred'>;
 
@@ -27,25 +25,35 @@ const decodeDeferredCall = Schema.decodeUnknownOption(
 /**
  * The bridge events of one turn's AI SDK stream. A deferred call is shown as
  * the tool it runs, not as tool_call, and keeps its input for the settled label.
+ * Labels read a call's decoded input: the AI SDK's for a direct call it
+ * validated, and the model's own, which the tool decodes, otherwise.
  */
 export class TurnEvents {
   private texts = new Map<string, string>();
   private inputs = new Map<string, string>();
-  private calls = new Map<string, { name: string; input: unknown }>();
+  private calls = new Map<string, { name: string; input: unknown; call: CallInput }>();
   private tools: Labels;
   constructor(tools: Labels) {
     this.tools = tools;
   }
 
   private label(name: string) {
-    return this.tools.labels.get(name) ?? this.tools.deferred.get(name)?.label;
+    return this.tools.labels.get(name) ?? this.tools.deferred.get(name)?.labels;
   }
 
-  private shown(name: string, input: unknown) {
+  /** The tool a call runs, its input as shown, and that input as its labels read it. */
+  private shown(name: string, input: unknown, invalid: boolean) {
     const deferred = name === TOOL_CALL ? decodeDeferredCall(input) : Option.none();
     return Option.match(deferred, {
-      onNone: () => ({ name, input }),
-      onSome: (call) => ({ name: call.name, input: call.input ?? {} }),
+      onNone: () => ({
+        name,
+        input,
+        call: invalid ? { sent: input } : { decoded: input },
+      }),
+      onSome: (call) => {
+        const sent = call.input ?? {};
+        return { name: call.name, input: sent, call: { sent } };
+      },
     });
   }
 
@@ -77,9 +85,9 @@ export class TurnEvents {
           },
         ];
       case 'tool-call': {
-        const call = this.shown(part.toolName, part.input);
+        const call = this.shown(part.toolName, part.input, part.invalid === true);
         this.calls.set(part.toolCallId, call);
-        const label = safeLabel(() => this.label(call.name)?.start?.(call.input));
+        const label = this.label(call.name)?.start(call.call);
         return [
           {
             type: 'call.requested',
@@ -100,8 +108,7 @@ export class TurnEvents {
           return [];
         }
         const call = this.calls.get(part.toolCallId);
-        const label =
-          call && safeLabel(() => this.label(call.name)?.complete?.(call.input, part.output));
+        const label = call && this.label(call.name)?.complete(call.call, part.output);
         return [
           {
             type: 'call.settled',
