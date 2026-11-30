@@ -6,7 +6,7 @@ import type { EngineEvent } from '@wisp/agent/engine';
 import type { Chat } from '#/session';
 import { SnapshotGate } from '@wisp/wow-bridge/snapshots';
 import { projectChats } from '../src/chat/chat-projection.ts';
-import { initialSession } from '#/session';
+import { initialSession, withReplyPreviews } from '#/session';
 import { first } from './support.ts';
 
 /** A working chat whose events apply as the turn runner stores them. */
@@ -24,9 +24,12 @@ function working(id: string, title: string) {
       chat = applied.chat;
       return applied.changed;
     },
-    /** The session with this chat open. */
+    /** The session with this chat open, and the previews its reply published. */
     state() {
-      return { ...initialSession([chat]), activeChat: chat.id };
+      return {
+        ...withReplyPreviews(initialSession([chat]), chat.id, parts.previews()),
+        activeChat: chat.id,
+      };
     },
   };
 }

@@ -462,7 +462,7 @@ export const make = Effect.fn('TurnRunner.make')(function* (options: TurnRunnerO
             (yield* reply.flush()) &&
             !chat.proactive
           ) {
-            // The previews live beside the chat, so publishing them is a commit.
+            // The previews the reply staged reach the snapshot with this commit.
             yield* session.commit;
           }
         }).pipe(Effect.schedule(Schedule.windowed(STREAM_FLUSH_INTERVAL)), Effect.forkChild);
