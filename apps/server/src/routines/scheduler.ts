@@ -6,7 +6,7 @@ import type { Chat, RoutinePresence } from '#/session';
 import { TurnRunner } from '#/turns';
 import { newChat } from '#/chat';
 import { errorMessage } from '#/platform/errors';
-import { createRoutineGate, routineFingerprint } from './routine-gate.ts';
+import { createRoutineGate, routineFingerprint } from './gate.ts';
 import { RoutineRepository } from './repo.ts';
 
 /** How often the scheduler looks for a routine that is due. */
