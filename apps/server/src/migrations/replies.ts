@@ -1,3 +1,4 @@
+// @effect-migrated
 // Offline migration only. The live renderer accepts structured references exclusively.
 import { linkedReferences } from '#/chat';
 import type { Chat } from '#/session';
@@ -13,7 +14,7 @@ function outsideCode(text: string, transform: (text: string) => string): string 
     cursor = 0;
   for (const match of text.matchAll(/```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)/g)) {
     result += transform(text.slice(cursor, match.index)) + match[0];
-    cursor = match.index! + match[0].length;
+    cursor = match.index + match[0].length;
   }
   return result + transform(text.slice(cursor));
 }
@@ -65,15 +66,17 @@ export function migrateReplies(chats: readonly Chat[]) {
       const text = outsideCode(message.text, (prose) => {
         prose = prose.replace(
           /(?:\|c[\da-f]{8})?\|H(item|spell|quest):(\d+)([^|]*)\|h\[?([^|]*?)\]?\|h(?:\|r)?/gi,
-          (raw, kind, id, suffix, label) =>
+          (raw: string, kind: string, id: string, suffix: string, label: string) =>
             add({ kind, id: Number(id), label, payload: kind + ':' + id + suffix }, raw),
         );
-        prose = prose.replace(/\[([^\]]+)\]\((item|spell|quest):(\d+)\)/g, (raw, label, kind, id) =>
-          add({ kind, label, id: Number(id) }, raw),
+        prose = prose.replace(
+          /\[([^\]]+)\]\((item|spell|quest):(\d+)\)/g,
+          (raw: string, label: string, kind: string, id: string) =>
+            add({ kind, label, id: Number(id) }, raw),
         );
         prose = prose.replace(
           /\[([^\]]+)\]\(map:(\d+)(?::([\d.]+):([\d.]+))?\)/g,
-          (raw, label, mapId, x, y) =>
+          (raw: string, label: string, mapId: string, x?: string, y?: string) =>
             add(
               {
                 kind: 'map',
@@ -84,12 +87,14 @@ export function migrateReplies(chats: readonly Chat[]) {
               raw,
             ),
         );
-        prose = prose.replace(/\[([^\]]+)\]\(macro:([\da-f]+)\)/gi, (raw, label, hex) =>
-          add({ kind: 'macro', label, name: Buffer.from(hex, 'hex').toString('utf8') }, raw),
+        prose = prose.replace(
+          /\[([^\]]+)\]\(macro:([\da-f]+)\)/gi,
+          (raw: string, label: string, hex: string) =>
+            add({ kind: 'macro', label, name: Buffer.from(hex, 'hex').toString('utf8') }, raw),
         );
         prose = prose.replace(
           /(?:\|c[\da-f]{8})?\|Hworldmap:(\d+):(\d+):(\d+)[^|]*\|h([^|]*)\|h(?:\|r)?/gi,
-          (raw, mapId, x, y, label) =>
+          (raw: string, mapId: string, x: string, y: string, label: string) =>
             add(
               {
                 kind: 'map',
