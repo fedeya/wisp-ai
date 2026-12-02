@@ -1,5 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import { Deferred, Effect } from 'effect';
+import { Deferred, Effect, Schema } from 'effect';
 import { HostError } from '../src/contract/errors.ts';
 import { connectionModel } from '../src/models/connection-model.ts';
 
@@ -121,5 +121,115 @@ it.effect('web search is not read for a model that cannot search', () =>
     );
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).not.toContain('web__web_search');
+  }),
+);
+
+/** A tool whose input has a record with key rules, which JSON Schema writes as `propertyNames`. */
+const recordTool = {
+  type: 'function' as const,
+  name: 'label',
+  inputSchema: {
+    type: 'object' as const,
+    properties: {
+      references: {
+        type: 'object' as const,
+        additionalProperties: { type: 'string' as const },
+        propertyNames: { type: 'string' as const, pattern: '^[a-z]+$' },
+      },
+      propertyNames: { type: 'string' as const, default: 'kept' },
+      nested: {
+        anyOf: [
+          { type: 'object' as const, propertyNames: { type: 'string' as const } },
+          { type: 'null' as const },
+        ],
+      },
+    },
+  },
+};
+
+/** What the OpenAI models send for `recordTool`. */
+const openAIInput = {
+  type: 'object',
+  properties: {
+    references: { type: 'object', additionalProperties: { type: 'string' } },
+    propertyNames: { type: 'string', default: 'kept' },
+    nested: { anyOf: [{ type: 'object' }, { type: 'null' }] },
+  },
+};
+
+const SentTools = Schema.fromJsonString(
+  Schema.Struct({ tools: Schema.Array(Schema.Struct({ parameters: Schema.Unknown })) }),
+);
+
+/** A completed Responses API answer, so the call returns its warnings. */
+const completed = () =>
+  Response.json({
+    id: 'response-test',
+    created_at: 1,
+    model: 'gpt-test',
+    status: 'completed',
+    output: [
+      {
+        type: 'message',
+        id: 'message-test',
+        role: 'assistant',
+        status: 'completed',
+        content: [{ type: 'output_text', text: 'Ready', annotations: [] }],
+      },
+    ],
+    usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+  });
+
+for (const [name, selected] of [
+  ['the ChatGPT subscription', subscription],
+  [
+    'an OpenAI connection',
+    {
+      model: 'connection:c1:gpt-test',
+      effort: 'medium',
+      connectionId: 'c1',
+      provider: 'openai',
+      modelId: 'gpt-test',
+    },
+  ],
+] as const) {
+  it.effect(`${name} gets tool schemas without propertyNames and no SDK warning`, () =>
+    Effect.gen(function* () {
+      const bodies: string[] = [];
+      const model = yield* connectionModel({
+        selected,
+        send: ({ body }) => Effect.sync(() => bodies.push(body)).pipe(Effect.as(completed())),
+        webSearchEnabled: Effect.succeed(false),
+      });
+      const result = yield* Effect.promise(() => model.doGenerate({ prompt, tools: [recordTool] }));
+      expect(result.warnings).toEqual([]);
+      expect(bodies).toHaveLength(1);
+      const sent = yield* Schema.decodeUnknownEffect(SentTools)(bodies[0]);
+      expect(sent.tools.map((tool) => tool.parameters)).toEqual([openAIInput]);
+    }),
+  );
+}
+
+it.effect('a provider that reads propertyNames still gets it', () =>
+  Effect.gen(function* () {
+    const bodies: string[] = [];
+    const model = yield* connectionModel({
+      selected: {
+        model: 'connection:c2:claude-test',
+        effort: 'medium',
+        connectionId: 'c2',
+        provider: 'anthropic',
+        modelId: 'claude-test',
+      },
+      send: ({ body }) =>
+        Effect.sync(() => bodies.push(body)).pipe(
+          Effect.andThen(Effect.fail(new HostError({ cause: new Error('Captured') }))),
+        ),
+      webSearchEnabled: Effect.succeed(false),
+    });
+    // The host fails the request once the test has its body.
+    yield* Effect.exit(Effect.promise(() => model.doGenerate({ prompt, tools: [recordTool] })));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toContain('"propertyNames":{"type":"string","pattern":"^[a-z]+$"}');
   }),
 );
