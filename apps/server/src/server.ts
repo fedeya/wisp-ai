@@ -71,7 +71,7 @@ const sqlLayer = Layer.unwrap(
 ).pipe(Layer.provide([AppConfig.layer, wowPlatform]));
 // The legacy JSON import, a startup step the repositories on its tables are built after.
 const productImportLayer = ProductImport.layer.pipe(
-  Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
+  Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest]),
 );
 // One ModelConnections for the server and the catalog loaded from it.
 const modelConnectionsLayer = Models.connectionsLayer.pipe(
