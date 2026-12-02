@@ -1,7 +1,8 @@
 // @effect-migrated
 import { Everloot, McpConnection, McpManager } from '@wisp/agent/mcp';
 import * as McpStorage from '@wisp/agent/contract/mcp-storage';
-import { Effect, FileSystem, Layer, Path, Predicate, Schema } from 'effect';
+import { Effect, Layer, Option, Path, Predicate, Schema } from 'effect';
+import type { FileSystem } from 'effect';
 import type { SecureRandom } from 'effect/crypto';
 import type { PlatformError } from 'effect/PlatformError';
 import { AppConfig } from '#/platform/config';
@@ -9,9 +10,6 @@ import * as JsonFile from '#/platform/json-file';
 import { SecretVault } from '#/platform/secret-vault';
 import type { SecretVaultError } from '#/platform/secret-vault';
 import { Settings } from '#/settings';
-
-/** Like Node's `readFile(file, 'utf8')`: a byte order mark stays in the text. */
-const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /** The saved servers are written as they are, so their keys keep their order. */
 const SavedFile = Schema.Struct({ servers: Schema.Record(Schema.String, Schema.Unknown) });
@@ -43,7 +41,6 @@ const storage = Layer.effect(
     const services = yield* Effect.context<
       FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
     >();
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const vault = yield* SecretVault;
     const { paths } = yield* AppConfig;
@@ -53,9 +50,10 @@ const storage = Layer.effect(
       : path.join(paths.runtime, 'mcp.json');
 
     return McpStorage.Service.of({
-      readConfig: fs.readFile(file).pipe(
-        Effect.map((bytes): string | undefined => utf8.decode(bytes)),
-        Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeed(undefined)),
+      // Read as the JSON settings files are, so a byte order mark Notepad puts first is dropped.
+      readConfig: JsonFile.readText(file).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.provideContext(services),
         Effect.mapError(fileError),
       ),
       writeConfig: (servers) =>

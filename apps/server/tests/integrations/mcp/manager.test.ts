@@ -112,6 +112,27 @@ layer(NodeServices.layer)((it) => {
       }).pipe(Effect.scoped),
     );
 
+    it.effect('reads an mcp.json that starts with a UTF-8 byte order mark', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { dataRoot, manager } = yield* serverMcp();
+        const file = path.join(dataRoot, 'runtime', 'mcp.json');
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        // Notepad and Windows PowerShell save UTF-8 with one.
+        yield* fs.writeFileString(file, '\uFEFF' + JSON.stringify({ servers: { notes } }));
+        const listed = yield* Effect.gen(function* () {
+          const servers = yield* McpManager.Service;
+          yield* servers.load();
+          return yield* servers.list();
+        }).pipe(Effect.provide(manager));
+        assert.deepStrictEqual(
+          listed.map(({ name }) => name),
+          ['notes'],
+        );
+      }).pipe(Effect.scoped),
+    );
+
     it.effect('a failed write reports Node’s text, as the desktop showed it', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
