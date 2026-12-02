@@ -993,9 +993,9 @@ its description; it is added here, with a link to that PR, after the PR merges.
       Desktop keeps the driver's message for the storage layers, now from an
       exhaustive switch; only a refused connection means "not running", and a
       `/stop` that times out says so in Wisp's words.
-- [ ] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
+- [x] `apps/server/scripts/migrate-replies.ts` opens the chat repository through
       `Effect.runPromise`; move it onto `effect/cli` like the other scripts
-      ([#384](https://github.com/fedeya/wisp-ai/pull/384)).
+      ([#384](https://github.com/fedeya/wisp-ai/pull/384), done in [#542](https://github.com/fedeya/wisp-ai/pull/542)).
 - [x] Model errors: `normalizeModelError` rebuilds a failed model response with
       its `retry-after`, but the server's own reading of ChatGPT's error bodies
       (title completions in `models/connections.ts`, web search in
