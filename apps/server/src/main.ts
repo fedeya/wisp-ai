@@ -1,12 +1,21 @@
 import { runMain } from '@effect/platform-node/NodeRuntime';
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Ref, Runtime } from 'effect';
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberHandle,
+  Layer,
+  Option,
+  Ref,
+  Runtime,
+} from 'effect';
 import { errorMessage } from '#/platform/errors';
 import * as Lifecycle from '#/platform/lifecycle';
 import { serverLogging } from '#/platform/logger';
 import { ServerLayer } from './server.ts';
 
-/** How long a crashing server may spend releasing SQLite and the agent before it exits. */
-const CRASH_SHUTDOWN_MS = 5000;
 let crashing = false;
 
 const startupFailed = (error: unknown) =>
@@ -43,7 +52,9 @@ const program = Effect.gen(function* () {
   const runFork = Effect.runForkWith(context);
   const runSync = Effect.runSyncWith(context);
   const crashed = yield* Deferred.make<void, Error>();
-  let crashDeadline: ReturnType<typeof setTimeout> | undefined;
+  // Made before the listeners' finalizer, so it closes after them: a crash
+  // that reaches `onCrash` always starts the deadline.
+  const startDeadline = yield* FiberHandle.makeRuntime<never>();
 
   // A rejection is local to the promise that failed: record it and keep serving.
   const onRejection = (reason: unknown) => {
@@ -63,7 +74,8 @@ const program = Effect.gen(function* () {
     );
     if (crashing) return;
     crashing = true;
-    crashDeadline = setTimeout(() => process.exit(1), CRASH_SHUTDOWN_MS).unref();
+    // Closing the program's scope, once the server is released, interrupts it.
+    startDeadline(Lifecycle.crashDeadline(Effect.sync(() => process.exit(1))));
     Deferred.doneUnsafe(crashed, Effect.fail(error));
   };
 
@@ -73,7 +85,6 @@ const program = Effect.gen(function* () {
     Effect.sync(() => {
       process.off('unhandledRejection', onRejection);
       process.off('uncaughtException', onCrash);
-      clearTimeout(crashDeadline);
     }),
   );
 

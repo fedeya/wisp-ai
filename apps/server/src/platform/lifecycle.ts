@@ -1,5 +1,15 @@
 // @effect-migrated
-import { Context, Deferred, Effect, FiberHandle, FileSystem, Latch, Layer, Path } from 'effect';
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  FiberHandle,
+  FileSystem,
+  Latch,
+  Layer,
+  Path,
+} from 'effect';
 import { AppConfig } from '#/platform/config';
 
 /** The server's run: whether it has started stopping, and the stop the desktop asks for. */
@@ -48,6 +58,17 @@ export const layer = Layer.effect(
     });
   }),
 );
+
+/** How long a crashing server may spend releasing SQLite and the agent before it exits. */
+export const CRASH_SHUTDOWN = Duration.seconds(5);
+
+/**
+ * Runs `exit` once a crashing server has spent `CRASH_SHUTDOWN` releasing its
+ * resources. `main.ts` runs it in the scope that closes after they are
+ * released, so a shutdown that finishes in time interrupts it first.
+ */
+export const crashDeadline = <E, R>(exit: Effect.Effect<void, E, R>) =>
+  Effect.sleep(CRASH_SHUTDOWN).pipe(Effect.andThen(exit));
 
 /** Writes the server's process id to `bridge.pid` in the runtime folder. */
 export const pidFileLayer = Layer.effectDiscard(
