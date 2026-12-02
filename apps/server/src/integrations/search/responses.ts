@@ -4,12 +4,10 @@ import type { Duration } from 'effect';
 import { HttpClientRequest } from 'effect/http';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import { safeErrorMessage } from '#/platform/errors';
+import { completedResponse } from '#/platform/response-stream';
 import { ChatGPTAuth } from '#/auth';
 
 const RESPONSES = 'https://api.openai.com/v1/responses';
-/** The longest streamed answer read, in decoded characters. */
-const MAX_RESPONSE_LENGTH = 32 * 1024 * 1024;
-const FAILED_EVENTS = new Set(['response.failed', 'response.incomplete', 'error']);
 /** The message `fetch` gives a request whose deadline passed. */
 const TIMED_OUT = 'The operation was aborted due to timeout';
 
@@ -55,13 +53,6 @@ export const SearchResponse = Schema.Struct({ output: lenient(Schema.Array(Outpu
 export type SearchResponse = typeof SearchResponse.Type;
 const decodeSearchResponse = Schema.decodeUnknownOption(SearchResponse);
 
-const StreamEvent = Schema.Struct({
-  type: lenient(Schema.String),
-  response: Schema.optional(Schema.Unknown),
-  output_index: lenient(Schema.Int),
-  item: Schema.optional(Schema.Unknown),
-});
-const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const failed = (message: string) => new ResponsesSearchError({ message });
@@ -73,81 +64,6 @@ const readFailed = (error: HttpClientError.HttpClientError) =>
       ? 'ChatGPT returned no response.'
       : errorText(error.cause ?? error),
   );
-
-/**
- * The completed answer of a streamed response. Partial output never counts:
- * a failed event or a stream that ends first is an error. Items finished in
- * separate events fill an empty `output`.
- */
-const completedResponse = (response: HttpClientResponse.HttpClientResponse) =>
-  Effect.gen(function* () {
-    const items = new Map<number, unknown>();
-    let pending = '';
-    let length = 0;
-    let completed: unknown;
-    yield* response.stream.pipe(
-      Stream.mapError(readFailed),
-      Stream.decodeText(),
-      Stream.runForEach((chunk) =>
-        Effect.gen(function* () {
-          length += chunk.length;
-          if (length > MAX_RESPONSE_LENGTH) {
-            return yield* failed('Model response is too large');
-          }
-          pending += chunk;
-          for (let end = pending.indexOf('\n'); end >= 0; end = pending.indexOf('\n')) {
-            const line = pending.slice(0, end).trim();
-            pending = pending.slice(end + 1);
-            if (!line.startsWith('data:')) {
-              continue;
-            }
-            const data = line.slice(5).trim();
-            if (data === '[DONE]') {
-              continue;
-            }
-            const json = yield* decodeEvent(data).pipe(
-              Effect.mapError((error) => failed(error.message)),
-            );
-            const event = Option.getOrElse(Schema.decodeUnknownOption(StreamEvent)(json), () => ({
-              type: undefined,
-              response: undefined,
-              output_index: undefined,
-              item: undefined,
-            }));
-            const index = event.output_index;
-            if (
-              event.type === 'response.output_item.done' &&
-              index !== undefined &&
-              index >= 0 &&
-              index < 1000 &&
-              Predicate.isTruthy(event.item)
-            ) {
-              items.set(index, event.item);
-            }
-            if (event.type !== undefined && FAILED_EVENTS.has(event.type)) {
-              return yield* failed('ChatGPT did not complete this response.');
-            }
-            if (event.type === 'response.completed') {
-              completed = event.response;
-            }
-          }
-        }),
-      ),
-    );
-    if (!Predicate.isTruthy(completed)) {
-      return yield* failed('ChatGPT response was interrupted.');
-    }
-    if (Predicate.isObject(completed) && items.size > 0) {
-      const { output } = completed;
-      if (!Array.isArray(output) || output.length === 0) {
-        return {
-          ...completed,
-          output: [...items].sort(([left], [right]) => left - right).map(([, item]) => item),
-        };
-      }
-    }
-    return completed;
-  });
 
 /**
  * The reason ChatGPT gave for refusing a request: its `{error: {message}}`
@@ -189,7 +105,10 @@ export const searchResponses = Effect.fnUntraced(function* (
   if (response.status < 200 || response.status >= 300) {
     return yield* failed(yield* refusal(response, fallback));
   }
-  const completed = yield* completedResponse(response);
+  // A transport failure keeps its own text; the stream's other failures say how it ended.
+  const completed = yield* completedResponse(
+    response.stream.pipe(Stream.mapError(readFailed)),
+  ).pipe(Effect.catchTag('ResponseStreamError', (error) => Effect.fail(failed(error.message))));
   return Option.getOrElse(decodeSearchResponse(completed), (): SearchResponse => ({}));
 }, Effect.scoped);
 
