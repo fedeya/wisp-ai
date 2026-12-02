@@ -899,7 +899,7 @@ describe('TurnRunner', () => {
       expect(yield* logged('chat.title_failed')).toEqual([]);
       yield* TestClock.adjust('1 millis');
       expect(yield* logged('chat.title_failed')).toMatchObject([
-        { error: 'The operation was aborted due to timeout' },
+        { error: 'The chat title was not ready within 20 seconds.' },
       ]);
       expect(f.chat.titleGenerated).not.toBe(true);
     }).pipe(Effect.provide(serverLogging)),
