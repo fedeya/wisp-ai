@@ -99,6 +99,8 @@ const fakeConnection = Effect.fnUntraced(function* (options: FakeOptions = {}) {
   const hanging = yield* Deferred.make<void>();
   const calling = yield* Deferred.make<void>();
   const opens = yield* Ref.make(0);
+  // Each open session's close, which a test triggers as the server would.
+  const closes = yield* Ref.make<ReadonlyMap<number, Deferred.Deferred<void>>>(new Map());
   const record = (event: string) => Ref.update(log, (events) => [...events, event]);
   const layer = Layer.succeed(
     McpConnection.Service,
@@ -122,6 +124,8 @@ const fakeConnection = Effect.fnUntraced(function* (options: FakeOptions = {}) {
               Effect.onInterrupt(() => record(`interrupt ${session}`)),
             );
           }
+          const closed = yield* Deferred.make<void>();
+          yield* Ref.update(closes, (all) => new Map(all).set(session, closed));
           return {
             tools: record(`list ${session}`).pipe(Effect.as(options.tools ?? [])),
             callTool: (name, args, timeout) =>
@@ -144,11 +148,20 @@ const fakeConnection = Effect.fnUntraced(function* (options: FakeOptions = {}) {
                 }
                 return { content: [], structuredContent: { items: [] } };
               }),
+            closed: Deferred.await(closed),
           } satisfies McpConnection.McpSession;
         }),
     }),
   );
-  return { layer, log: Ref.get(log), calls: Ref.get(calls), hanging, calling };
+  /** The server closes session `session`, as a stdio server does when it exits. */
+  const close = (session: number) =>
+    Effect.flatMap(Ref.get(closes), (all) => {
+      const closed = all.get(session);
+      return closed === undefined
+        ? Effect.die(new Error(`Session ${session} was never opened`))
+        : Deferred.succeed(closed, undefined);
+    });
+  return { layer, log: Ref.get(log), calls: Ref.get(calls), hanging, calling, close };
 });
 
 const managerOn = <E1, E2>(
@@ -622,6 +635,50 @@ describe('McpManager connections', () => {
           'release 1',
           'open 2',
           'list 2',
+        ]);
+      }).pipe(Effect.provide(managerOn(connection.layer, memoryStorage(saved))));
+    }),
+  );
+
+  it.effect('a connection the server closes is replaced on the next call', () =>
+    Effect.gen(function* () {
+      const connection = yield* fakeConnection({
+        tools: [{ name: 'lookup', inputSchema: { type: 'object' } }],
+      });
+      const saved = yield* makeSaved(savedServers('test_server'));
+      const call = Effect.flatMap(McpManager.Service, (manager) =>
+        manager.call('test_server', 'lookup', {}, () => Effect.succeed(undefined)),
+      );
+      const sessionsCalled = Effect.map(connection.calls, (calls) =>
+        calls.map(({ session }) => session),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* McpManager.Service;
+        yield* manager.load();
+        yield* call;
+        yield* connection.close(1);
+        // The manager closes the session in its own fiber.
+        yield* Effect.andThen(Effect.yieldNow, connection.log).pipe(
+          Effect.repeat({ until: (log) => log.includes('release 1') }),
+        );
+        yield* call;
+        assert.deepStrictEqual(yield* sessionsCalled, [1, 2]);
+        // A session Wisp closed that the server closes later leaves its replacement open.
+        yield* manager.disconnect('test_server');
+        yield* call;
+        yield* connection.close(2);
+        yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }));
+        yield* call;
+        assert.deepStrictEqual(yield* sessionsCalled, [1, 2, 3, 3]);
+        assert.deepStrictEqual(yield* connection.log, [
+          'open 1',
+          'list 1',
+          'release 1',
+          'open 2',
+          'list 2',
+          'release 2',
+          'open 3',
+          'list 3',
         ]);
       }).pipe(Effect.provide(managerOn(connection.layer, memoryStorage(saved))));
     }),

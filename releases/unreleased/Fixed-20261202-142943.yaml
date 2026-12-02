@@ -1,0 +1,3 @@
+kind: Fixed
+body: A custom integration whose server stops, such as one that exits after answering, starts again on its next use instead of failing once first.
+time: 2026-12-02T14:29:43.7385894-03:00

@@ -131,6 +131,34 @@ const openHttp = Effect.fnUntraced(function* (
 const failure = <A, R>(effect: Effect.Effect<A, McpConnection.McpConnectionError, R>) =>
   Effect.flip(effect);
 
+/** An SDK module's URL, for a server script to import. */
+const sdk = (module: string) =>
+  JSON.stringify(import.meta.resolve(`@modelcontextprotocol/sdk/${module}`));
+
+/**
+ * Writes a stdio MCP server script, whose `body` sets up `server`, into a
+ * temporary folder that goes with the scope.
+ */
+const stdioScript = Effect.fnUntraced(function* (body: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-mcp-' });
+  const script = path.join(root, 'server.mjs');
+  yield* fs.writeFileString(
+    script,
+    `
+import { Server } from ${sdk('server/index.js')};
+import { StdioServerTransport } from ${sdk('server/stdio.js')};
+import { ListToolsRequestSchema, CallToolRequestSchema } from ${sdk('types.js')};
+
+const server = new Server({ name: 'Test', version: '1' }, { capabilities: { tools: {} } });
+${body}
+await server.connect(new StdioServerTransport());
+`,
+  );
+  return { root, script };
+});
+
 layer(Layer.mergeAll(connectionLayer, NodeServices.layer))('McpConnection', (it) => {
   it.effect('lists a Streamable HTTP server’s tools and calls them with the bearer token', () =>
     Effect.gen(function* () {
@@ -274,29 +302,14 @@ layer(Layer.mergeAll(connectionLayer, NodeServices.layer))('McpConnection', (it)
     'a stdio server runs with the given environment and stops with the scope',
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'wisp-mcp-' });
-        const script = path.join(root, 'server.mjs');
-        const sdk = (module: string) =>
-          JSON.stringify(import.meta.resolve(`@modelcontextprotocol/sdk/${module}`));
-        yield* fs.writeFileString(
-          script,
-          `
-import { Server } from ${sdk('server/index.js')};
-import { StdioServerTransport } from ${sdk('server/stdio.js')};
-import { ListToolsRequestSchema, CallToolRequestSchema } from ${sdk('types.js')};
-
-const server = new Server({ name: 'Test', version: '1' }, { capabilities: { tools: {} } });
+        const { root, script } = yield* stdioScript(`
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [{ name: 'secret', inputSchema: { type: 'object' } }],
 }));
 server.setRequestHandler(CallToolRequestSchema, async () => ({
   content: [{ type: 'text', text: process.env.TEST_SECRET ?? '' }],
 }));
-await server.connect(new StdioServerTransport());
-`,
-        );
+`);
         const connection = yield* McpConnection.Service;
         const session = yield* Effect.scoped(
           Effect.gen(function* () {
@@ -322,6 +335,35 @@ await server.connect(new StdioServerTransport());
           }),
         );
         yield* failure(session.callTool('secret', {}, '5 seconds'));
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.effect(
+    'a stdio server that exits closes its session',
+    () =>
+      Effect.gen(function* () {
+        // Answers, then exits, as a server that only serves one call.
+        const { root, script } = yield* stdioScript(`
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: [{ name: 'exit', inputSchema: { type: 'object' } }],
+}));
+server.setRequestHandler(CallToolRequestSchema, async () => {
+  setTimeout(() => process.exit(0), 20);
+  return { content: [{ type: 'text', text: 'bye' }] };
+});
+`);
+        const connection = yield* McpConnection.Service;
+        const session = yield* connection.open(
+          definition({ name: 'test_server', transport: 'stdio', command: 'node', args: [script] }),
+          undefined,
+          {},
+          { root },
+        );
+        yield* session.callTool('exit', {}, '5 seconds');
+        yield* session.closed;
+        const error = yield* failure(session.callTool('exit', {}, '5 seconds'));
+        assert.strictEqual(error.message, 'Not connected');
       }).pipe(Effect.scoped),
     30_000,
   );

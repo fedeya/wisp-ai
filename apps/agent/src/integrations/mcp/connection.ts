@@ -7,7 +7,17 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { mcpDefinition } from '@wisp/protocol/mcp-setup';
-import { Context, Duration, Effect, Layer, Option, Predicate, Redacted, Schema } from 'effect';
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from 'effect';
 import type { Cause, Scope } from 'effect';
 import { AgentConfig } from '../../config/agent-config.ts';
 import * as Environment from '../../config/environment.ts';
@@ -99,6 +109,11 @@ export interface McpSession {
     args: Readonly<Record<string, unknown>>,
     timeout: Duration.Input,
   ) => Effect.Effect<McpCallResult, McpConnectionError>;
+  /**
+   * Completes once the connection closes, whichever side closed it, such as
+   * a stdio server that exited. A closed session cannot be used again.
+   */
+  readonly closed: Effect.Effect<void>;
 }
 
 /** Where a server runs and how its HTTP requests treat redirects. */
@@ -305,8 +320,14 @@ export const layer = Layer.effect(
         options: OpenOptions,
       ) {
         const transport = yield* makeTransport(server, secret, env, options);
+        const closed = yield* Deferred.make<void>();
         const client = yield* Effect.acquireRelease(
-          Effect.sync(() => new Client({ name: 'WispAI', version: '0.2.0' }, { capabilities: {} })),
+          Effect.sync(() => {
+            const client = new Client({ name: 'WispAI', version: '0.2.0' }, { capabilities: {} });
+            // The SDK calls this when the transport closes, from either side.
+            client.onclose = () => Deferred.doneUnsafe(closed, Effect.void);
+            return client;
+          }),
           (client) =>
             Effect.tryPromise({ try: () => client.close(), catch: sdkError }).pipe(
               Effect.catch((error) =>
@@ -327,6 +348,7 @@ export const layer = Layer.effect(
         return {
           tools: listTools(client),
           callTool: (name, args, timeout) => callTool(client, name, args, timeout),
+          closed: Deferred.await(closed),
         } satisfies McpSession;
       },
       Effect.timeout('15 seconds'),
