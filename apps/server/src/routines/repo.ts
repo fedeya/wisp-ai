@@ -13,7 +13,6 @@ import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { routineRuns, routines } from '@wisp/db/schema';
 import { ProductImport } from '../migrations/product-json.ts';
-import type { ProductImportError } from '../migrations/product-json.ts';
 import {
   decodeRoutine,
   decodeRun,
@@ -58,8 +57,6 @@ export interface ClaimedRoutine {
   readonly previous: readonly string[];
 }
 
-type WriteError = RoutineStorageError | ProductImportError;
-
 /** Each character's routines and their runs, in the application database. */
 export class RoutineRepository extends Context.Service<
   RoutineRepository,
@@ -79,26 +76,26 @@ export class RoutineRepository extends Context.Service<
       characterKey: string,
       input: RoutineInput,
       sourceChatId?: string,
-    ) => Effect.Effect<Routine[], RoutineRejected | WriteError>;
+    ) => Effect.Effect<Routine[], RoutineRejected | RoutineStorageError>;
     /** Marks the character's enabled routines that `event` triggers as pending. */
     readonly observe: (
       characterKey: string,
       event: RoutineEvent,
-    ) => Effect.Effect<void, WriteError>;
+    ) => Effect.Effect<void, RoutineStorageError>;
     /** Claims the routine that is due first and starts its run. */
     readonly claim: (
       characterKey: string,
-    ) => Effect.Effect<Option.Option<ClaimedRoutine>, WriteError>;
+    ) => Effect.Effect<Option.Option<ClaimedRoutine>, RoutineStorageError>;
     /** Ends a run; a `once` routine that succeeded is paused. */
     readonly finish: (
       id: string,
       status: RoutineRun['status'],
       summary: string,
-    ) => Effect.Effect<void, WriteError>;
+    ) => Effect.Effect<void, RoutineStorageError>;
     /** Drops a claimed run that was not started; the routine keeps its next time. */
-    readonly skip: (id: string) => Effect.Effect<void, WriteError>;
+    readonly skip: (id: string) => Effect.Effect<void, RoutineStorageError>;
     /** Drops a claimed run and leaves its event pending for the next claim. */
-    readonly defer: (id: string, event: PendingEvent) => Effect.Effect<void, WriteError>;
+    readonly defer: (id: string, event: PendingEvent) => Effect.Effect<void, RoutineStorageError>;
     /**
      * Each routine `mutate` saved, paused, resumed or removed, and each one an
      * event `observe` left pending, from when the stream starts. The runs the
@@ -121,7 +118,8 @@ const writeFailure = (cause: unknown) =>
 
 const make = Effect.gen(function* () {
   const { db } = yield* SqlDatabase;
-  const products = yield* ProductImport;
+  // The legacy JSON is imported before the repository uses its tables.
+  yield* ProductImport;
   const random = yield* SecureRandom.SecureRandom;
   const mutated = yield* PubSub.unbounded<void>();
 
@@ -196,12 +194,11 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map((result) => Number(result?.next ?? 0)));
 
   /**
-   * Runs `work` in a write transaction, after the legacy JSON import. The
-   * client takes the write lock when it begins (`BEGIN IMMEDIATE`), as the
-   * synchronous store did.
+   * Runs `work` in a write transaction. The client takes the write lock when
+   * it begins (`BEGIN IMMEDIATE`), as the synchronous store did.
    */
   const transact = <A, E>(work: (tx: SqlOrm) => Effect.Effect<A, E>) =>
-    products.run.pipe(Effect.andThen(db.$client.withTransaction(work(db))));
+    db.$client.withTransaction(work(db));
 
   const mutate = Effect.fn('RoutineRepository.mutate')(
     function* (characterKey: string, input: RoutineInput, sourceChatId?: string) {
@@ -449,8 +446,8 @@ const make = Effect.gen(function* () {
 });
 
 /**
- * The routine repository on the application database. Building it imports the
- * legacy JSON and marks the runs left running by a previous Wisp as
- * interrupted.
+ * The routine repository on the application database, once the legacy JSON is
+ * imported (`ProductImport`). Building it marks the runs left running by a
+ * previous Wisp as interrupted.
  */
 export const layer = Layer.effect(RoutineRepository, make);

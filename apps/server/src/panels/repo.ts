@@ -7,7 +7,6 @@ import type { SqlOrm } from '@wisp/db/sql-database';
 import { panels } from '@wisp/db/schema';
 import { syncRows } from '@wisp/db/sync-rows';
 import { ProductImport } from '../migrations/product-json.ts';
-import type { ProductImportError } from '../migrations/product-json.ts';
 import { errorMessage } from '#/platform/errors';
 import { decodePanel, encodePanel, type PanelRow } from './panel-record.ts';
 
@@ -45,7 +44,7 @@ export class PanelRepository extends Context.Service<
     readonly mutate: (
       characterKey: string,
       input: PanelInput,
-    ) => Effect.Effect<Panel[], PanelRejected | PanelStorageError | ProductImportError>;
+    ) => Effect.Effect<Panel[], PanelRejected | PanelStorageError>;
     /**
      * Re-reads the panels after another writer changed their rows: now, and
      * again after any change already in flight, which would otherwise restore
@@ -67,7 +66,8 @@ const writeFailure = (cause: unknown) =>
 
 const make = Effect.gen(function* () {
   const { db } = yield* SqlDatabase;
-  const products = yield* ProductImport;
+  // The legacy JSON is imported before the repository uses its table.
+  yield* ProductImport;
   const scope = yield* Effect.scope;
   const changes = yield* Semaphore.make(1);
   const saved = yield* PubSub.unbounded<void>();
@@ -105,8 +105,8 @@ const make = Effect.gen(function* () {
   });
 
   const copy = yield* Ref.make<Panel[]>([]);
-  const load = products.run.pipe(
-    Effect.andThen(read(db).pipe(Effect.mapError(readFailure))),
+  const load = read(db).pipe(
+    Effect.mapError(readFailure),
     Effect.flatMap((value) => Ref.set(copy, value)),
   );
 
@@ -122,7 +122,6 @@ const make = Effect.gen(function* () {
   ) {
     yield* changes.withPermit(
       Effect.gen(function* () {
-        yield* products.run;
         const next = yield* db.$client
           .withTransaction(
             Effect.gen(function* () {
@@ -184,5 +183,5 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** The panel repository on the application database; building it imports the legacy JSON. */
+/** The panel repository on the application database, once the legacy JSON is imported. */
 export const layer = Layer.effect(PanelRepository, make);

@@ -69,7 +69,7 @@ const sqlLayer = Layer.unwrap(
     return Sql.layer(applicationDatabaseFile(paths.runtime));
   }),
 ).pipe(Layer.provide([AppConfig.layer, wowPlatform]));
-// The repositories run the legacy JSON import before they use their tables.
+// The legacy JSON import, a startup step the repositories on its tables are built after.
 const productImportLayer = ProductImport.layer.pipe(
   Layer.provide([sqlLayer, wowPlatform, NodeCrypto.layerSecureRandom]),
 );
@@ -134,7 +134,9 @@ const services = Layer.mergeAll(
   capabilitySettingsLayer,
   Capabilities.integrationsLayer.pipe(Layer.provide(capabilitySettingsLayer)),
   SessionState.layer,
-  Memory.repositoryLayer.pipe(Layer.provide(sqlLayer)),
+  // Memory cannot name the import it waits for (the import writes through it), so it
+  // is only built after it.
+  Memory.repositoryLayer.pipe(Layer.provide([sqlLayer, productImportLayer])),
   Chats.characterKeysLayer.pipe(Layer.provide(sqlLayer)),
   Routines.repositoryLayer.pipe(
     Layer.provide([sqlLayer, productImportLayer, NodeCrypto.layerSecureRandom]),
