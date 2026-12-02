@@ -134,6 +134,18 @@ layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeCrypto.layerSecur
         }),
       );
 
+      it.effect('reads a file that starts with a UTF-8 byte order mark', () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const file = path.join(yield* folder, 'bom.json');
+          // Notepad and Windows PowerShell save UTF-8 with one.
+          yield* fs.writeFileString(file, '\uFEFF{"name":"wisp","count":2}');
+          const value = yield* JsonFile.read(file, Saved, () => ({ name: 'default', count: 0 }));
+          assert.deepStrictEqual(value, { name: 'wisp', count: 2 });
+        }),
+      );
+
       it.effect('fails on content that does not decode and leaves the file alone', () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -142,8 +154,8 @@ layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeCrypto.layerSecur
           for (const [name, text] of [
             ['truncated.json', '{"name":"wisp",'],
             ['wrong.json', '{"name":"wisp","count":"two"}'],
-            // Node's utf8 reads kept a byte order mark, which JSON does not allow.
-            ['bom.json', '\uFEFF{"name":"wisp","count":2}'],
+            // Only the first one is a byte order mark; a second is text JSON does not allow.
+            ['two-boms.json', '\uFEFF\uFEFF{"name":"wisp","count":2}'],
           ] as const) {
             const file = path.join(directory, name);
             yield* fs.writeFileString(file, text);

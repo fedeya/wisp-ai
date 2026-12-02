@@ -42,8 +42,8 @@ const Preferences = Schema.Struct({
   installationId: Schema.String.check(Schema.isUUID()),
 });
 const decodePreferences = Schema.decodeEffect(Schema.fromJsonString(Preferences));
-/** Like Node's `readFile(file, 'utf8')`: a byte order mark stays, so the file does not parse. */
-const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
+/** UTF-8, without a byte order mark the file may start with. */
+const utf8 = new TextDecoder('utf-8');
 
 const isVersion = Schema.is(
   Schema.String.check(

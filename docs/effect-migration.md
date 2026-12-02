@@ -895,11 +895,11 @@ its description; it is added here, with a link to that PR, after the PR merges.
       the saved object through `Record(String, Unknown)`; its keys then follow
       the schema's field order instead of the order they were first saved in
       ([#341](https://github.com/fedeya/wisp-ai/pull/341), done in [#503](https://github.com/fedeya/wisp-ai/pull/503)). A value it could not read back fails and is not written.
-- [ ] JSON settings files: accept a UTF-8 byte order mark. They are read like
+- [x] JSON settings files: accept a UTF-8 byte order mark. They are read like
       Node's `readFile(file, 'utf8')`, which keeps it, so the file fails to
       parse ([#341](https://github.com/fedeya/wisp-ai/pull/341)). The tests that pin the failure change with
       it: `search.json` in `web-search.test.ts` [#343](https://github.com/fedeya/wisp-ai/pull/343), the telemetry file in
-      `usage.test.ts` [#353](https://github.com/fedeya/wisp-ai/pull/353), and `platform/json-file.test.ts`.
+      `usage.test.ts` [#353](https://github.com/fedeya/wisp-ai/pull/353), and `platform/json-file.test.ts` (done in [#506](https://github.com/fedeya/wisp-ai/pull/506)). `mcp.json` is read by the MCP manager with its own decoder and still keeps it.
 - [x] Tool schemas: drop `effectToolInput`'s `layout: 'zod'`, now that every
       family is on `Schema`, and send the model Effect's own JSON Schema. The shim
       rewrites it as zod wrote it: zod's keyword order, `properties: {}` on every

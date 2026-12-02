@@ -1,0 +1,3 @@
+kind: Fixed
+body: Wisp no longer fails to start when an editor such as Notepad saved one of its settings files with a byte order mark.
+time: 2026-11-29T13:23:13.7294245-03:00
