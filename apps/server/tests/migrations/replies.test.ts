@@ -34,7 +34,7 @@ describe('migrateReplies', () => {
       '[[ref:ref1]] [[ref:ref2]] [[ref:ref3]] [[ref:ref4]] [[ref:ref5]] [[ref:ref6]]',
     );
     expect(message?.references).toEqual({
-      ref1: { kind: 'item', id: 19019, label: 'Thunderfury', payload: 'item:19019:0' },
+      ref1: { kind: 'item', id: 19_019, label: 'Thunderfury', payload: 'item:19019:0' },
       ref2: { kind: 'spell', id: 116, label: 'Frostbolt' },
       ref3: { kind: 'map', label: 'Orgrimmar', mapId: 1454 },
       ref4: { kind: 'map', label: 'Barrens', mapId: 1413, x: 45, y: 62.5 },
