@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { linkedReferences } from '../src/chat/references.ts';
-import { turnInput } from '../src/chat/context.ts';
+import { turnInput } from '../src/turns/context.ts';
 test('user-linked skills retain their verified identity and exact localized label in model context', () => {
   const text =
     'por ahora lo mejor a subir es |cff71d5ff|Hspell:11070:0|h[Descarga de Escarcha mejorada]|h|r?';

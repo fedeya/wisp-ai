@@ -1,9 +1,9 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Effect, Stream } from 'effect';
-import { sendChatTurn, withAgentSession, type AgentEngine } from '../src/agent/agent-session.ts';
+import { sendChatTurn, withAgentSession, type AgentEngine } from '../../src/turns/agent-session.ts';
 import type { TurnInput } from '@wisp/agent/engine';
-import { turnInput, withConversationHistory } from '#/chat';
+import { turnInput, withConversationHistory } from '../../src/turns/context.ts';
 import type { Chat } from '#/session';
 
 function fixture(fields: Partial<Chat> = {}) {

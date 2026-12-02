@@ -16,7 +16,8 @@ import type { AccountModel, Chat } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
-import { newChat, projectChats, queryCharacterSections } from '#/chat';
+import { newChat, projectChats } from '#/chat';
+import { queryCharacterSections } from '../../src/turns/context.ts';
 import { serverLogging } from '#/platform/logger';
 import {
   ModelProxyFailure,

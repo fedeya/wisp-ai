@@ -15,11 +15,11 @@
   "exports": {
     "./package.json": "./package.json",
     "./agent-process": "./src/agent/agent-process.ts",
-    "./agent-session": "./src/agent/agent-session.ts",
+    "./agent-session": "./src/turns/agent-session.ts",
     "./capability-settings": "./src/capabilities/index.ts",
     "./chat-model": "./src/chat/chat-model.ts",
     "./auth": "./src/auth/index.ts",
-    "./context": "./src/chat/context.ts",
+    "./context": "./src/turns/context.ts",
     "./desktop-migration": "./src/migrations/desktop.ts",
     "./events": "./src/chat/events.ts",
     "./features": "./src/features/index.ts",

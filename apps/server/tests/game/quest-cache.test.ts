@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 import { errorText } from '@wisp/agent/contract/errors';
 import { gameAccess } from './game-access-fixture.ts';
 import type { CharacterSections } from '@wisp/agent/contract/game';
-import { newChat, characterIdentity, rememberTurnQuests } from '#/chat';
+import { newChat, characterIdentity } from '#/chat';
+import { rememberTurnQuests } from '#/turns';
 
 it.effect(
   'GameAccess serves quests locally, fetches only missing sections, and respects refresh and permissions',

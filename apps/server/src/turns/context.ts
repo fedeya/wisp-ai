@@ -2,11 +2,8 @@
 import { integrationContext, type CapabilityView } from '@wisp/protocol/capabilities';
 import { Effect, Option, Predicate, Schema } from 'effect';
 import type { Chat, Message } from '#/session';
-import { characterIdentity } from './character.ts';
-import { linkedReferences } from './references.ts';
+import { characterIdentity, linkedReferences, replyContent } from '#/chat';
 import type { TurnInput } from '@wisp/agent/engine';
-import { replyContent } from './replies/content.ts';
-export { conversationTitle } from './conversation-title.ts';
 
 /** A measure the addon reports: a finite number. */
 const Measure = Schema.Finite;

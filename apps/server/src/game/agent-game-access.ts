@@ -20,7 +20,7 @@ import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { expectedCharacter } from '@wisp/protocol/character-key';
 import { Everloot, McpManager } from '@wisp/agent/mcp';
 import type { Connection, GameCall } from '@wisp/wow-bridge';
-import { queryCharacterSections } from '#/chat';
+import { queryCharacterSections } from '#/turns';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import { itemSources, searchGear } from '#/integrations/everloot';
