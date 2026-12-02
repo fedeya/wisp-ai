@@ -1,6 +1,7 @@
 import { createJudge, describeEval, toolCalls } from 'vitest-evals';
 import { fedrathStubs } from '../fixtures/fedrath.ts';
 import { dungeonStubs, noLookupStubs } from '../fixtures/world.ts';
+import { keepsFormatting } from '../judges/checks.ts';
 import { qualityJudges } from '../judges/quality-scorer.ts';
 import { stringMatching } from '../judges/matchers.ts';
 import { presentedText, toolCallWith } from '../judges/tool-calls.ts';
@@ -19,7 +20,7 @@ describeEval(
   name,
   {
     harness: wispHarness,
-    judges: [swordTraining, ...qualityJudges(name)],
+    judges: [swordTraining, keepsFormatting(), ...qualityJudges(name)],
     judgeThreshold: null,
   },
   (it) => {

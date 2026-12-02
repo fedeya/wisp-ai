@@ -1,23 +1,32 @@
-// The answer-quality grader: an LLM judge scores each rubric criterion against
-// the scenario's facts and the tool results the agent read.
+// The answer-quality grader: binary LLM judges (binary-judges.ts), each
+// deciding one failure mode against the scenario's facts and the tool results
+// the agent read. They run when WISP_EVAL_GRADE=1.
+//
+// Calibration (2026-11-23): 50 verdicts on the 26 English eval runs, labeled
+// by Claude with the player deciding the ambiguous patterns. Agreement on
+// Pass / Fail labels: unsupported-claim 20/22 and 4/4, the other judges 24/24
+// Pass (no Fail examples yet). The set is small: read the critiques, and
+// relabel after changing a judge, its examples or the model.
 import { generateText, Output, wrapLanguageModel } from 'ai';
 import { inject } from 'vitest';
 import { createHarness, createJudge } from 'vitest-evals';
 import type { JudgeHarnessInput, ToolCall } from 'vitest-evals';
-import { Effect, Record, Schema } from 'effect';
-import { IntBetween } from '../../src/contract/tool-inputs.ts';
+import { Effect, Schema } from 'effect';
 import { connectionModel } from '../../src/models/connection-model.ts';
 import { evalModelHost } from '../runtime/model-host.ts';
 import { effectToolInput } from '@wisp/agent/tool';
 import type { WispInput } from '../runtime/harness.ts';
-import { criteria, scenarios } from './quality-rubric.ts';
+import { judges } from './binary-judges.ts';
+import type { Judge, JudgeName } from './binary-judges.ts';
+import { scenarios } from './quality-rubric.ts';
 
-const GRADER = `You grade answers from Wisp, an in-game World of Warcraft assistant.
-Judge only against the FACTS, the TOOL RESULTS the agent read and the GOOD ANSWER description, not your own game knowledge: a detail is supported when the facts or a tool result state it, and anything else counts as unsupported.
+const INSTRUCTIONS = `You are an evaluator for Wisp, an in-game World of Warcraft: Forever assistant.
+Judge only against the FACTS, the TOOL RESULTS the agent read and the QUESTION, not your own game knowledge. A detail is supported when the facts or a tool result state it.
 Item names may appear as [[ref:key]] placeholders; the PRESENTED references map those keys to items.
-Score each criterion 0, 1 or 2 using its definition. Be strict and consistent. In notes, give the one or two most important reasons for lost points, in English, under 50 words.`;
+Stat keys use the game's own names: ITEM_MOD_INTELLECT_SHORT is Intellect, ITEM_MOD_SPELL_POWER_SHORT spell power, RESISTANCE0_NAME armor, and so on.
+Answer the single criterion below with Pass or Fail. Write a detailed critique that cites the answer before giving the result.`;
 
-// Tool results the grader reads, trimmed so a long run fits its context.
+// Tool results the judge reads, trimmed so a long run fits its context.
 const RESULT_CHARS = 60_000;
 function toolResults(calls: ToolCall[]) {
   const text = JSON.stringify(
@@ -32,12 +41,28 @@ function toolResults(calls: ToolCall[]) {
   return text.length > RESULT_CHARS ? text.slice(0, RESULT_CHARS) + '…(truncated)' : text;
 }
 
-const keys = Record.keys(criteria);
-const score = IntBetween(0, 2);
-const grades = Schema.Struct({ ...Record.map(criteria, () => score), notes: Schema.String });
+/** The system prompt for one judge: its criterion, definitions and examples. */
+export function judgeInstructions(judge: Judge) {
+  return [
+    INSTRUCTIONS,
+    `## Criterion\n${judge.task}`,
+    `## Definitions\nPASS: ${judge.pass}\nFAIL: ${judge.fail}`,
+    '## Examples',
+    ...judge.examples.map(
+      (example, index) =>
+        `### Example ${index + 1}\nAnswer: ${example.answer}\nCritique: ${example.critique}\nResult: ${example.result}`,
+    ),
+  ].join('\n\n');
+}
+
+// The critique comes first so the judge reasons before it decides.
+const verdict = Schema.Struct({
+  critique: Schema.String,
+  result: Schema.Literals(['Pass', 'Fail']),
+});
 // The judge's structured output, with the JSON Schema zod wrote for it.
-const gradesOutput = effectToolInput(grades);
-const decodeGrades = Schema.decodeUnknownSync(grades);
+const verdictOutput = effectToolInput(verdict);
+const decodeVerdict = Schema.decodeUnknownSync(verdict);
 
 /** The judge: the eval model through the eval bridge, at the grading effort. */
 export function judgeModel(origin: string, token: string, model: string) {
@@ -70,8 +95,6 @@ export function qualityPrompt(name: string, question: string, reply: string, cal
   }
   return JSON.stringify({
     FACTS: scenario.facts,
-    GOOD_ANSWER: scenario.goodAnswer,
-    CRITERIA: criteria,
     QUESTION: question,
     TOOL_RESULTS: toolResults(calls),
     PRESENTED: calls
@@ -81,32 +104,37 @@ export function qualityPrompt(name: string, question: string, reply: string, cal
   });
 }
 
-export async function gradeAnswer(
+/** Asks one judge, given its instructions, about one answer. */
+export async function judgeAnswer(
   model: ReturnType<typeof judgeModel>,
+  system: string,
   prompt: string,
   signal?: AbortSignal,
 ) {
   return generateText({
     model,
     abortSignal: signal,
-    instructions: GRADER,
+    instructions: system,
     prompt,
-    output: Output.object({ schema: gradesOutput }),
+    output: Output.object({ schema: verdictOutput }),
+    // The model proxy sometimes answers 5xx for one request.
+    maxRetries: 2,
   });
 }
 
-const qualityModel = createHarness<JudgeHarnessInput, typeof grades.Type>({
-  name: 'wisp-answer-quality-model',
-  async run({ input: { prompt }, signal }) {
+const judgeHarness = createHarness<JudgeHarnessInput, typeof verdict.Type>({
+  name: 'wisp-answer-judge-model',
+  async run({ input: { system = INSTRUCTIONS, prompt }, signal }) {
     const { origin, token, model } = inject('evalBridge');
-    const { output, usage } = await gradeAnswer(
+    const { output, usage } = await judgeAnswer(
       judgeModel(origin, token, process.env.WISP_GRADE_MODEL || model),
+      system,
       prompt,
       signal,
     );
     return {
       events: [
-        { type: 'message', role: 'system', content: GRADER },
+        { type: 'message', role: 'system', content: system },
         { type: 'message', role: 'user', content: prompt },
         { type: 'message', role: 'assistant', content: output },
       ],
@@ -116,25 +144,34 @@ const qualityModel = createHarness<JudgeHarnessInput, typeof grades.Type>({
   },
 });
 
+/** One judge per failure mode the scenario lists in quality-rubric.ts. */
 export function qualityJudges(name: string) {
   if (process.env.WISP_EVAL_GRADE !== '1') {
     return [];
   }
-  return [
+  const scenario = scenarios[name];
+  if (!scenario) {
+    throw new Error('No quality facts for scenario ' + name);
+  }
+  return scenario.judges.map((judge: JudgeName) =>
     createJudge<WispInput, { reply: string }>({
-      name: 'Answer quality',
-      judgeHarness: qualityModel,
+      name: judge,
+      judgeHarness,
       async assess({ input, output, toolCalls, runJudge }) {
         if (!runJudge) {
-          throw new Error('Missing answer-quality judge harness');
+          throw new Error('Missing answer judge harness');
         }
-        const prompt = qualityPrompt(name, input.question, output.reply, toolCalls);
-        const { notes, ...scores } = decodeGrades(await runJudge({ prompt }));
+        const { critique, result } = decodeVerdict(
+          await runJudge({
+            system: judgeInstructions(judges[judge]),
+            prompt: qualityPrompt(name, input.question, output.reply, toolCalls),
+          }),
+        );
         return {
-          score: keys.reduce((sum, key) => sum + scores[key], 0) / (keys.length * 2),
-          metadata: { rationale: notes, output: scores },
+          score: Number(result === 'Pass'),
+          metadata: { rationale: critique, output: { result } },
         };
       },
     }),
-  ];
+  );
 }
