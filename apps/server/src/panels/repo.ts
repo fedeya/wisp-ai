@@ -2,6 +2,8 @@
 import { and, eq } from 'drizzle-orm';
 import { Clock, Context, Effect, Layer, PubSub, Schema, Stream } from 'effect';
 import { panelContent, type Panel, type PanelInput } from '@wisp/agent/contract/panels';
+import { decodeSkippingCorrupt } from '@wisp/db/corrupt-record';
+import type { CorruptRecord } from '@wisp/db/corrupt-record';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
 import { panels } from '@wisp/db/schema';
@@ -9,7 +11,6 @@ import { syncRows } from '@wisp/db/sync-rows';
 import { ProductImport } from '../migrations/product-json.ts';
 import { errorMessage } from '#/platform/errors';
 import { decodePanel, encodePanel, type PanelRow } from './panel-record.ts';
-
 const decodePanelContent = Schema.decodeUnknownEffect(panelContent);
 
 /** A panel change Wisp does not make: over the limit, or a panel that does not validate. */
@@ -46,7 +47,7 @@ export class PanelRepository extends Context.Service<
     readonly mutate: (
       characterKey: string,
       input: PanelInput,
-    ) => Effect.Effect<Panel[], PanelRejected | PanelStorageError>;
+    ) => Effect.Effect<Panel[], PanelRejected | PanelStorageError | CorruptRecord>;
     /**
      * Each panel `mutate` saved or removed, from when the stream starts. What
      * another writer changed is announced by whoever changed it.
@@ -65,23 +66,37 @@ const make = Effect.gen(function* () {
   yield* ProductImport;
   const saved = yield* PubSub.unbounded<void>();
 
-  /** The panels, of one character or of all, in their saved order. */
-  const read = (tx: SqlOrm, characterKey?: string) =>
+  /** The panel rows, of one character or of all, in their saved order. */
+  const rows = (tx: SqlOrm, characterKey?: string) =>
     tx
       .select()
       .from(panels)
       .where(characterKey === undefined ? undefined : eq(panels.characterKey, characterKey))
-      .orderBy(panels.sortIndex)
-      .pipe(Effect.map((rows) => rows.map(decodePanel)));
+      .orderBy(panels.sortIndex);
 
-  /** Writes only the rows that changed. */
-  const save = Effect.fnUntraced(function* (tx: SqlOrm, value: readonly Panel[]) {
+  /** The panels, of one character or of all; a damaged row is logged and left out. */
+  const read = (characterKey?: string) =>
+    rows(db, characterKey).pipe(
+      Effect.mapError(readFailure),
+      Effect.flatMap((saved) => decodeSkippingCorrupt(saved, decodePanel)),
+    );
+
+  /**
+   * Writes only the rows that changed: `value` in its order, and the damaged
+   * rows of `kept` as they are, so a change never removes a panel it could
+   * not read.
+   */
+  const save = Effect.fnUntraced(function* (
+    tx: SqlOrm,
+    value: readonly Panel[],
+    kept: readonly PanelRow[],
+  ) {
     const changed: PanelRow[] = [];
     const removed: PanelRow[] = [];
     // A duplicate identity is a bug in the caller's snapshot, as the throw it replaces was.
     yield* syncRows(
       yield* tx.select().from(panels),
-      value.map(encodePanel),
+      [...value.map(encodePanel), ...kept],
       (row) => JSON.stringify([row.characterKey, row.id]),
       (row) => changed.push(row),
       (row) => removed.push(row),
@@ -99,11 +114,9 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const all = read(db).pipe(Effect.mapError(readFailure), Effect.withSpan('PanelRepository.all'));
+  const all = read().pipe(Effect.withSpan('PanelRepository.all'));
 
-  const list = Effect.fn('PanelRepository.list')((characterKey: string) =>
-    read(db, characterKey).pipe(Effect.mapError(readFailure)),
-  );
+  const list = Effect.fn('PanelRepository.list')((characterKey: string) => read(characterKey));
 
   const mutate = Effect.fn('PanelRepository.mutate')(function* (
     characterKey: string,
@@ -116,7 +129,19 @@ const make = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const id = input.operation === 'save' ? input.panel.id : input.id;
-          const all = yield* read(db);
+          const isTarget = (row: PanelRow) => row.characterKey === characterKey && row.id === id;
+          const current = yield* rows(db);
+          const decoded = yield* decodeSkippingCorrupt(current, (row) =>
+            decodePanel(row).pipe(Effect.map((panel) => ({ row, panel }))),
+          );
+          const readable = new Set(decoded.map(({ row }) => row));
+          const damaged = current.filter((row) => !readable.has(row));
+          const target = damaged.find(isTarget);
+          if (target && input.operation === 'save') {
+            // A damaged panel is not written over: the save fails with its `CorruptRecord`.
+            yield* decodePanel(target);
+          }
+          const all = decoded.map(({ panel }) => panel);
           const previous = all.find((p) => p.characterKey === characterKey && p.id === id);
           const next = all.filter((p) => p !== previous);
           if (input.operation === 'save') {
@@ -140,7 +165,12 @@ const make = Effect.gen(function* () {
               ...(formerKey ? { formerKey } : {}),
             });
           }
-          yield* save(db, next);
+          // Removing needs nothing from the row, so a damaged panel can be removed.
+          yield* save(
+            db,
+            next,
+            damaged.filter((row) => !isTarget(row)),
+          );
         }),
       )
       .pipe(Effect.catchTag(['SqlError', 'EffectDrizzleQueryError'], writeFailure));
@@ -151,5 +181,10 @@ const make = Effect.gen(function* () {
   return PanelRepository.of({ all, list, mutate, changes: Stream.fromPubSub(saved) });
 });
 
-/** The panel repository on the application database, once the legacy JSON is imported. */
+/**
+ * The panel repository on the application database, once the legacy JSON is
+ * imported. Rows are checked against the panel schema when read: a read
+ * leaves a damaged one out and logs it, a change keeps it as it is, and
+ * saving over it fails with `CorruptRecord`.
+ */
 export const layer = Layer.effect(PanelRepository, make);
