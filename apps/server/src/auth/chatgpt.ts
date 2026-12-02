@@ -14,6 +14,7 @@ import {
   Ref,
   Schema,
   Scope,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from 'effect';
@@ -315,14 +316,31 @@ const make = Effect.fnUntraced(function* (directory: string) {
     return view(yield* read, yield* Clock.currentTimeMillis);
   });
 
+  // Saves run one at a time, each reading the accounts once it starts, so an
+  // older copy of the accounts is never written over a newer one.
+  const saves = yield* Semaphore.make(1);
+
+  /**
+   * Saves the accounts as `change` leaves them and, once the vault has them,
+   * makes that change; a new revision and model catalog follow. A save that
+   * fails changes nothing. A caller can stop waiting for its turn, but a
+   * started save finishes.
+   */
+  const persistChange = (change: (state: State) => State) =>
+    saves.withPermit(
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const { saved } = change(yield* read);
+          const json = yield* Schema.encodeEffect(SavedJson)(saved).pipe(Effect.orDie);
+          yield* vault.write(ACCOUNTS_KEY, Redacted.make(json));
+          yield* update((state) => ({ ...change(state), revision: state.revision + 1 }));
+          yield* Ref.set(modelsCache, Option.none());
+        }),
+      ),
+    );
+
   /** Saves the accounts as they are now; a new revision and model catalog follow. */
-  const persist = Effect.gen(function* () {
-    const { saved } = yield* read;
-    const json = yield* Schema.encodeEffect(SavedJson)(saved).pipe(Effect.orDie);
-    yield* vault.write(ACCOUNTS_KEY, Redacted.make(json));
-    yield* update((state) => ({ ...state, revision: state.revision + 1 }));
-    yield* Ref.set(modelsCache, Option.none());
-  });
+  const persist = persistChange((state) => state);
 
   /**
    * Ends the sign-in in progress: stops its server, then waits for a redirect
@@ -632,8 +650,12 @@ const make = Effect.fnUntraced(function* (directory: string) {
     if (!current.saved.profiles.some((profile) => profile.id === id)) {
       return yield* fail('Saved account not found.');
     }
-    yield* update((state) => ({ ...state, saved: { ...state.saved, activeId: id }, message: '' }));
-    yield* persist;
+    // The account switches only once the vault has it, so a failed save keeps the current one.
+    yield* persistChange((state) => ({
+      ...state,
+      saved: { ...state.saved, activeId: id },
+      message: '',
+    }));
     return yield* state;
   });
 
