@@ -1,8 +1,14 @@
 // @effect-migrated
 import { and, eq } from 'drizzle-orm';
 import { Context, DateTime, Effect, Layer, Schema } from 'effect';
-import { MemoryEntry, MemoryKey, memoryTextLimit } from '@wisp/agent/contract/memory';
+import {
+  MemoryEntry,
+  MemoryKey,
+  memoryTextLimit,
+  SaveMemoryInput,
+} from '@wisp/agent/contract/memory';
 import type { MemoryEdit, MemorySlot } from '@wisp/agent/contract/memory';
+import { CorruptRecord, decodeSkippingCorrupt } from '@wisp/db/corrupt-record';
 import { memoryEntries, memoryScopes } from '@wisp/db/schema';
 import { SqlDatabase } from '@wisp/db/sql-database';
 import type { SqlOrm } from '@wisp/db/sql-database';
@@ -16,7 +22,7 @@ type StoredMemoryEntry = typeof StoredMemoryEntry.Type;
 type MemoryRow = typeof memoryEntries.$inferSelect;
 
 class MemoryStorageError extends Schema.TaggedError<MemoryStorageError>()('MemoryStorageError', {
-  operation: Schema.Literals(['read', 'decode', 'write']),
+  operation: Schema.Literals(['read', 'write']),
   cause: Schema.Defect(),
 }) {
   override get message() {
@@ -40,13 +46,19 @@ class MemoryQuotaExceeded extends Schema.TaggedError<MemoryQuotaExceeded>()(
 export class MemoryRepository extends Context.Service<
   MemoryRepository,
   {
+    /** The scope's entries in their saved order; a damaged one is logged and left out. */
     readonly read: (scope: MemoryScope) => Effect.Effect<StoredMemoryEntry[], MemoryStorageError>;
+    /**
+     * Saves or removes an entry; answers the scope's entries. Saving over a
+     * damaged entry fails with `CorruptRecord` and leaves it as it is; the
+     * other damaged entries are kept.
+     */
     readonly update: (
       scope: MemoryScope,
       edit: MemoryEdit,
     ) => Effect.Effect<
       StoredMemoryEntry[],
-      MemoryStorageError | InvalidMemoryEdit | MemoryQuotaExceeded
+      MemoryStorageError | InvalidMemoryEdit | MemoryQuotaExceeded | CorruptRecord
     >;
   }
 >()('@wisp/server/memory/MemoryRepository') {}
@@ -64,13 +76,26 @@ const encodeEntries = (scope: MemoryScope, entries: readonly StoredMemoryEntry[]
     extras: JSON.stringify(extra),
   }));
 
-const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ ...MemoryEntry.fields, extras: Schema.fromJsonString(extensions) })),
+/** A saved entry holds text a save accepts: 1 to `memoryTextLimit` characters. */
+const decodeRow = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    ...MemoryEntry.fields,
+    text: SaveMemoryInput.fields.text,
+    extras: Schema.fromJsonString(extensions),
+  }),
 );
-const decodeEntries = (rows: MemoryRow[]) =>
-  decodeRows(rows).pipe(
-    Effect.map((entries) => entries.map(({ extras, ...entry }) => ({ ...extras, ...entry }))),
-    Effect.mapError((cause) => new MemoryStorageError({ operation: 'decode', cause })),
+/** A saved entry, checked as a save checks it; a damaged row fails with `CorruptRecord`. */
+const decodeEntry = (row: MemoryRow) =>
+  decodeRow(row).pipe(
+    Effect.map(({ extras, ...entry }): StoredMemoryEntry => ({ ...extras, ...entry })),
+    Effect.mapError(
+      (cause) =>
+        new CorruptRecord({
+          table: 'memory_entries',
+          key: `${row.slot}/${row.owner}/${row.key}`,
+          cause,
+        }),
+    ),
   );
 const isMemoryKey = Schema.is(MemoryKey);
 
@@ -133,7 +158,7 @@ export const layer = Layer.effect(
         .pipe(Effect.mapError((cause) => new MemoryStorageError({ operation: 'read', cause })));
 
     const read = Effect.fn('MemoryRepository.read')((scope: MemoryScope) =>
-      select(scope).pipe(Effect.flatMap(decodeEntries)),
+      select(scope).pipe(Effect.flatMap((rows) => decodeSkippingCorrupt(rows, decodeEntry))),
     );
 
     const update = Effect.fn('MemoryRepository.update')(function* (
@@ -156,7 +181,17 @@ export const layer = Layer.effect(
         .withTransaction(
           Effect.gen(function* () {
             const rows = yield* select(scope);
-            const before = yield* decodeEntries(rows);
+            const decoded = yield* decodeSkippingCorrupt(rows, (row) =>
+              decodeEntry(row).pipe(Effect.map((entry) => ({ row, entry }))),
+            );
+            const readable = new Set(decoded.map(({ row }) => row));
+            const damaged = rows.filter((row) => !readable.has(row));
+            const target = damaged.find((row) => row.key === key);
+            if (target && edit.operation === 'save') {
+              // A damaged entry is not written over: the save fails with its `CorruptRecord`.
+              yield* decodeEntry(target);
+            }
+            const before = decoded.map(({ entry }) => entry);
             const entries = before.filter((entry) => entry.key !== key);
             if (edit.operation === 'save') {
               entries.push({
@@ -175,9 +210,11 @@ export const layer = Layer.effect(
             const changed: MemoryRow[] = [];
             const removed: MemoryRow[] = [];
             // A duplicate identity is a bug in the caller's snapshot, as the throw it replaces was.
+            // Removing needs nothing from the row, so a damaged entry can be
+            // removed; the other damaged rows are kept as they are.
             yield* syncRows(
               rows,
-              encodeEntries(scope, entries),
+              [...encodeEntries(scope, entries), ...damaged.filter((row) => row !== target)],
               (row) => row.key,
               (row) => changed.push(row),
               (row) => removed.push(row),
