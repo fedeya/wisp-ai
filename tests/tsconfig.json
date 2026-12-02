@@ -1,8 +1,7 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "exactOptionalPropertyTypes": false,
-    "noUncheckedIndexedAccess": true
+    "exactOptionalPropertyTypes": false
   },
   "include": ["**/*.ts"]
 }
