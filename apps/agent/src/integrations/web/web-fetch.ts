@@ -223,7 +223,11 @@ export const make = Effect.gen(function* () {
       Effect.timeoutOrElse({
         duration: timeoutMs,
         orElse: () =>
-          Effect.fail(new WebFetchFailed({ message: 'The operation was aborted due to timeout' })),
+          Effect.fail(
+            new WebFetchFailed({
+              message: `The page did not load within ${timeoutMs / 1000} seconds.`,
+            }),
+          ),
       }),
     );
   });

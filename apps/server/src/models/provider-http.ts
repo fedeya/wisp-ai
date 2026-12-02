@@ -1,11 +1,10 @@
 // @effect-migrated
-import { Cause, Effect, Option, Redacted, Schema } from 'effect';
-import type { Duration } from 'effect';
+import { Cause, Duration, Effect, Option, Redacted, Schema } from 'effect';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import { providerDefinitions } from '@wisp/protocol/providers';
 import type { ProviderId } from '@wisp/protocol/providers';
 import { safeErrorMessage } from '#/platform/errors';
-import { ModelConnectionError, ModelRequestError, TIMED_OUT } from './errors.ts';
+import { ModelConnectionError, ModelRequestError } from './errors.ts';
 
 /** Where a provider's API lives when the connection names no base URL; empty for a local server. */
 export const defaultBaseURL = (provider: ProviderId): string =>
@@ -109,14 +108,23 @@ export const providerRefusal = (
 export const requestFailed = (error: HttpClientError.HttpClientError) =>
   new ModelRequestError({ cause: error.cause ?? error });
 
-/** Fails like a `fetch` whose deadline passed when `effect` takes longer than `duration`. */
+/**
+ * Fails with a `ModelRequestError` when `effect` takes longer than `duration`;
+ * its `TimeoutError` says how long the provider had to answer.
+ */
 export const withDeadline =
   (duration: Duration.Input) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.timeoutOrElse(effect, {
       duration,
       orElse: () =>
-        Effect.fail(new ModelRequestError({ cause: new Cause.TimeoutError(TIMED_OUT) })),
+        Effect.fail(
+          new ModelRequestError({
+            cause: new Cause.TimeoutError(
+              `The AI provider did not answer within ${Duration.toSeconds(duration)} seconds.`,
+            ),
+          }),
+        ),
     });
 
 /** Whether a status is a success, as `Response.ok` says. */

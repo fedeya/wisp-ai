@@ -1,6 +1,5 @@
 // @effect-migrated
-import { Effect, Option, Predicate, Schema, Stream } from 'effect';
-import type { Duration } from 'effect';
+import { Duration, Effect, Option, Predicate, Schema, Stream } from 'effect';
 import { HttpClientRequest } from 'effect/http';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import { safeErrorMessage } from '#/platform/errors';
@@ -10,8 +9,6 @@ const RESPONSES = 'https://api.openai.com/v1/responses';
 /** The longest streamed answer read, in decoded characters. */
 const MAX_RESPONSE_LENGTH = 32 * 1024 * 1024;
 const FAILED_EVENTS = new Set(['response.failed', 'response.incomplete', 'error']);
-/** The message `fetch` gives a request whose deadline passed. */
-const TIMED_OUT = 'The operation was aborted due to timeout';
 
 /**
  * A web search through ChatGPT returned no answer. `message` is the reason
@@ -193,11 +190,16 @@ export const searchResponses = Effect.fnUntraced(function* (
   return Option.getOrElse(decodeSearchResponse(completed), (): SearchResponse => ({}));
 }, Effect.scoped);
 
-/** Fails like a `fetch` whose deadline passed when `effect` takes longer than `duration`. */
+/** Fails with a `ResponsesSearchError` that says so when `effect` takes longer than `duration`. */
 export const withDeadline =
   (duration: Duration.Input) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.timeoutOrElse(effect, {
       duration,
-      orElse: () => Effect.fail(failed(TIMED_OUT)),
+      orElse: () =>
+        Effect.fail(
+          failed(
+            `ChatGPT did not finish the web search within ${Duration.toSeconds(duration)} seconds.`,
+          ),
+        ),
     });

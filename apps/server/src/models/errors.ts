@@ -40,6 +40,3 @@ export const connectionsFileError = (error: PlatformError | Schema.SchemaError) 
         : error.message,
     cause: error,
   });
-
-/** The message `fetch` gives a request whose deadline passed. */
-export const TIMED_OUT = 'The operation was aborted due to timeout';

@@ -79,8 +79,9 @@ const REPLY_STOPPED = 'The reply was stopped.';
 /** A presentation of a turn that was interrupted. */
 const signalAborted = new PresentationRejected({ message: REPLY_STOPPED });
 
-/** Why a title that ran out of time failed, as `fetch` words a passed deadline. */
-const TITLE_TIMED_OUT_MESSAGE = 'The operation was aborted due to timeout';
+/** Why a title that ran out of time failed, as the logs read it. */
+const TITLE_TIMED_OUT_MESSAGE =
+  'The chat title was not ready within ' + Duration.toSeconds(TITLE_TIMEOUT) + ' seconds.';
 
 /** Wisp cannot start the turn now: the engine is loading or an account operation runs. */
 class TurnUnavailable extends Schema.TaggedError<TurnUnavailable>()('TurnUnavailable', {
