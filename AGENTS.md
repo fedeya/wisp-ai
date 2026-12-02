@@ -14,21 +14,21 @@ Nested guides apply on top of this file: [addon/AGENTS.md](addon/AGENTS.md) and
 
 ## Workspaces
 
-| Path                  | Package            | What it is                                                                                                        |
-| --------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `apps/server`         | `@wisp/server`     | Local Node host: composes the agent, WoW bridge, Desktop API, SQLite storage and other Wisp services              |
-| `apps/agent`          | `@wisp/agent`      | Agent runtime on the AI SDK and Effect, run in the server: models, tools, skills and instructions                 |
-| `apps/desktop`        | `@wisp/desktop`    | Tauri desktop app: React + Vite frontend in `src/`, Rust host in `src-tauri/`                                     |
-| `apps/web`            | `@wisp/web`        | Next.js website (setup guide, changelog from GitHub Releases)                                                     |
-| `packages/db`         | `@wisp/db`         | SQLite database for the server: Drizzle schema, migrations, opening and migrating the file                        |
-| `packages/protocol`   | `@wisp/protocol`   | Zod schemas the desktop and server share (providers, capabilities, features, routines, search), and addon helpers |
-| `packages/releases`   | `@wisp/releases`   | Release channel/version helpers shared by desktop, web, scripts                                                   |
-| `packages/wow-bridge` | `@wisp/wow-bridge` | WoW addon transport, mailbox codecs and pending game requests                                                     |
-| `packages/game-data`  | `@wisp/game-data`  | Generates game data files (e.g. `addon/WispAI/Data/`) from Forever’s game tables on wago.tools                    |
-| `addon/WispAI`        | `@wisp/addon`      | The WoW addon (Lua 5.1); sources must be listed in `WispAI.toc`                                                   |
-| `simulator/`          | —                  | Checked-in metadata and license for the pinned WoWSims simulator (not a workspace)                                |
-| `scripts/`            | `@wisp/scripts`    | Build, staging, packaging and release scripts (`.ts` run directly with `node`, some `.ps1`)                       |
-| `tests/`              | `@wisp/tests`      | Cross-component integration tests and repository-wide checks                                                      |
+| Path                  | Package            | What it is                                                                                                                    |
+| --------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server`         | `@wisp/server`     | Local Node host: composes the agent, WoW bridge, Desktop API, SQLite storage and other Wisp services                          |
+| `apps/agent`          | `@wisp/agent`      | Agent runtime on the AI SDK and Effect, run in the server: models, tools, skills and instructions                             |
+| `apps/desktop`        | `@wisp/desktop`    | Tauri desktop app: React + Vite frontend in `src/`, Rust host in `src-tauri/`                                                 |
+| `apps/web`            | `@wisp/web`        | Next.js website (setup guide, changelog from GitHub Releases)                                                                 |
+| `packages/db`         | `@wisp/db`         | SQLite database for the server: Drizzle schema, migrations, opening and migrating the file                                    |
+| `packages/protocol`   | `@wisp/protocol`   | Effect `Schema` schemas the desktop and server share (providers, capabilities, features, routines, search), and addon helpers |
+| `packages/releases`   | `@wisp/releases`   | Release channel/version helpers shared by desktop, web, scripts                                                               |
+| `packages/wow-bridge` | `@wisp/wow-bridge` | WoW addon transport, mailbox codecs and pending game requests                                                                 |
+| `packages/game-data`  | `@wisp/game-data`  | Generates game data files (e.g. `addon/WispAI/Data/`) from Forever’s game tables on wago.tools                                |
+| `addon/WispAI`        | `@wisp/addon`      | The WoW addon (Lua 5.1); sources must be listed in `WispAI.toc`                                                               |
+| `simulator/`          | —                  | Checked-in metadata and license for the pinned WoWSims simulator (not a workspace)                                            |
+| `scripts/`            | `@wisp/scripts`    | Build, staging, packaging and release scripts (`.ts` run directly with `node`, some `.ps1`)                                   |
+| `tests/`              | `@wisp/tests`      | Cross-component integration tests and repository-wide checks                                                                  |
 
 ## Commands
 
@@ -165,7 +165,7 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
   its package export name; when a change replaces a module's API, rename or
   remove the export and update every consumer in the same PR. All consumers live
   in this repository, so don't add compatibility aliases.
-- **Shared schemas:** shapes are zod schemas owned by the workspace that defines
+- **Shared schemas:** shapes are Effect `Schema` schemas owned by the workspace that defines
   the contract. The desktop–server contract is in `packages/protocol/src/`
   (`@wisp/protocol/providers`); what the agent asks of its host, such as tool
   inputs, game inspections and presentation, is in `apps/agent/src/contract/`
