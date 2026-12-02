@@ -3,7 +3,7 @@ import { Effect } from 'effect';
 import { SessionState } from '#/session';
 import { CharacterKeys } from './character-keys.ts';
 import { errorMessage } from '#/platform/errors';
-import type { CharacterProfile } from './context.ts';
+import type { CharacterProfile } from './character.ts';
 
 /**
  * The first time a character shows up with a GUID key in this server, save

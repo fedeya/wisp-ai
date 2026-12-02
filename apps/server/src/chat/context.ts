@@ -2,6 +2,7 @@
 import { integrationContext, type CapabilityView } from '@wisp/protocol/capabilities';
 import { Effect, Option, Predicate, Schema } from 'effect';
 import type { Chat, Message } from '#/session';
+import { characterIdentity } from './character.ts';
 import { linkedReferences } from './references.ts';
 import type { TurnInput } from '@wisp/agent/engine';
 import { replyContent } from './replies/content.ts';
@@ -246,34 +247,6 @@ export function basicGameContext(value: unknown) {
     source: 'WoW addon live API',
     sections: output,
   };
-}
-export interface CharacterProfile {
-  /** `[game, guid]`, or `[game, realm, name]` from an addon that sends no GUID. */
-  key: string;
-  game: string;
-  realm: string;
-  name: string;
-  guid?: string;
-}
-export function characterProfile(value: unknown): CharacterProfile | undefined {
-  const sections = record(record(value).sections),
-    section = record(sections.character),
-    data = record(section.data);
-  if (
-    section.status !== 'available' ||
-    typeof data.name !== 'string' ||
-    !data.name ||
-    typeof data.realm !== 'string'
-  ) {
-    return;
-  }
-  const game = typeof data.game === 'string' && data.game ? data.game : 'WoW Forever';
-  const guid = typeof data.guid === 'string' && data.guid ? data.guid : undefined;
-  const key = JSON.stringify(guid ? [game, guid] : [game, data.realm, data.name]);
-  return { key, game, realm: data.realm, name: data.name, ...(guid ? { guid } : {}) };
-}
-export function characterIdentity(value: unknown): string | undefined {
-  return characterProfile(value)?.key;
 }
 /** A player's turn: their text and the game and chat context the model reads with it. */
 export function turnInput(

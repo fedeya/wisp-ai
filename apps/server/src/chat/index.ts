@@ -14,9 +14,9 @@ export {
   settleTurn,
 } from './chat-lifecycle.ts';
 export { projectChats } from './chat-projection.ts';
+export { characterIdentity, characterProfile } from './character.ts';
+export type { CharacterProfile } from './character.ts';
 export {
-  characterIdentity,
-  characterProfile,
   queryCharacterSections,
   forgetTurnQuests,
   rememberTurnQuests,
@@ -24,7 +24,6 @@ export {
   TurnContextCache,
   withConversationHistory,
 } from './context.ts';
-export type { CharacterProfile } from './context.ts';
 export { TITLE_INSTRUCTIONS, titleFromCompletion, titleRequest } from './conversation-title.ts';
 export { applyEvent } from './events.ts';
 export { linkedReferences } from './references.ts';

@@ -10,8 +10,8 @@ import {
   TurnContextCache,
   rememberTurnQuests,
   queryCharacterSections,
-  characterIdentity,
 } from '../src/chat/context.ts';
+import { characterIdentity } from '../src/chat/character.ts';
 import { rebuildHistory } from '../src/chat/history.ts';
 import { applyEvent } from '../src/chat/events.ts';
 import type { Chat } from '#/session';
