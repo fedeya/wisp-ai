@@ -14,7 +14,7 @@ import {
 } from '#/session';
 import { TurnRunner, type TurnRequest } from '#/turns';
 import { serverLogging } from '#/platform/logger';
-import { RoutineRepository, startScheduler as start } from '#/routines';
+import { gateLayer, RoutineRepository, startScheduler as start } from '#/routines';
 import { logged } from '../logged.ts';
 import { current, sessionState } from '../session-fixture.ts';
 import { storage, temporaryDatabase } from '../storage-fixture.ts';
@@ -57,6 +57,7 @@ const startScheduler = Effect.fnUntraced(function* (options: SchedulerOptions) {
     Scope.provide(scope),
     Effect.provide(
       Layer.mergeAll(
+        gateLayer,
         Layer.succeed(RoutineRepository, options.routines),
         Layer.succeed(SessionState, options.session),
         Layer.mock(CapabilitySettings, {

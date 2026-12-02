@@ -6,7 +6,7 @@ import type { Chat, RoutinePresence } from '#/session';
 import { TurnRunner } from '#/turns';
 import { newChat } from '#/chat';
 import { errorMessage } from '#/platform/errors';
-import { createRoutineGate, routineFingerprint } from './gate.ts';
+import * as Gate from './gate.ts';
 import { RoutineRepository } from './repo.ts';
 
 /** How often the scheduler looks for a routine that is due. */
@@ -33,7 +33,7 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
   const session = yield* SessionState;
   const capabilities = yield* CapabilitySettings;
   const turns = yield* TurnRunner;
-  const gate = createRoutineGate();
+  const gate = yield* Gate.RoutineGate;
 
   const dispatch = Effect.fnUntraced(function* (presence: RoutinePresence) {
     const claim = yield* routines.claim(presence.identity);
@@ -45,15 +45,16 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
       yield* routines.defer(claimed.run.id, claimed.event);
       return;
     }
-    const fingerprint = routineFingerprint(presence.context, (yield* session.get).questRevision);
+    const fingerprint = Gate.routineFingerprint(
+      presence.context,
+      (yield* session.get).questRevision,
+    );
     const quietKey = JSON.stringify([
       presence.identity,
       claimed.routine.id,
       claimed.routine.updatedAt,
     ]);
-    if (
-      gate.unchanged(quietKey, claimed.event.event, fingerprint, yield* Clock.currentTimeMillis)
-    ) {
+    if (yield* gate.unchanged(quietKey, claimed.event.event, fingerprint)) {
       yield* routines.skip(claimed.run.id);
       return;
     }
@@ -113,14 +114,12 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
             : ran.tipSkipped
               ? 'no_tip'
               : 'done';
-    const finishedAt = yield* Clock.currentTimeMillis;
-    gate.finished(
-      quietKey,
+    yield* gate.finished({
+      key: quietKey,
       status,
       fingerprint,
-      status === 'error' && (yield* turns.endedOnUsageLimit(chat)),
-      finishedAt,
-    );
+      usageLimited: status === 'error' && (yield* turns.endedOnUsageLimit(chat)),
+    });
     yield* routines.finish(chat.id, status, summary);
   });
 
@@ -128,7 +127,7 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
     const state = yield* session.get;
     const now = yield* Clock.currentTimeMillis;
     if (
-      gate.paused(now) ||
+      (yield* gate.paused) ||
       !(yield* turns.accepting) ||
       !(yield* capabilities.enabled('tool:manage_routine')) ||
       state.chats.some((c) => c.status === 'working')
@@ -158,5 +157,5 @@ export const start = Effect.fn('RoutineScheduler.start')(function* () {
   yield* FiberHandle.run(loop, tick.pipe(Effect.schedule(Schedule.fixed(TICK_INTERVAL))));
 });
 
-/** The scheduler, ticking from when the layer is built until it closes. */
-export const layer = Layer.effectDiscard(start());
+/** The scheduler, ticking from when the layer is built until it closes, with a gate of its own. */
+export const layer = Layer.effectDiscard(start()).pipe(Layer.provide(Gate.layer));
