@@ -14,6 +14,18 @@ export class JsonFileError extends Schema.TaggedError<JsonFileError>()('JsonFile
 const utf8 = new TextDecoder('utf-8');
 
 /**
+ * The text of a JSON file, read as UTF-8 without a leading byte order mark,
+ * or none when the file does not exist. Any other read failure fails as is.
+ */
+export const readText = Effect.fn('JsonFile.readText')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readFile(file).pipe(
+    Effect.map((bytes) => Option.some(utf8.decode(bytes))),
+    Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeedNone),
+  );
+});
+
+/**
  * Reads `file` as JSON decoded with `schema`, or `fallback()` when the file
  * does not exist. Content that does not decode fails with a `JsonFileError`;
  * any other read failure fails as is.
@@ -23,12 +35,8 @@ export const read = Effect.fn('JsonFile.read')(function* <S extends Schema.Const
   schema: S,
   fallback: () => S['Type'],
 ) {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const text = yield* fs.readFile(file).pipe(
-    Effect.map((bytes) => Option.some(utf8.decode(bytes))),
-    Effect.catchReason('PlatformError', 'NotFound', () => Effect.succeedNone),
-  );
+  const text = yield* readText(file);
   if (Option.isNone(text)) {
     return fallback();
   }
