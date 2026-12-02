@@ -1,0 +1,3 @@
+kind: Fixed
+body: Custom MCP servers in an mcp.json saved by Notepad or Windows PowerShell now load, like the other settings files.
+time: 2026-12-02T13:37:11.9871814-03:00

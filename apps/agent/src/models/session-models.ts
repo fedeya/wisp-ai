@@ -1,7 +1,7 @@
 // @effect-migrated
 import { createHash } from 'node:crypto';
 import type { LanguageModel } from 'ai';
-import { Context, Effect, Layer, Schema } from 'effect';
+import { Cause, Context, Duration, Effect, Layer, Schema } from 'effect';
 import { ModelHost, selectedModel, type SelectedModel } from '../contract/agent-rpc.ts';
 import * as Capabilities from '../config/capabilities.ts';
 import { connectionModel } from './connection-model.ts';
@@ -12,7 +12,17 @@ export type { SelectedModel };
 const decodeSelectedModel = Schema.decodeUnknownEffect(selectedModel);
 
 /** How long the host may take to say which model a session runs on. */
-const SELECTION_TIMEOUT = '15 seconds';
+const SELECTION_TIMEOUT = Duration.seconds(15);
+/**
+ * Why a session has no model when the host did not say which one in time. A
+ * `TimeoutError`, so the turn is reported as timed out.
+ */
+const selectionTimedOut = () =>
+  new HostError({
+    cause: new Cause.TimeoutError(
+      `Wisp did not choose the chat's model within ${Duration.toSeconds(SELECTION_TIMEOUT)} seconds.`,
+    ),
+  });
 
 /** Which model each session uses, and that model for the AI SDK. */
 export class SessionModels extends Context.Service<
@@ -43,15 +53,7 @@ export class SessionModels extends Context.Service<
           const selected = yield* host.selected(session).pipe(
             Effect.timeoutOrElse({
               duration: SELECTION_TIMEOUT,
-              orElse: () =>
-                Effect.fail(
-                  new HostError({
-                    cause: new DOMException(
-                      'The operation was aborted due to timeout',
-                      'TimeoutError',
-                    ),
-                  }),
-                ),
+              orElse: () => Effect.fail(selectionTimedOut()),
             }),
           );
           return yield* decodeSelectedModel(selected).pipe(

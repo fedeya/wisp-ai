@@ -306,7 +306,7 @@ it.effect('a refusal, an interrupted stream and a missed deadline are unavailabl
     yield* TestClock.adjust('35 seconds');
     expect(yield* Fiber.join(fiber)).toMatchObject({
       status: 'unavailable',
-      error: 'The operation was aborted due to timeout',
+      error: 'ChatGPT did not finish the web search within 35 seconds.',
     });
   }),
 );

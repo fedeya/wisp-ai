@@ -9,10 +9,10 @@
     "newPromise": 0,
     "asyncFunctions": 0,
     "effectRuns": 3,
-    "effectPromises": 3,
+    "effectPromises": 2,
     "throwStatements": 0,
     "tryBlocks": 0,
-    "jsonParse": 4
+    "jsonParse": 0
   },
   "apps/agent": {
     "zodImports": 0,
@@ -23,7 +23,7 @@
     "processEnv": 0,
     "newPromise": 0,
     "asyncFunctions": 0,
-    "effectRuns": 4,
+    "effectRuns": 3,
     "effectPromises": 8,
     "throwStatements": 3,
     "tryBlocks": 0,
@@ -34,15 +34,15 @@
     "honoImports": 0,
     "nodeIoImports": 0,
     "fetchCalls": 0,
-    "timers": 4,
+    "timers": 1,
     "processEnv": 0,
     "newPromise": 0,
-    "asyncFunctions": 17,
-    "effectRuns": 4,
+    "asyncFunctions": 2,
+    "effectRuns": 3,
     "effectPromises": 2,
-    "throwStatements": 2,
-    "tryBlocks": 9,
-    "jsonParse": 1
+    "throwStatements": 0,
+    "tryBlocks": 1,
+    "jsonParse": 0
   },
   "packages/protocol": {
     "zodImports": 0,
@@ -85,7 +85,7 @@
     "asyncFunctions": 0,
     "effectRuns": 0,
     "effectPromises": 0,
-    "throwStatements": 1,
+    "throwStatements": 0,
     "tryBlocks": 0,
     "jsonParse": 0
   },

@@ -494,7 +494,7 @@ describe('web_fetch', () => {
         yield* TestClock.adjust(1);
         expect(yield* Effect.flip(Fiber.join(fiber))).toMatchObject({
           _tag: 'WebFetchFailed',
-          message: 'The operation was aborted due to timeout',
+          message: `The page did not load within ${seconds} seconds.`,
         });
         expect(yield* refusesConnections(yield* proxyPort)).toBe(true);
         expect((yield* Effect.flatMap(ImpitTest, (impit) => impit.clients)).at(-1)).toMatchObject({
