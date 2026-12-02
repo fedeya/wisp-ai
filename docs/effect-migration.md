@@ -920,7 +920,8 @@ its description; it is added here, with a link to that PR, after the PR merges.
         fails with `CorruptRecord`.
   - [x] The legacy JSON import (`importProductData`) runs once as a startup step
         instead of lazily in every store method (done in [#526](https://github.com/fedeya/wisp-ai/pull/526)).
-  - [ ] Panels are read from SQLite on every call instead of an in-memory copy.
+  - [x] Panels are read from SQLite on every call instead of an in-memory copy
+        (done in [#527](https://github.com/fedeya/wisp-ai/pull/527)).
   - [x] The routine scheduler ticks on `Schedule.fixed('3 seconds')`; it uses
         `Schedule.windowed` today, the windows `setInterval` fired in ([#383](https://github.com/fedeya/wisp-ai/pull/383), done in [#517](https://github.com/fedeya/wisp-ai/pull/517)).
   - [ ] `migrations/product-json.ts` moves off `JSON.parse` and `node:crypto`

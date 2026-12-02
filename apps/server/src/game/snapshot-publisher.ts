@@ -172,7 +172,7 @@ export const layer = Layer.effect(
       );
     return yield* make({
       transport: connection.current,
-      // A routine read that fails is a defect here, as its throw was before.
+      // A routine or panel read that fails is a defect here, as the routine's throw was before.
       inputs: Effect.gen(function* () {
         const { currentCharacterKey: character, modelCatalog: catalog } = yield* session.get;
         const model = yield* chatModel;
@@ -183,7 +183,7 @@ export const layer = Layer.effect(
           appUpdateVersion: yield* SubscriptionRef.get(appUpdate),
           contextWindowTokens: catalog.find((m) => m.slug === model)?.contextWindow,
           defaultModel: model,
-          panels: character ? yield* panels.list(character) : [],
+          panels: character ? yield* Effect.orDie(panels.list(character)) : [],
           routines: character ? yield* Effect.orDie(routines.list(character)) : [],
           routineRuns: character
             ? yield* Effect.orDie(

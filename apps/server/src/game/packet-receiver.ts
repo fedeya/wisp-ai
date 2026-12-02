@@ -389,9 +389,18 @@ export const createPacketReceiver = Effect.fnUntraced(function* (deps: ReceiverD
     }
     if (packet.type === 'panel_ask' && packet.key && packet.nodeId) {
       const identity = characterIdentity(packet.context);
-      const panel = identity
-        ? (yield* panelRepository.list(identity)).find((p) => p.id === packet.key)
-        : undefined;
+      const saved = identity
+        ? yield* panelRepository.list(identity).pipe(
+            // The button does nothing, as it would for a panel that is gone.
+            Effect.catch((error) =>
+              Effect.logWarning('Panel read failed').pipe(
+                Effect.annotateLogs({ event: 'panel.ask_failed', error: errorMessage(error) }),
+                Effect.as([]),
+              ),
+            ),
+          )
+        : [];
+      const panel = saved.find((p) => p.id === packet.key);
       const node = panel?.ui.find((n) => n.id === packet.nodeId);
       if (!panel || node?.kind !== 'button' || node.action.kind !== 'ask') {
         return;

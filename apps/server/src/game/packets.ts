@@ -51,7 +51,7 @@ export const layer = Layer.effect(
       catalog: yield* ModelCatalog,
       setCapability: (yield* McpCapabilities).setCapability,
       turns: yield* TurnRunner,
-      adoptCharacter: yield* createCharacterAdoption({ panels }),
+      adoptCharacter: yield* createCharacterAdoption(),
       runtime: (yield* AppConfig).paths.runtime,
     });
     const observeGameConnection = Effect.gen(function* () {
