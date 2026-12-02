@@ -1,0 +1,3 @@
+kind: Fixed
+body: When a change to a custom integration can't be saved, it keeps the token and environment values it had instead of switching to the ones you entered.
+time: 2026-12-02T14:21:42.9175551-03:00
