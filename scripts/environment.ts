@@ -1,7 +1,8 @@
 // @effect-migrated
-// Reads the whole environment through the active ConfigProvider, for the
-// scripts that list variables or match their names as Node's process.env does.
-import { ConfigProvider, Effect } from 'effect';
+// Reads the environment through the active ConfigProvider, for the scripts
+// that list variables or match their names as Node's process.env does.
+import { ConfigProvider, Effect, Option } from 'effect';
+import { Environment } from '@wisp/agent/config';
 
 type Variable = readonly [name: string, value: string];
 
@@ -42,13 +43,9 @@ export const environmentVariables = Effect.flatMap(ConfigProvider.ConfigProvider
 
 /**
  * The value of the variable `name`, or '' when it is unset. On Windows the
- * name matches without regard to case, as `process.env` reads it there.
+ * name matches without regard to case, as `process.env` reads it there; the
+ * agent's `Environment.variable` resolves it.
  */
 export const environmentVariable = Effect.fnUntraced(function* (name: string) {
-  const same =
-    process.platform === 'win32'
-      ? (other: string) => other.toUpperCase() === name.toUpperCase()
-      : (other: string) => other === name;
-  const found = (yield* environmentVariables).find(([other]) => same(other));
-  return found?.[1] ?? '';
+  return Option.getOrElse(yield* Environment.variable(name), () => '');
 });
