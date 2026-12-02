@@ -1,6 +1,5 @@
 // @effect-migrated
 import { Effect, Layer, Option, Stream } from 'effect';
-import { AccountOperations } from '#/auth';
 import { SessionState } from '#/session';
 import { ModelCatalog } from './catalog.ts';
 import { ModelConnections } from './connections.ts';
@@ -8,15 +7,14 @@ import { ModelConnections } from './connections.ts';
 /**
  * Keeps the session's model catalog current: each catalog a refresh loads is
  * copied into `SessionState`, and the catalog refreshes once when the layer is
- * built, if a provider is connected, and after each account change. Refreshes
- * run beside it, in the layer's scope.
+ * built, if a provider is connected, and each time the connections change.
+ * Refreshes run beside it, in the layer's scope.
  */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const session = yield* SessionState;
     const catalog = yield* ModelCatalog;
     const connections = yield* ModelConnections;
-    const accounts = yield* AccountOperations;
     const refresh = Effect.asVoid(Effect.forkScoped(catalog.refresh));
     // Subscribed before the first refresh starts, so its catalog is not missed.
     yield* catalog.changes.pipe(
@@ -29,8 +27,9 @@ export const layer = Layer.effectDiscard(
       ),
       Effect.forkScoped({ startImmediately: true }),
     );
-    yield* accounts.completed.pipe(
-      Stream.runForEach(() => refresh),
+    // A reload running when they change read them before, so another follows it.
+    yield* connections.changes.pipe(
+      Stream.runForEach(() => Effect.asVoid(Effect.forkScoped(catalog.reload))),
       Effect.forkScoped({ startImmediately: true }),
     );
     if (yield* connections.hasProvider) {

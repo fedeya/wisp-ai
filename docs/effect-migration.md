@@ -932,11 +932,13 @@ its description; it is added here, with a link to that PR, after the PR merges.
       the agent hear about a change ([#360](https://github.com/fedeya/wisp-ai/pull/360), done in [#508](https://github.com/fedeya/wisp-ai/pull/508)). An availability that says
       something new is a change too; `publish` stays only where the file has to be
       current first, the agent's start and a turn's start.
-- [ ] Model connections: decode a provider's discovery body strictly, per
+- [x] Model connections: decode a provider's discovery body strictly, per
       provider, instead of reading each listed model through lenient fields,
       and keep the connection state in a `SubscriptionRef`, so the catalog
       refreshes when connections change rather than after each account
-      operation ([#371](https://github.com/fedeya/wisp-ai/pull/371)).
+      operation ([#371](https://github.com/fedeya/wisp-ai/pull/371), done in [#534](https://github.com/fedeya/wisp-ai/pull/534)). A listed model with a field of
+      the wrong type is skipped with a warning, and the ChatGPT account the models
+      come from counts as a connection.
 - [x] Reply previews: they live in the `WeakMap` beside the chats, so
       publishing one is a `commit` without a chat change, and every new version
       of a reply message has to carry its preview (`carryReplyPreview`). Keeping

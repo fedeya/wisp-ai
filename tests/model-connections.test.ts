@@ -1,7 +1,18 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { afterEach, expect, it, layer, vi } from '@effect/vitest';
-import { Context, Effect, FileSystem, Layer, Path, Redacted, Schema } from 'effect';
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  PubSub,
+  Queue,
+  Redacted,
+  Schema,
+  Stream,
+} from 'effect';
 import { FetchHttpClient, Headers as HttpHeaders, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';
 import * as ModelConnections from '@wisp/server/models/connections';
@@ -36,20 +47,25 @@ interface ChatGPTControl {
   authorized: (
     request: HttpClientRequest.HttpClientRequest,
   ) => Effect.Effect<HttpClientResponse.HttpClientResponse>;
+  /** Each change of the account, as `status` and `activeId` say after it. */
+  readonly changed: PubSub.PubSub<void>;
+  activeId: string | null;
 }
 
-const chatgptLayer = (control: ChatGPTControl) =>
-  Layer.succeed(
+const chatgptLayer = (control: ChatGPTControl) => {
+  const state = Effect.sync(() => ({
+    status: control.status,
+    revision: 0,
+    activeId: control.activeId,
+    account: null,
+    message: '',
+    profiles: [],
+  }));
+  return Layer.succeed(
     ChatGPTAuth,
     ChatGPTAuth.of({
-      state: Effect.sync(() => ({
-        status: control.status,
-        revision: 0,
-        activeId: null,
-        account: null,
-        message: '',
-        profiles: [],
-      })),
+      state,
+      changes: Stream.fromPubSub(control.changed).pipe(Stream.mapEffect(() => state)),
       beginSignIn: () => Effect.die('Unused in these tests'),
       cancel: Effect.void,
       select: () => Effect.die('Unused in these tests'),
@@ -62,6 +78,7 @@ const chatgptLayer = (control: ChatGPTControl) =>
       authorized: (request) => Effect.suspend(() => control.authorized(request)),
     }),
   );
+};
 
 const vaultLayer = (secrets: Map<string, string>) =>
   Layer.succeed(
@@ -91,6 +108,8 @@ const fixture = Effect.fnUntraced(function* () {
     models: [],
     accessTokenCalls: 0,
     authorized: () => Effect.die('Unused in this test'),
+    changed: yield* PubSub.unbounded<void>(),
+    activeId: null,
   };
   const open = Effect.fnUntraced(function* () {
     const context = yield* Layer.build(
@@ -272,6 +291,60 @@ layer(testLayer)('ModelConnections', (it) => {
   );
 
   it.effect(
+    'announces a saved or removed connection, and a change of the ChatGPT account the models come from',
+    () =>
+      Effect.gen(function* () {
+        const { manager, chatgpt } = yield* fixture();
+        const changes = yield* Queue.unbounded<void>();
+        yield* manager.changes.pipe(
+          Stream.runForEach(() => Queue.offer(changes, undefined)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const heard = Effect.yieldNow.pipe(
+          Effect.repeat({ times: 5 }),
+          Effect.andThen(Queue.clear(changes)),
+          Effect.map((all) => all.length),
+        );
+        const { id } = yield* save(manager, {
+          provider: 'openai',
+          name: 'OpenAI',
+          apiKey: 'key',
+          models: [{ id: 'gpt-5' }],
+        });
+        expect(yield* heard).toBe(1);
+        // Checking or discovering a connection changes nothing.
+        yield* check(manager, {
+          provider: 'compatible',
+          name: 'Local',
+          baseURL: 'http://localhost:1234/v1',
+          models: [],
+        }).pipe(Effect.ignore);
+        expect(yield* heard).toBe(0);
+        yield* manager.remove(id);
+        expect(yield* heard).toBe(1);
+        // Signed in: the account's models join.
+        chatgpt.status = 'connected';
+        chatgpt.activeId = 'first';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(1);
+        // A token renewal or a new message leaves the models as they were.
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(0);
+        // Another account, then signed out.
+        chatgpt.activeId = 'second';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(1);
+        chatgpt.status = 'signed_out';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(1);
+        // Still no account models while signed out, whichever is active.
+        chatgpt.activeId = 'first';
+        yield* PubSub.publish(chatgpt.changed, undefined);
+        expect(yield* heard).toBe(0);
+      }).pipe(withFetch(unreachable)),
+  );
+
+  it.effect(
     'gateway discovery preserves exact advertised effort values and filters unknown levels',
     () =>
       Effect.gen(function* () {
@@ -308,7 +381,7 @@ layer(testLayer)('ModelConnections', (it) => {
       ),
   );
 
-  it.effect.each(['openrouter', 'gateway', 'compatible'] as const)(
+  it.effect.each(['openrouter', 'compatible'] as const)(
     '%s discovery preserves catalog capability metadata through the desktop response',
     (provider) =>
       Effect.gen(function* () {
@@ -323,7 +396,7 @@ layer(testLayer)('ModelConnections', (it) => {
         expect(models.map(({ id, supportsTools }) => [id, supportsTools])).toEqual([
           ['lab/tools', true],
           ['lab/text', false],
-          // A local server's models are the player's own choice; aggregators must say.
+          // A local server's models are the player's own choice; OpenRouter must say.
           ['lab/unknown', provider === 'compatible' ? true : undefined],
           ['lab/tagged', provider === 'openrouter' ? undefined : true],
         ]);
@@ -608,7 +681,104 @@ layer(testLayer)('ModelConnections', (it) => {
         expect(found.models).toEqual([
           expect.objectContaining({ id: example, supportsTools: true }),
         ]);
-      }).pipe(withFetch(async () => Response.json({ data: [{ id: example }] }))),
+      }).pipe(
+        withFetch(async () =>
+          Response.json(
+            // Each provider answers in its own format.
+            provider === 'google'
+              ? { models: [{ name: 'models/' + example }] }
+              : provider === 'togetherai'
+                ? [{ id: example, type: 'chat' }]
+                : { data: [{ id: example }] },
+          ),
+        ),
+      ),
+  );
+
+  it.effect('gateway discovery reads the Gateway tags, types and context windows', () =>
+    Effect.gen(function* () {
+      const { manager } = yield* fixture();
+      const found = yield* discover(manager, {
+        provider: 'gateway',
+        name: 'Gateway',
+        apiKey: 'key',
+      });
+      expect(
+        decodeDiscovered(found).models.map(({ id, supportsTools, contextWindow }) => [
+          id,
+          supportsTools,
+          contextWindow,
+        ]),
+      ).toEqual([
+        ['lab/tagged', true, 32_000],
+        ['lab/untagged', undefined, 128_000],
+        ['lab/parameters', undefined, 128_000],
+      ]);
+    }).pipe(
+      withFetch(async () =>
+        Response.json({
+          data: [
+            { id: 'lab/tagged', type: 'language', context_window: 32_000, tags: ['tool-use'] },
+            { id: 'lab/untagged', type: 'language', context_window: null, tags: null },
+            { id: 'lab/image', type: 'image', tags: ['tool-use'] },
+            // Not a Gateway field, so it is not read: the model makes no claim about tools.
+            { id: 'lab/parameters', supported_parameters: 'tools' },
+          ],
+        }),
+      ),
+    ),
+  );
+
+  it.effect(
+    'discovery skips a listed model with a field of the wrong type, and keeps the others',
+    () =>
+      Effect.gen(function* () {
+        const { manager } = yield* fixture();
+        const found = yield* discover(manager, {
+          provider: 'openrouter',
+          name: 'OpenRouter',
+          apiKey: 'key',
+        });
+        expect(found.models.map(({ id }) => id)).toEqual(['lab/tools', 'lab/nulls']);
+        expect(found.models[1]).toMatchObject({ name: 'lab/nulls', contextWindow: 128_000 });
+      }).pipe(
+        withFetch(async () =>
+          Response.json({
+            data: [
+              { id: 'lab/tools', context_length: 32_000, supported_parameters: ['tools'] },
+              // Read field by field before: the size was dropped and the model kept.
+              { id: 'lab/text-size', context_length: '32000', supported_parameters: ['tools'] },
+              { id: 7, supported_parameters: ['tools'] },
+              { name: 'no id', supported_parameters: ['tools'] },
+              {
+                id: 'lab/nulls',
+                name: null,
+                context_length: null,
+                supported_parameters: ['tools'],
+              },
+            ],
+          }),
+        ),
+      ),
+  );
+
+  it.effect.each([
+    { provider: 'openai', body: { models: [{ name: 'gpt-5' }] } },
+    { provider: 'google', body: { data: [{ id: 'gemini-2.5-flash' }] } },
+    { provider: 'togetherai', body: { data: [{ id: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' }] } },
+    { provider: 'cohere', body: [{ name: 'command-a-03-2025', features: ['tools'] }] },
+  ] as const)(
+    '$provider discovery reads no list from a body in another format',
+    ({ provider, body }) =>
+      Effect.gen(function* () {
+        const { manager } = yield* fixture();
+        const error = yield* Effect.flip(
+          discover(manager, { provider, name: provider, apiKey: 'key' }),
+        );
+        expect(error.message).toBe(
+          'This provider did not return a model list. Enter model IDs manually.',
+        );
+      }).pipe(withFetch(async () => Response.json(body))),
   );
 
   it.effect('deepseek discovery through a custom endpoint makes no claim about tools', () =>

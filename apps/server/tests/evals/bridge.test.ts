@@ -1,7 +1,7 @@
 import { assert, describe, layer } from '@effect/vitest';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { ConfigProvider, Effect, Exit, Fiber, Layer, Ref, Scope } from 'effect';
+import { ConfigProvider, Effect, Exit, Fiber, Layer, Ref, Scope, Stream } from 'effect';
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http';
 import { TestClock, TestConsole } from 'effect/testing';
 import * as ChatGPTAuth from '#/auth';
@@ -37,6 +37,7 @@ const testAuth = (
       state: Ref.getAndUpdate(reads, (n) => n + 1).pipe(
         Effect.map((n) => states[Math.min(n, states.length - 1)] ?? states[0]),
       ),
+      changes: Stream.never,
       beginSignIn: () => Effect.succeed({ authorizationUrl: 'https://auth.example/sign-in' }),
       cancel: Effect.void,
       select: () => Effect.die('not used by the eval bridge'),
@@ -128,6 +129,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSecureRandom, AppHttpCl
             ChatGPTAuth.ChatGPTAuth,
             ChatGPTAuth.ChatGPTAuth.of({
               state: Effect.succeed(accountState('connected')),
+              changes: Stream.never,
               beginSignIn: () => Effect.die('not used'),
               cancel: Effect.void,
               select: () => Effect.die('not used'),
