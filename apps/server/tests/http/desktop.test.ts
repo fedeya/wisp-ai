@@ -360,7 +360,7 @@ layer(
         cacheControl: undefined,
         body: '{"error":"Request is too large"}',
       };
-      const padding = { padding: 'x'.repeat(100001) };
+      const padding = { padding: 'x'.repeat(512 * 1024 + 1) };
       expect(yield* send('/integrations/set', { body: padding })).toEqual(tooLarge);
       expect(yield* send('/auth/cancel', { body: padding })).toEqual(tooLarge);
       expect(yield* send('/nope', { body: padding })).toEqual(tooLarge);
@@ -520,7 +520,7 @@ layer(
 
     it.effect('refuses a chunked body over the limit like one that announces its size', () =>
       Effect.gen(function* () {
-        const chunk = 'x'.repeat(40_000);
+        const chunk = 'x'.repeat(200_000);
         const response = yield* send('/integrations/set', {
           chunks: ['{"padding":"', chunk, chunk, chunk, '"}'],
         });

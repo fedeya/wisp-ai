@@ -54,8 +54,11 @@ export const desktopTokenLayer = Layer.effect(
   ),
 );
 
-/** The largest body a request may send, in bytes. */
-const MAX_BODY_BYTES = 100_000;
+/**
+ * The largest body a request may send, in bytes. A connection can save up to
+ * 1000 models (about 60 KB for OpenRouter's 400).
+ */
+const MAX_BODY_BYTES = 512 * 1024;
 
 const forbidden = (body: string) =>
   HttpServerResponse.text(body, { status: 403, contentType: 'text/plain; charset=UTF-8' });

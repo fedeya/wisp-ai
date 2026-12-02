@@ -21,6 +21,8 @@ export interface AccountModel {
   efforts: string[];
   defaultEffort?: string;
   contextWindow?: number;
+  /** Where the model comes from (a connection name or ChatGPT); pickers group by it. */
+  group?: string;
 }
 
 /** The memory page the addon shows, or why it could not be read. */

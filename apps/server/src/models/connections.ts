@@ -511,6 +511,7 @@ const make = Effect.fnUntraced(function* (
             efforts: supported.length ? ['provider-default', ...supported] : [],
             ...(supported.length ? { defaultEffort: 'provider-default' } : {}),
             contextWindow: m.contextWindow,
+            group: c.name,
           };
           return { connection: c.name, model };
         }),
@@ -518,6 +519,7 @@ const make = Effect.fnUntraced(function* (
     const account =
       (yield* chatgpt.state).status === 'connected'
         ? yield* chatgpt.models.pipe(
+            Effect.map((models) => models.map((model) => ({ ...model, group: 'ChatGPT' }))),
             Effect.catch((error) => (configured.length ? Effect.succeed([]) : Effect.fail(error))),
           )
         : [];

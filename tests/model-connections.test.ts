@@ -195,7 +195,7 @@ layer(testLayer)('ModelConnections', (it) => {
       yield* manager.prepare(slug);
       expect(chatgpt.accessTokenCalls).toBe(0);
       expect(yield* manager.models).toEqual([
-        { slug, displayName: 'claude-test', efforts: [], contextWindow: 200000 },
+        { slug, displayName: 'claude-test', efforts: [], contextWindow: 200000, group: 'Claude' },
       ]);
       const restored = yield* open();
       expect((yield* restored.list)[0]?.hasKey).toBe(true);
