@@ -30,7 +30,7 @@
     "./rename-migration": "./src/migrations/addon-rename.ts",
     "./reply-projection": "./src/chat/replies/projection.ts",
     "./reply-turn": "./src/chat/replies/turn.ts",
-    "./response-stream": "./src/models/response-stream.ts",
+    "./response-stream": "./src/platform/response-stream.ts",
     "./secret-vault": "./src/platform/secret-vault.ts",
     "./session": "./src/session/index.ts",
     "./sessions": "./src/chat/sessions.ts",

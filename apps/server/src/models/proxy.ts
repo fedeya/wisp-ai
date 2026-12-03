@@ -8,7 +8,7 @@ import { ModelProxyFailure, thrownFailureKind } from './model-failures.ts';
 import type { ModelFailureKind } from '#/telemetry';
 import { refusalReason } from './model-errors.ts';
 import { ModelTiming } from './model-timing.ts';
-import { completedResponse } from './response-stream.ts';
+import { completedResponse } from '#/platform/response-stream';
 
 /** A request the agent's AI SDK sent to a model route, as the proxy reads it. */
 export interface ModelRequest {
