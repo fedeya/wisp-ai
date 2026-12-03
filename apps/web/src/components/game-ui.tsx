@@ -1,4 +1,4 @@
-import { getTranslator, translateData, type Locale } from '../i18n';
+import { getTranslator, type Locale } from '../i18n';
 import Image from 'next/image';
 import { Icon } from './icon';
 export function Item({
@@ -126,7 +126,11 @@ const baseBagItems: [string, string, number][] = [
 ];
 export function BagsVisual({ locale }: { locale: Locale }) {
   const t = getTranslator(locale);
-  const bagItems = translateData(baseBagItems, locale);
+  const bagItems = baseBagItems.map(([icon, name, count]): [string, string, number] => [
+    icon,
+    t(name),
+    count,
+  ]);
   return (
     <div
       className={`bags-visual h-[365px] relative max-w-[420px] w-[min(390px,_100%)] justify-self-center mt-[8px] overflow-clip [overflow-clip-margin:12px] sm:h-[385px] md:h-[390px] md:w-full md:mt-0 md:overflow-visible md:[overflow-clip-margin:0px] [&:before]:[content:''] [&:before]:absolute [&:before]:top-[-20px] [&:before]:right-[-20px] [&:before]:bottom-[-20px] [&:before]:left-[-20px] [&:before]:[background:radial-gradient(ellipse,_#a97c3a16,_transparent_68%)] [&:before]:z-[-1]`}

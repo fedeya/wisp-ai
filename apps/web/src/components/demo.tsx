@@ -1,7 +1,7 @@
 'use client';
 import { PlaybackButton } from './ui/playback-button';
 
-import { getTranslator, translateData, type Locale } from '../i18n';
+import { getTranslator, type Locale } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { Item, Money } from './game-ui';
@@ -30,7 +30,11 @@ const baseFollowupReply =
   'At that price, I’d buy the vest and save the rest. Check the final price and quantity before buying.';
 export function Demo({ locale }: { locale: Locale }) {
   const t = getTranslator(locale);
-  const scenes = translateData(baseScenes, locale);
+  const scenes = baseScenes.map(({ prompt, label, reply }) => ({
+    prompt: t(prompt),
+    label: t(label),
+    reply: t(reply),
+  }));
   const followupPrompt = t(baseFollowupPrompt);
   const followupReply = t(baseFollowupReply);
   const [scene, setScene] = useState(0);
@@ -54,7 +58,7 @@ export function Demo({ locale }: { locale: Locale }) {
           ? followupReply
           : current.reply;
   const stopped = paused || reduced || !visible || !inView;
-  const [container, animate, write] = useSceneMotion(stopped, reduced);
+  const [container, animate, write] = useSceneMotion<HTMLDivElement>(stopped, reduced);
   const finishedWriting = characters >= text.length;
   useEffect(() => {
     progress.current = characters;

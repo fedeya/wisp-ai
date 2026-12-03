@@ -20,6 +20,10 @@ packageExtensions:
     peerDependenciesMeta:
       redis:
         optional: true
+  # Next's declarations import React's types; without hoisting they need the peer.
+  next:
+    peerDependencies:
+      '@types/react': '*'
 
 overrides:
   # Wisp uses its own eval and judge adapters; the optional AI SDK integration is unused.

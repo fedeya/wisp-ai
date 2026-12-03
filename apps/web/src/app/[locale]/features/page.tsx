@@ -1,6 +1,6 @@
 import { containerClassName } from '../../../components/ui';
 import { ButtonLink } from '../../../components/ui/button-link';
-import { getTranslator, translateData, localizedPath } from '../../../i18n';
+import { getTranslator, localizedPath } from '../../../i18n';
 import { resolveLocale, type LocalePageProps } from '../../../i18n/server';
 import { localizedMetadata } from '../../../seo';
 import Link from 'next/link';
@@ -149,7 +149,14 @@ export async function generateMetadata({ params }: LocalePageProps) {
 export default async function Features({ params }: LocalePageProps) {
   const locale = await resolveLocale(params);
   const t = getTranslator(locale);
-  const features = translateData(baseFeatures, locale);
+  const features = baseFeatures.map(({ status, ...feature }) => ({
+    ...feature,
+    title: t(feature.title),
+    status: status === undefined ? undefined : t(status),
+    description: t(feature.description),
+    example: t(feature.example),
+    note: t(feature.note),
+  }));
   return (
     <main
       id="main"
