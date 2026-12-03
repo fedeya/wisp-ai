@@ -1,7 +1,7 @@
 // @effect-migrated
 import { Effect } from 'effect';
 import type * as Agent from '@wisp/agent/engine';
-import { withConversationHistory } from '#/chat';
+import { withConversationHistory } from './context.ts';
 import type { Chat } from '#/session';
 import { resetContextUsage } from '@wisp/agent/contract/context-usage';
 

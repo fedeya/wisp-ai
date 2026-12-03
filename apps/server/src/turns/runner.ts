@@ -27,8 +27,9 @@ import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import type { ChatErrorCode, ChatMode, ChatOutcome } from '#/telemetry';
-import { endSession, sendChatTurn, withAgentSession } from '../agent/agent-session.ts';
-import type { AgentEngine } from '../agent/agent-session.ts';
+import { endSession, sendChatTurn, withAgentSession } from './agent-session.ts';
+import type { AgentEngine } from './agent-session.ts';
+import { forgetTurnQuests, rememberTurnQuests, turnInput } from './context.ts';
 import type { EngineEvent, TurnFailed } from '@wisp/agent/engine';
 import {
   beginTurn,
@@ -36,9 +37,6 @@ import {
   chooseChatModel,
   resolveDefaultModel,
   characterIdentity,
-  forgetTurnQuests,
-  rememberTurnQuests,
-  turnInput,
   TITLE_INSTRUCTIONS,
   titleFromCompletion,
   titleRequest,

@@ -1,4 +1,4 @@
-import { ReplyProjection } from '../src/chat/replies/projection.ts';
+import { characterIdentity } from '#/chat';
 import { test } from 'vitest';
 import { it } from '@effect/vitest';
 import { Effect } from 'effect';
@@ -6,14 +6,11 @@ import assert from 'node:assert/strict';
 import {
   basicGameContext,
   turnInput,
-  conversationTitle,
   TurnContextCache,
   rememberTurnQuests,
   queryCharacterSections,
-  characterIdentity,
-} from '../src/chat/context.ts';
-import { rebuildHistory } from '../src/chat/history.ts';
-import { applyEvent } from '../src/chat/events.ts';
+} from '../../src/turns/context.ts';
+import { rebuildHistory } from '../../src/chat/history.ts';
 import type { Chat } from '#/session';
 
 test('automatic context contains only fundamental character and location data from this message', () => {
@@ -288,36 +285,4 @@ test('a turn keeps the message as written apart from its context, and history ma
     )?.[0]?.text,
     text,
   );
-});
-
-test('conversation naming updates stay out of game activity and titles are bounded plain text', () => {
-  const chat: Chat = {
-    id: 'test',
-    title: 'New conversation',
-    status: 'working',
-    owner: 'game',
-    activity: [],
-    messages: [],
-  };
-  const parts = new ReplyProjection();
-  const requested = applyEvent(
-    chat,
-    {
-      type: 'call.requested',
-      data: { callId: 'title', capability: { name: 'wisp__set_conversation_title', kind: 'tool' } },
-    },
-    parts,
-    0,
-  ).chat;
-  const settled = applyEvent(
-    requested,
-    { type: 'call.settled', data: { callId: 'title', outcome: 'completed' } },
-    parts,
-    0,
-  ).chat;
-  assert.deepEqual(settled.activity, []);
-  assert.deepEqual(settled.messages, []);
-  assert.equal(conversationTitle('  Ruta\n por Durotar | '), 'Ruta por Durotar');
-  assert.equal(conversationTitle(' '.repeat(100)), undefined);
-  assert.equal([...conversationTitle('🧙'.repeat(80))!].length, 60);
 });

@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { applyEvent } from '../src/chat/events.ts';
-import { withAgentSession } from '../src/agent/agent-session.ts';
+import { withAgentSession } from '../src/turns/agent-session.ts';
 import type { Chat } from '#/session';
 import { ReplyProjection } from '../src/chat/replies/projection.ts';
 

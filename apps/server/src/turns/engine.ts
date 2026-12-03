@@ -32,7 +32,7 @@ import { Lifecycle } from '#/platform/lifecycle';
 import { serverLogging } from '#/platform/logger';
 import { makeAgentPresentation, SessionState } from '#/session';
 import type { Settings } from '#/settings';
-import type { AgentEngine } from '../agent/agent-session.ts';
+import type { AgentEngine } from './agent-session.ts';
 import { AgentHistory, historyStoreLayer } from './history-repo.ts';
 import { EngineReady } from './ready.ts';
 import { make as makeTurnRunner, TurnRunner } from './runner.ts';

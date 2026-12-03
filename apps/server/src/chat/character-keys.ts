@@ -5,7 +5,7 @@ import { adoptableKeys, characterName, type CharacterName } from '@wisp/protocol
 import { SqlDatabase, type SqlOrm } from '@wisp/db/sql-database';
 import { chats, memoryScopes, metadata, panels, routineRuns, routines } from '@wisp/db/schema';
 import { adoptMemoryOwner } from '#/memory';
-import type { CharacterProfile } from './context.ts';
+import type { CharacterProfile } from './character.ts';
 
 const storedKeys = Effect.fnUntraced(function* (db: SqlOrm) {
   const chatKeys = yield* db.selectDistinct({ key: chats.characterKey }).from(chats);
