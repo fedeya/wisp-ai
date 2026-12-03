@@ -42,7 +42,10 @@ export function FeatureFlags({ children }: { children: ReactNode }) {
   return <OpenFeatureProvider domain={domain}>{children}</OpenFeatureProvider>;
 }
 
-/** Whether a feature flag is on; re-renders when it changes. Off before the server answers. */
-export function useFeature(id: FeatureFlag): boolean {
+/**
+ * Whether a feature flag is on; re-renders when it changes. Off before the server answers.
+ * Callers name a registered flag; a test names one of its own with an explicit type argument.
+ */
+export function useFeature<Flag extends string = FeatureFlag>(id: NoInfer<Flag>): boolean {
   return useBooleanFlagValue(id, false);
 }

@@ -92,7 +92,7 @@ test('an overridden flag says so and can return to its default', async () => {
 
 // The registry's flags come and go as features ship, so the probe reads a flag of its own.
 function Probe() {
-  return <p>{useFeature('new_panel' as never) ? 'on' : 'off'}</p>;
+  return <p>{useFeature<'new_panel'>('new_panel') ? 'on' : 'off'}</p>;
 }
 
 test('useFeature mirrors the value the server resolved', async () => {

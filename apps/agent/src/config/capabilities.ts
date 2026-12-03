@@ -38,7 +38,13 @@ export class Service extends Context.Service<
   Service,
   {
     readonly read: Effect.Effect<CapabilitySnapshot, HostError>;
-    readonly featureEnabled: (flag: FeatureFlag) => Effect.Effect<boolean, HostError>;
+    /**
+     * Whether the bridge published `flag` as on. Callers name a registered flag;
+     * a test names one of its own with an explicit type argument.
+     */
+    readonly featureEnabled: <Flag extends string = FeatureFlag>(
+      flag: NoInfer<Flag>,
+    ) => Effect.Effect<boolean, HostError>;
   }
 >()('@wisp/agent/AgentCapabilities') {}
 

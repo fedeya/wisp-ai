@@ -53,10 +53,8 @@
     "quality/no-known-value-widening": 22,
     "quality/no-object-parameters": 1,
     "quality/no-unsafe-dictionary-type": 19,
-    "typescript/consistent-type-assertions": 1,
     "typescript/no-base-to-string": 6,
     "typescript/no-misused-promises": 3,
-    "typescript/no-unsafe-type-assertion": 1,
     "typescript/switch-exhaustiveness-check": 2,
     "unicorn/consistent-function-scoping": 9,
     "unicorn/no-array-fill-with-reference-type": 4,
@@ -86,10 +84,8 @@
     "react/set-state-in-effect": 1,
     "typescript/array-type": 1,
     "typescript/await-thenable": 141,
-    "typescript/consistent-type-assertions": 1,
     "typescript/no-meaningless-void-operator": 2,
     "typescript/no-misused-promises": 20,
-    "typescript/no-unsafe-type-assertion": 1,
     "typescript/switch-exhaustiveness-check": 2,
     "typescript/unbound-method": 3,
     "unicorn/consistent-function-scoping": 11,
@@ -128,9 +124,6 @@
     "vitest/require-mock-type-parameters": 3,
     "vitest/require-to-throw-message": 2,
     "vitest/valid-expect": 13
-  },
-  "packages/db": {
-    "typescript/no-unsafe-assignment": 1
   },
   "packages/game-data": {
     "import/consistent-type-specifier-style": 14,
