@@ -1,7 +1,7 @@
 import { assert, layer } from '@effect/vitest';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { Effect, Exit, FileSystem, Layer, Option, Path } from 'effect';
+import { Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect';
 import { HttpClient } from 'effect/http';
 import { test } from 'vitest';
 import { mkdtemp, mkdir, readFile, realpath, rm, cp, symlink } from 'node:fs/promises';
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { migrateDesktop } from '@wisp/server/desktop-migration';
 import { createHash } from 'node:crypto';
+import { defined, PackageManifest } from './support.ts';
 
 test('the installed server can import native adapters from node_modules without TypeScript stripping', async () => {
   const temporary = await mkdtemp(path.join(tmpdir(), 'wisp-native-import-'));
@@ -21,8 +22,12 @@ test('the installed server can import native adapters from node_modules without 
     await mkdir(installed, { recursive: true });
     await cp(path.join(source, 'dist'), path.join(installed, 'dist'), { recursive: true });
     await cp(path.join(source, 'package.json'), path.join(installed, 'package.json'));
-    const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'));
-    for (const name of Object.keys(manifest.dependencies)) {
+    const manifest = Schema.decodeUnknownSync(PackageManifest)(
+      await readFile(path.join(source, 'package.json'), 'utf8'),
+    );
+    for (const name of Object.keys(
+      defined(manifest.dependencies, '@wisp/agent has dependencies'),
+    )) {
       const link = path.join(temporary, 'node_modules', name);
       await mkdir(path.dirname(link), { recursive: true });
       await symlink(

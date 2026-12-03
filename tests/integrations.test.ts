@@ -11,6 +11,7 @@ import {
 import { defineTool, enabledTool, toolOffered, effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '@wisp/agent/contract/tool-inputs';
 import { agentReads, capabilitiesIn, capabilityFiles, platform } from './capability-fixture.ts';
+import { defined } from './support.ts';
 
 /** The player's choices as the server saves them. */
 const SavedSwitches = Schema.fromJsonString(
@@ -201,7 +202,7 @@ test('every local tool belongs to core or one optional integration and exposes a
     if (tool.id === 'tool:web_fetch') {
       assert.equal(tool.toolName, 'web_fetch');
     } else {
-      assert.match(tool.toolName!, /^[a-z]+__[a-z_]+$/);
+      assert.match(defined(tool.toolName, `${tool.id} names its tool`), /^[a-z]+__[a-z_]+$/);
     }
     assert.ok(catalog.some((entry) => entry.id === tool.parent && !entry.parent));
   }
