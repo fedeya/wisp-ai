@@ -181,6 +181,7 @@ export interface Options {
 const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options) {
   const connection = yield* McpConnection.Service;
   const storage = yield* McpStorage.Service;
+  const scope = yield* Scope.Scope;
   const builtIns = new Map(bundled.map((profile) => [profile.definition.name, profile]));
   const reservedNames = new Set(
     bundled.flatMap(({ definition, toolGroups }) => [
@@ -333,7 +334,8 @@ const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options)
   });
 
   // One connection per key. Callers of the same key share an open in flight;
-  // a failed open is not kept, so the next caller tries again.
+  // a failed open is not kept, so the next caller tries again, and neither is
+  // one the server closes, so the next caller opens a new one.
   const connections = yield* ScopedCache.makeWith<
     string,
     Connected,
@@ -351,7 +353,19 @@ const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options)
           Effect.onError((cause) => Scope.close(resources, Exit.failCause(cause))),
           Effect.forkIn(entry),
         );
-        return yield* Fiber.join(opening);
+        const opened = yield* Fiber.join(opening);
+        // Evicting closes the entry's scope, which interrupts this watcher, so
+        // the eviction runs in the manager's scope.
+        yield* opened.session.closed.pipe(
+          Effect.andThen(
+            Effect.logInfo('MCP connection closed').pipe(
+              Effect.annotateLogs({ event: 'agent.mcp_closed', connection: key }),
+            ),
+          ),
+          Effect.andThen(Effect.forkIn(evict(key, opened), scope)),
+          Effect.forkIn(entry),
+        );
+        return opened;
       }),
     timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   });
@@ -362,7 +376,7 @@ const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options)
   });
 
   /** Closes `entry` if it is still the key's connection; a newer one stays. */
-  const evict = (key: string, entry: Connected) =>
+  const evict = (key: string, entry: Connected): Effect.Effect<void> =>
     ScopedCache.invalidateWhen(connections, key, (current) => current === entry).pipe(
       Effect.asVoid,
     );
