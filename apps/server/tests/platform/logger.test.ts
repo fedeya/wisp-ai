@@ -2,6 +2,7 @@ import { Effect, Fiber } from 'effect';
 import { expect, test } from 'vitest';
 import { serverLogging } from '#/platform/logger';
 import { captureLogs } from '../capture-logs.ts';
+import { match } from '../support.ts';
 
 test('server callbacks write JSON with structured fields and no credentials', async () => {
   const logs = captureLogs();
@@ -24,7 +25,7 @@ test('server callbacks write JSON with structured fields and no credentials', as
   expect(logs()).toEqual([
     {
       level: 'WARN',
-      timestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+      timestamp: match.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
       component: 'bridge',
       event: 'bridge.test',
       msg: 'Test warning',
@@ -46,7 +47,7 @@ test('native Effect logs use the same format and preserve their severity', () =>
   expect(logs()).toEqual([
     {
       level: 'ERROR',
-      timestamp: expect.any(String),
+      timestamp: match.any(String),
       component: 'bridge',
       event: 'agent.test',
       msg: 'Agent error',

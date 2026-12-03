@@ -15,15 +15,25 @@ import { logged } from './logged.ts';
 type Server = Parameters<typeof mcpCapabilityCatalog>[0][number];
 
 test('adds MCP servers and tools after the built-in capabilities without URL secrets', () => {
-  const servers = [
+  const servers: Server[] = [
     {
       name: 'notes',
+      description: '',
+      transport: 'http',
       url: 'https://user:secret@example.com/mcp?token=abc#frag',
+      args: [],
       enabled: true,
       tools: [{ name: 'search', description: 'd'.repeat(600) }],
     },
-    { name: 'local', enabled: false, description: 'Local helper' },
-  ] as unknown as Server[];
+    {
+      name: 'local',
+      description: 'Local helper',
+      transport: 'stdio',
+      command: 'local-helper',
+      args: [],
+      enabled: false,
+    },
+  ];
   const catalog = mcpCapabilityCatalog(servers, [Everloot.profile]);
   const bundledStart = defaultCapabilities().length;
   const customStart = bundledStart + Everloot.capabilities.length;

@@ -2,10 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, layer } from '@effect/vitest';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Effect, FileSystem } from 'effect';
+import { Effect, FileSystem, Schema } from 'effect';
 import { newChat } from '#/chat';
 import type { Chat } from '#/session';
 import { openChats, temporaryDatabase, withChats } from './storage-fixture.ts';
+
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 function history(): Chat {
   return {
@@ -75,7 +77,7 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
             character_key: 'character',
             last_used_at: 123.25,
           });
-          const extras = JSON.parse(
+          const extras = decodeJson(
             String(inspect(file, (db) => db.prepare('SELECT extras FROM chats').get()?.extras)),
           );
           expect(extras).toEqual({ activity: [], futureMetadata: { keep: true } });
@@ -133,7 +135,7 @@ layer(NodeServices.layer)('normalized chat history', (it) => {
           const stable = changed.map((r) => r.id);
           // New object wrappers with identical content retain the same storage IDs.
           edit((messages) => {
-            const copy: Chat['messages'] = JSON.parse(JSON.stringify(messages));
+            const copy: Chat['messages'] = structuredClone(messages);
             return copy;
           });
           yield* store.save([chat]);

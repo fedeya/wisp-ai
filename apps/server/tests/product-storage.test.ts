@@ -19,6 +19,11 @@ import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '#/routines';
 import { temporaryDatabase, withStorage } from './storage-fixture.ts';
 
+/** The marker the product JSON import leaves in `metadata`. */
+const decodeImportMarker = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ routineExtensions: Schema.Unknown })),
+);
+
 const decodeSavedRoutine = Schema.decodeUnknownSync(savedRoutine, rejectUnknownKeys);
 
 const routine = decodeSavedRoutine({
@@ -164,7 +169,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
             JSON.parse(String(db.prepare('SELECT extras FROM memory_scopes').get()?.extras)),
           ).toEqual({ extension: memory.extension });
           expect(
-            JSON.parse(
+            decodeImportMarker(
               String(
                 db.prepare("SELECT value FROM metadata WHERE key='product-json-import-v1'").get()
                   ?.value,

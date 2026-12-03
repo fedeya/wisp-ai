@@ -9,11 +9,13 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-sqlite';
 import { migrate } from 'drizzle-orm/node-sqlite/migrator';
-import { Effect, FileSystem } from 'effect';
+import { Effect, FileSystem, Schema } from 'effect';
 import { migrationsFolder } from '@wisp/db/migrate';
 import * as Sql from '@wisp/db/sql-database';
 import { newChat } from '#/chat';
 import { temporaryDatabase, withChats } from './storage-fixture.ts';
+
+const decodeStdout = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const migrations = (await readdir(migrationsFolder)).length;
 
@@ -259,7 +261,7 @@ layer(NodeServices.layer, { excludeTestServices: true })('database migrations', 
             ),
           { concurrency: 'unbounded' },
         );
-        expect(results.map(({ stdout }) => JSON.parse(stdout))).toEqual([
+        expect(results.map(({ stdout }) => decodeStdout(stdout))).toEqual([
           ['legacy'],
           ['legacy'],
           ['legacy'],

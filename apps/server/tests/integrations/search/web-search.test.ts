@@ -6,6 +6,7 @@ import { TestClock } from 'effect/testing';
 import * as WebSearch from '#/integrations/search';
 import { SecretVault } from '#/platform/secret-vault';
 import { bodyJson, bodyText, chatgpt, completed, httpClient, unreachable } from './fixtures.ts';
+import { match } from '../../support.ts';
 
 const apiModel = 'connection:35302f8c-128a-48fb-98a1-9eb03bb71f72:claude-test';
 const url = 'https://www.wowhead.com/forever/spell=122/frost-nova';
@@ -496,7 +497,7 @@ layer(NodeServices.layer)('WebSearch', (it) => {
         expect(result).toHaveProperty('budget.timeoutSeconds', seconds);
         expect(result.sources).toEqual(
           Array.from({ length: count }, () =>
-            expect.objectContaining({ excerpt: 'x'.repeat(characters) }),
+            match.objectContaining({ excerpt: 'x'.repeat(characters) }),
           ),
         );
       }),

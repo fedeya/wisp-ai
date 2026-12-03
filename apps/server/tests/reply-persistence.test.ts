@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, layer } from '@effect/vitest';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Effect, FileSystem } from 'effect';
+import { Effect, FileSystem, Schema } from 'effect';
 import { newChat } from '../src/chat/chat-lifecycle.ts';
 import { projectChats } from '../src/chat/chat-projection.ts';
 import { initialSession } from '#/session';
@@ -10,6 +10,10 @@ import type { Chat, Message } from '#/session';
 import { ReplyProjection } from '../src/chat/replies/projection.ts';
 import { applyEvent } from '../src/chat/events.ts';
 import { openChats, temporaryDatabase, withChats } from './storage-fixture.ts';
+
+const decodeExtras = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ rawReply: Schema.String })),
+);
 
 /** A new database, its legacy `chats.json`, and a way to read the chats as a restart would. */
 const fixture = Effect.gen(function* () {
@@ -121,7 +125,7 @@ layer(NodeServices.layer)('reply persistence', (it) => {
           const row = db.prepare('SELECT role,text,extras FROM messages').get();
           expect(row?.role).toBe('assistant');
           expect(row?.text).toBe('');
-          expect(JSON.parse(String(row?.extras)).rawReply).toBe(raw);
+          expect(decodeExtras(String(row?.extras)).rawReply).toBe(raw);
         } finally {
           db.close();
         }

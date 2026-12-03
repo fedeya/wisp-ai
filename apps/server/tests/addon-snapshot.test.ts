@@ -9,7 +9,7 @@ import {
   type AddonSnapshotInputs,
 } from '../src/game/addon-snapshot.ts';
 import { initialSession } from '#/session';
-import type { AccountModel, Chat } from '#/session';
+import { newChat } from '#/chat';
 
 function routine(overrides: Partial<Routine> = {}): Routine {
   return {
@@ -79,8 +79,13 @@ test('prefers the active chat model window over the default model window', () =>
   const base = inputs();
   base.state = {
     ...base.state,
-    modelCatalog: [{ slug: 'big', contextWindow: 400_000 } as AccountModel],
-    chats: [{ id: 'chat-1', messages: [], modelSettings: { model: 'big' } } as unknown as Chat],
+    modelCatalog: [{ slug: 'big', displayName: 'Big', efforts: [], contextWindow: 400_000 }],
+    chats: [
+      {
+        ...newChat('chat-1', 'session'),
+        modelSettings: { model: 'big', effort: 'provider-default' },
+      },
+    ],
   };
   assert.deepEqual(buildAddonSnapshot(base).contextPolicy, {
     windowTokens: 200_000,

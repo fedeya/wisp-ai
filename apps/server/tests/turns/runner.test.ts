@@ -28,6 +28,7 @@ import {
 import type { ModelProvider } from '#/models';
 import { logged } from '../logged.ts';
 import { current, currentChat, sessionState } from '../session-fixture.ts';
+import { match } from '../support.ts';
 
 type ChatTelemetry = Parameters<UsageTelemetry['Service']['chat']>[0];
 
@@ -345,7 +346,7 @@ describe('TurnRunner', () => {
       expect(f.lastChat()).toEqual({
         mode: 'hover',
         outcome: 'completed',
-        duration: expect.any(Number),
+        duration: match.any(Number),
         errorCode: undefined,
         firstTextMs: timing?.firstTextMs,
         usage: noUsage,
@@ -355,7 +356,7 @@ describe('TurnRunner', () => {
       expect(f.lastChat()).toMatchObject({
         mode: 'routine',
         outcome: 'completed',
-        firstTextMs: expect.any(Number),
+        firstTextMs: match.any(Number),
         usage: noUsage,
       });
     }).pipe(Effect.provide(serverLogging)),
@@ -387,7 +388,7 @@ describe('TurnRunner', () => {
         expect(f.lastChat()).toEqual({
           mode: 'chat',
           outcome: 'failed',
-          duration: expect.any(Number),
+          duration: match.any(Number),
           errorCode: code,
           firstTextMs: undefined,
           usage: noUsage,
@@ -958,7 +959,7 @@ describe('TurnRunner', () => {
       expect(f.chat.status).toBe('error');
       expect(f.chat.messages.at(-1)).toEqual({
         role: 'system',
-        text: expect.stringContaining('connect ChatGPT or an API key'),
+        text: match.stringContaining('connect ChatGPT or an API key'),
         notice: 'noProvider',
       });
       expect(f.lastChat()).toMatchObject({ outcome: 'failed', errorCode: 'no_provider' });
