@@ -37,14 +37,15 @@ if (mode === '--version') {
   process.execPath = path.join(process.env.WISP_RESOURCE_ROOT, 'runtime/node.exe');
   await import('./npm/bin/npx-cli.js');
 } else {
-  const commands = {
-    'src/main.ts': './server.mjs',
-    'scripts/install.ts': './install.mjs',
-    'scripts/migrate-desktop.ts': './migrate-desktop.mjs',
-  };
-  if (Object.hasOwn(commands, mode)) {
-    process.argv.splice(1, 2, fileURLToPath(new URL(commands[mode], import.meta.url)));
-    await import(commands[mode]);
+  const commands = new Map([
+    ['src/main.ts', './server.mjs'],
+    ['scripts/install.ts', './install.mjs'],
+    ['scripts/migrate-desktop.ts', './migrate-desktop.mjs'],
+  ]);
+  const command = commands.get(mode);
+  if (command !== undefined) {
+    process.argv.splice(1, 2, fileURLToPath(new URL(command, import.meta.url)));
+    await import(command);
   } else {
     // npm lifecycle commands may re-enter this executable through pkg's Node
     // compatibility shim. External MCP programs run in the bundled stock runtime.
