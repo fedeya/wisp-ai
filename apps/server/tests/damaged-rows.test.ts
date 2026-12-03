@@ -5,6 +5,7 @@ import { TestClock } from 'effect/testing';
 import { panelContent } from '@wisp/agent/contract/panels';
 import { routineDefinition } from '@wisp/protocol/routines';
 import { SqlDatabase } from '@wisp/db/sql-database';
+import { MemoryRepository } from '#/memory';
 import { PanelRepository } from '#/panels';
 import { RoutineRepository } from '#/routines';
 import { serverLogging } from '#/platform/logger';
@@ -55,6 +56,13 @@ const damagedRun = `
 const damagedPanel = `
   INSERT INTO panels(character_key, id, sort_index, title, updated_at, content)
   VALUES ('mage', 'broken', -1, 'Broken', 0, '{"references":{},"bindings":[]}')`;
+// A memory entry whose text is empty, which a save does not accept.
+const damagedMemory = `
+  INSERT INTO memory_entries(slot, owner, key, sort_index, text, updated_at, extras)
+  VALUES ('character', 'mage', 'broken', -1, '', '2026-01-01T00:00:00.000Z', '{}')`;
+
+/** The keys of memory entries, in order. */
+const keys = (entries: readonly { readonly key: string }[]) => entries.map((entry) => entry.key);
 
 const corrupt = Effect.map(logged('storage.corrupt_record'), (logs) =>
   logs.map((log) => [log.table, log.key]),
@@ -195,6 +203,42 @@ describe('damaged saved rows', () => {
           expect(yield* select(kept)).toHaveLength(1);
           yield* panels.mutate('mage', { operation: 'remove', id: 'broken' });
           expect(yield* select(kept)).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide([NodeServices.layer, serverLogging])),
+  );
+
+  it.effect('a damaged memory entry is left out of reads and kept by other changes', () =>
+    Effect.gen(function* () {
+      const file = yield* temporaryDatabase;
+      yield* withStorage(
+        file,
+        Effect.gen(function* () {
+          const memory = yield* MemoryRepository;
+          const scope = { slot: 'character', owner: 'mage' } as const;
+          yield* memory.update(scope, { operation: 'save', key: 'goal', text: 'Explore' });
+          yield* exec(damagedMemory);
+
+          expect(keys(yield* memory.read(scope))).toEqual(['goal']);
+          expect(yield* corrupt).toContainEqual(['memory_entries', 'character/mage/broken']);
+
+          // Saving and removing other entries keeps the damaged row.
+          yield* memory.update(scope, { operation: 'save', key: 'pace', text: 'Slow' });
+          expect(keys(yield* memory.update(scope, { operation: 'remove', key: 'goal' }))).toEqual([
+            'pace',
+          ]);
+          const kept = `SELECT text FROM memory_entries WHERE key='broken'`;
+          expect(yield* select(kept)).toEqual([{ text: '' }]);
+
+          // Saving over it fails; removing it works.
+          const error = yield* Effect.flip(
+            memory.update(scope, { operation: 'save', key: 'broken', text: 'Fixed' }),
+          );
+          expect(error._tag).toBe('CorruptRecord');
+          expect(yield* select(kept)).toEqual([{ text: '' }]);
+          yield* memory.update(scope, { operation: 'remove', key: 'broken' });
+          expect(yield* select(kept)).toEqual([]);
+          expect(keys(yield* memory.read(scope))).toEqual(['pace']);
         }),
       );
     }).pipe(Effect.provide([NodeServices.layer, serverLogging])),

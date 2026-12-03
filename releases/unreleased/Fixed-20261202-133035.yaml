@@ -1,0 +1,3 @@
+kind: Fixed
+body: "A damaged memory entry no longer hides the rest of a character's memory: Wisp skips it and keeps the others."
+time: 2026-12-02T13:30:35.7558772-03:00
