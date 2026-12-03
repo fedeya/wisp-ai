@@ -19,11 +19,12 @@ const capabilities = Effect.fn('capabilities')(function* (
   yield* fs.writeFileString(file, JSON.stringify(content));
   return file;
 });
-// The registry may be empty; these tests use flags the bridge could publish.
-const flag = (name: string) => name as never;
-/** A flag as the agent reads it with `WOW_CAPABILITIES_FILE` set to `file`. */
+/**
+ * A flag as the agent reads it with `WOW_CAPABILITIES_FILE` set to `file`. The
+ * registry may be empty, so these tests name flags the bridge could publish.
+ */
 const featureEnabled = (name: string, file?: string) =>
-  Effect.flatMap(Capabilities.Service, (settings) => settings.featureEnabled(flag(name))).pipe(
+  Effect.flatMap(Capabilities.Service, (settings) => settings.featureEnabled<string>(name)).pipe(
     Effect.provide(Capabilities.layer),
     Effect.provide(AgentConfig.layer),
     Effect.provide(

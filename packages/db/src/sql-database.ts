@@ -33,7 +33,7 @@ const isMigrationRace = (error: unknown): boolean => {
   return /SQLITE_BUSY|SQLITE_LOCKED|database is locked|table .+ already exists/i.test(text);
 };
 
-export const make = Effect.fnUntraced(function* (file: string, folder = migrationsFolder) {
+export const make = Effect.fnUntraced(function* (file: string, folder: string = migrationsFolder) {
   yield* preparePrivateDatabase(file).pipe(
     Effect.mapError((cause) => new DatabaseError({ operation: 'open', cause })),
   );
