@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import type { CapabilitySnapshot } from '../config/capabilities.ts';
 import type * as Memory from '../contract/memory.ts';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { expect, it } from '@effect/vitest';
 import { Option } from 'effect';
 import {

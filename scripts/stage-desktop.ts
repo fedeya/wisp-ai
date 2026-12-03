@@ -1,4 +1,3 @@
-// @effect-migrated
 // Stages the desktop app's payload with the deployed server, for development.
 //   node scripts/stage-desktop.ts
 import { Effect } from 'effect';

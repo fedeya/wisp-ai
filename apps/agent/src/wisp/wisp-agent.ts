@@ -1,4 +1,3 @@
-// @effect-migrated
 import * as NodePath from '@effect/platform-node/NodePath';
 import { Context, Duration, Effect, Exit, FileSystem, Layer, Path } from 'effect';
 import type { HostError } from '../contract/errors.ts';

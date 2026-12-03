@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema, SchemaTransformation, Struct } from 'effect';
 import { RecordOf, TrimmedString } from './checks.js';
 

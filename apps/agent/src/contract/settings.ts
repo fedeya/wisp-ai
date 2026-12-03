@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { IntBetween, LimitedString, withDefault } from './tool-inputs.ts';
 

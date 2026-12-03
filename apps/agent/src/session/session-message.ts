@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema, SchemaTransformation } from 'effect';
 
 /**

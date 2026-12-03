@@ -1,4 +1,3 @@
-// @effect-migrated
 import { HostError } from '@wisp/agent/engine';
 import { Effect, Layer, Schema } from 'effect';
 import * as Memory from '@wisp/agent/contract/memory';

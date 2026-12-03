@@ -1,4 +1,3 @@
-// @effect-migrated
 import { COMPACTION_THRESHOLD } from '@wisp/agent/contract/context-usage';
 import type { CapabilityView } from '@wisp/protocol/capabilities';
 import type { Panel } from '@wisp/agent/contract/panels';

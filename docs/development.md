@@ -1,7 +1,7 @@
 # Development
 
 [Home](../README.md) · [Usage](usage.md) · [Integrations](reference.md) ·
-[Package boundaries](package-boundaries.md)
+[Package boundaries](package-boundaries.md) · [Architecture](architecture.md)
 
 ## Prerequisites and checks
 

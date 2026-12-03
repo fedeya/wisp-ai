@@ -1,4 +1,3 @@
-// @effect-migrated
 // Generate small antialiased native TGA icons; no font glyph dependency.
 // Icons are white line drawings so the addon can tint them with SetVertexColor.
 //   node scripts/textures/icons.ts   writes them under addon/WispAI/Textures in the working directory

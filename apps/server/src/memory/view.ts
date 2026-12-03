@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import type { MemoryView } from '#/session';
 import { MemoryRepository } from './repo.ts';

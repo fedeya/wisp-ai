@@ -1,4 +1,3 @@
-// @effect-migrated
 // Derives the simulator's class and item metadata from the pinned WoWSims
 // source, and records the patches and binary in its manifest.
 //   node scripts/simulator/metadata.ts <wowsims source folder>

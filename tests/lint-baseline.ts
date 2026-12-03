@@ -6,8 +6,8 @@ import {
   repositoryRoot,
   workspaces,
   writeScoreboard,
-} from './effect-migration.ts';
-import type { Change, LintDiagnostic, Scoreboard } from './effect-migration.ts';
+} from './effect-boundaries.ts';
+import type { Change, LintDiagnostic, Scoreboard } from './effect-boundaries.ts';
 
 /**
  * Lint ratchet: how many findings each warn-level oxlint rule has in each

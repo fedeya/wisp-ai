@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 
 // Writes plain data as a Lua 5.1 table literal with sorted keys, so a

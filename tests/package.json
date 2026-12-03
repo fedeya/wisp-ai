@@ -6,7 +6,7 @@
   "scripts": {
     "test": "cd .. && vitest run --config tests/vitest.config.ts",
     "typecheck": "effect-tsgo tsc --noEmit",
-    "effect:baseline": "node update-effect-migration-baseline.ts",
+    "effect-boundaries:baseline": "node update-effect-boundaries-baseline.ts",
     "effect:audit": "node effect-audit.ts",
     "effect-diagnostics:baseline": "turbo run build --filter=@wisp/tests^... && node update-effect-diagnostics-baseline.ts",
     "lint:baseline": "turbo run build --filter=@wisp/tests^... && node update-lint-baseline.ts"

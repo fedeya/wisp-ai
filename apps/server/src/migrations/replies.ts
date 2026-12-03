@@ -1,4 +1,3 @@
-// @effect-migrated
 // Offline migration only. The live renderer accepts structured references exclusively.
 import { linkedReferences } from '#/chat';
 import type { Chat } from '#/session';

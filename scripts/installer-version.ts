@@ -1,4 +1,3 @@
-// @effect-migrated
 import path from 'node:path';
 import { releaseChannel, unsupportedReleaseVersion } from '@wisp/releases';
 import { Result, Schema } from 'effect';

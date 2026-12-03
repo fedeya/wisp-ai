@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, FiberHandle, Stream } from 'effect';
 
 /** What the expiry reads of the store: the feedback, whether it is a failure, and the write in progress. */

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Option, Predicate, Redacted, Schema, Stream } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http';
 import type { searchBudget } from '@wisp/protocol/search';

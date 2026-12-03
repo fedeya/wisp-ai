@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import type { inspectionSchema } from './game-inspection.ts';
 

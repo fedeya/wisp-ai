@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema, Struct } from 'effect';
 import type { FeatureFlag } from './features.js';
 export const capabilitySchema = Schema.Struct({

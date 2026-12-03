@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Option, Predicate, Schema, Stream } from 'effect';
 
 /** The longest streamed answer read, in decoded characters. */

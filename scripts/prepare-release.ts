@@ -1,4 +1,3 @@
-// @effect-migrated
 // Stamps the release version into this checkout and writes dist/release-notes.md.
 //   node scripts/prepare-release.ts
 // RELEASE_CHANNEL and RELEASE_VERSION come from the release workflow's resolve job.

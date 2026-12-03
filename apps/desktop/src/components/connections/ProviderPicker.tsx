@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Dialog } from '@base-ui/react/dialog';
 import { providerDefinitions, type ProviderId } from '@wisp/protocol/providers';
 import { type ReactNode, useRef, useState } from 'react';

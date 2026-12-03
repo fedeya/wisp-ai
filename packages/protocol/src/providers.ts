@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema, Struct } from 'effect';
 import { TrimmedString, UrlString } from './checks.js';
 

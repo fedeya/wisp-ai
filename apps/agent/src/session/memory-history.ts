@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Ref } from 'effect';
 import { HistoryStore, type SessionStart, type StoredRow } from './session-history.ts';
 import type { Entry } from './session-message.ts';

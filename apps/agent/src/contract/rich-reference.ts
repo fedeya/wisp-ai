@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { LimitedString, NumberBetween, PositiveInt, refine } from './tool-inputs.ts';
 

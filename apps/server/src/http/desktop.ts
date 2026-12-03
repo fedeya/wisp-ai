@@ -1,4 +1,3 @@
-// @effect-migrated
 import { ByteSize, Context, Effect, Layer, Option, Path, Redacted, Schema } from 'effect';
 import type { Types } from 'effect';
 import { Mac, SecureRandom } from 'effect/crypto';

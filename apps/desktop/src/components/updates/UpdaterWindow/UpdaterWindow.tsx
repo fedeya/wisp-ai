@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Button } from '@base-ui/react/button';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';

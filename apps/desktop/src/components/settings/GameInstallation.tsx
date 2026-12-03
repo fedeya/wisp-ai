@@ -1,4 +1,3 @@
-// @effect-migrated
 import { native } from '../../api';
 import { desktopLocked } from '../../desktop-controller';
 import { useDesktop, useDesktopActions } from '../../use-desktop';

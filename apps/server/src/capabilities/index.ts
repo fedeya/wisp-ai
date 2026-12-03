@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer, Path } from 'effect';
 import { defaultCapabilities, toolFeatures } from '@wisp/protocol/capabilities';
 import { AppConfig } from '#/platform/config';

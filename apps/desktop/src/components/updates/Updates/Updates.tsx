@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { Release } from '@wisp/protocol/native-commands';
 import { renderReleaseNotes } from '@wisp/releases';
 import { useEffect, useRef, useState } from 'react';

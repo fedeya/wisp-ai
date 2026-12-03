@@ -1,4 +1,3 @@
-// @effect-migrated
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeDns from '@effect/platform-node/NodeDns';
 import { parseHTML } from 'linkedom';

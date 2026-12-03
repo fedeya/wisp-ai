@@ -1,4 +1,3 @@
-// @effect-migrated
 // Stages the desktop app's payload (apps/desktop/src-tauri/resources/payload):
 // the server or the packaged engine, the addon, the simulator and the Node runtime.
 import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect';

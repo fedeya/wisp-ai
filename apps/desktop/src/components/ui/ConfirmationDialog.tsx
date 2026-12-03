@@ -1,4 +1,3 @@
-// @effect-migrated
 import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { useDesktop, useDesktopActions, useDesktopRun } from '../../use-desktop';
 import { button, dialogBackdrop, floatingSurface } from './Controls/styles';

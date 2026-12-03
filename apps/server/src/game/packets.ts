@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Option, Schedule } from 'effect';
 import type { GameEvent } from '@wisp/wow-bridge';
 import { CapabilitySettings, IntegrationState } from '#/capabilities';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { defaultCapabilities, type Capability } from '@wisp/protocol/capabilities';
 import { Context, Effect, Layer, Semaphore, Stream } from 'effect';
 import { CapabilitySettings } from '#/capabilities';

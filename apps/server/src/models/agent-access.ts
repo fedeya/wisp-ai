@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Option, Stream } from 'effect';
 import { Headers } from 'effect/http';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';

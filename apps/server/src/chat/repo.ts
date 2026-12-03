@@ -1,4 +1,3 @@
-// @effect-migrated
 import path from 'node:path';
 import { and, count, eq, sql } from 'drizzle-orm';
 import {

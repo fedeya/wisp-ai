@@ -1,4 +1,3 @@
-// @effect-migrated
 import { useEffect } from 'react';
 import { useDesktop, useDesktopActions } from '../../use-desktop';
 import { Row } from '../ui/Rows';

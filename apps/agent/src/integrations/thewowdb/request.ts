@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { TrimmedString } from '@wisp/protocol/checks';
 import { IntBetween, PositiveInt, withDefault } from '../../contract/tool-inputs.ts';

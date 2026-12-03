@@ -1,4 +1,3 @@
-// @effect-migrated
 import {
   Array as Arr,
   Context,

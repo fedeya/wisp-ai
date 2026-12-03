@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, Stream } from 'effect';
 import { Csv } from 'effect/encoding';
 import { HttpClient, HttpClientRequest } from 'effect/http';

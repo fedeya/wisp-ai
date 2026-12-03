@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: adapter around impit's Promise API
 import { Impit } from 'impit';
 import type { ImpitOptions } from 'impit';
 import { Context, Effect, Layer, Redacted, Schema, Stream } from 'effect';

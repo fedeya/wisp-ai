@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Schema } from 'effect';
 import { applyEvent } from './events.ts';
 import type { EngineEvent } from '@wisp/agent/engine';

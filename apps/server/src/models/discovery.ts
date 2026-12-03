@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Result, Schema } from 'effect';
 import {
   contextWindow,

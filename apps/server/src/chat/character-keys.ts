@@ -1,4 +1,3 @@
-// @effect-migrated
 import { and, eq, like } from 'drizzle-orm';
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { adoptableKeys, characterName, type CharacterName } from '@wisp/protocol/character-key';

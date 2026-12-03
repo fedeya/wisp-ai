@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: reads the AI SDK's JSON Schema, which may be a PromiseLike
 import { expect, it } from '@effect/vitest';
 import { asSchema } from 'ai';
 import { Effect } from 'effect';

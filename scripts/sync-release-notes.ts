@@ -1,4 +1,3 @@
-// @effect-migrated
 // Replaces the notes of a published release in its body and in the updater
 // manifests that carry them, restoring the previous notes when a write fails.
 //   pnpm release:notes vX.Y.Z path/to/notes.md [--apply]

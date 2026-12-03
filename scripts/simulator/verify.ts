@@ -1,4 +1,3 @@
-// @effect-migrated
 // Checks the simulator binary against its pinned manifest, and its metadata
 // against the class adapters, before it is cached or packaged.
 //   node scripts/simulator/verify.ts   checks the checkout in the working directory

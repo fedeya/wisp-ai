@@ -1,4 +1,3 @@
-// @effect-migrated
 import { expectedCharacter } from '@wisp/protocol/character-key';
 import type { Connection, GameEvent } from '@wisp/wow-bridge';
 import { selectionValues } from '@wisp/agent/contract/ui-schema';

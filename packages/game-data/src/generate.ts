@@ -1,4 +1,3 @@
-// @effect-migrated
 // Regenerates Wisp's game data files from Forever's game tables.
 //   pnpm data:generate [--refresh] [dataset ...]
 // --refresh downloads the tables again instead of using the cache.

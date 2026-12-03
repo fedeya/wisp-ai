@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Predicate, Schema } from 'effect';
 import type { TurnFailed } from '@wisp/agent/engine';
 import { ChatGPTAuthError } from '#/auth';

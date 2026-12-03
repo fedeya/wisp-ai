@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Fiber, Schema } from 'effect';
 import type { Scope } from 'effect';
 import { HostError } from '@wisp/agent/engine';

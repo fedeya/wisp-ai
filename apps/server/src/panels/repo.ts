@@ -1,4 +1,3 @@
-// @effect-migrated
 import { and, eq } from 'drizzle-orm';
 import { Clock, Context, Effect, Layer, PubSub, Schema, Stream } from 'effect';
 import { panelContent, type Panel, type PanelInput } from '@wisp/agent/contract/panels';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { Capability } from '@wisp/protocol/capabilities';
 import { mcpDefinition, mcpName, mcpSetup } from '@wisp/protocol/mcp-setup';
 import {

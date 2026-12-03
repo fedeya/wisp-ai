@@ -1,4 +1,3 @@
-// @effect-migrated
 // Model bridge for agent evals (apps/agent/evals), see ./bridge.ts.
 //
 //   node apps/server/src/evals/eval-bridge.ts sign-in   one-time ChatGPT sign-in

@@ -2,16 +2,15 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import { expect, layer } from '@effect/vitest';
 import { Effect, FileSystem, Layer, Path } from 'effect';
-import { moduleSpecifiers, readMarker, repositoryRoot } from './effect-migration.ts';
+import { moduleSpecifiers, repositoryRoot } from './effect-boundaries.ts';
 
 /**
- * Domain boundaries in `apps/server/src`, from "Target structure" in
- * docs/effect-migration.md. A domain is a top-level folder of `src/`, or a
- * folder under `integrations/`. A domain with an `index.ts` has a door: other
- * domains import only that file, as `#/<domain>`. Every file in `platform/` is
- * a door of its own, imported as `#/platform/<name>`. The files at the `src/`
- * root reach domains through their doors too. Domains without a door are not
- * checked yet.
+ * Domain boundaries in `apps/server/src`, from docs/architecture.md. A domain
+ * is a top-level folder of `src/`, or a folder under `integrations/`. A domain
+ * with an `index.ts` has a door: other domains import only that file, as
+ * `#/<domain>`. Every file in `platform/` is a door of its own, imported as
+ * `#/platform/<name>`. The files at the `src/` root reach domains through their
+ * doors too. Domains without a door are not checked.
  */
 
 const sourceFolder = 'apps/server/src';
@@ -22,7 +21,6 @@ const rootFiles = new Set(['main.ts', 'server.ts']);
 type SourceFile = {
   /** The path relative to `src/`, with `/` separators. */
   readonly file: string;
-  readonly marked: boolean;
   readonly specifiers: readonly string[];
 };
 
@@ -110,13 +108,13 @@ const crossDomainImports = (sources: readonly SourceFile[]): CrossDomainImport[]
 const describeImport = ({ from, specifier }: CrossDomainImport) =>
   `src/${from.file} imports '${specifier}'`;
 
-/** Marked files reach a domain with a door through `#/`, not a relative path. */
+/** Files reach a domain with a door through `#/`, not a relative path. */
 const relativeDoorImports = (sources: readonly SourceFile[]) =>
   crossDomainImports(sources)
-    .filter((edge) => edge.from.marked && !edge.specifier.startsWith('#/'))
+    .filter((edge) => !edge.specifier.startsWith('#/'))
     .map(
       (edge) =>
-        `${describeImport(edge)}, a relative path into ${edge.access.domain}/ from a file marked // @effect-migrated; import '${edge.access.specifier}' instead`,
+        `${describeImport(edge)}, a relative path into ${edge.access.domain}/; import '${edge.access.specifier}' instead`,
     );
 
 /** Only a domain's door is imported from outside it. */
@@ -205,14 +203,13 @@ const readSources = Effect.gen(function* () {
     (entry) =>
       Effect.map(fs.readFileString(path.join(folder, entry)), (text): SourceFile => ({
         file: entry.split(path.sep).join('/'),
-        marked: readMarker(text).kind !== 'unmarked',
         specifiers: moduleSpecifiers(text),
       })),
   );
 });
 
 layer(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))((it) => {
-  it.effect('marked files reach other domains through their doors', () =>
+  it.effect('files reach other domains through their doors', () =>
     Effect.gen(function* () {
       expect(relativeDoorImports(yield* readSources)).toEqual([]);
     }),

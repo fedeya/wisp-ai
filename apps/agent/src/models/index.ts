@@ -1,4 +1,3 @@
-// @effect-migrated
 export { connectionModel } from './connection-model.ts';
 export type { ModelSend } from './connection-model.ts';
 export { modelContextWindow } from './context-windows.ts';

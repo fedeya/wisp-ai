@@ -1,4 +1,3 @@
-// @effect-migrated
 // Publishes the updater manifest last, after the draft contains every referenced
 // artifact; for a Nightly, publishes the release and moves the Nightly feed to it.
 //   RELEASE_TAG=<tag> RELEASE_NIGHTLY=true|false node scripts/finalize-release.ts

@@ -1,4 +1,3 @@
-// @effect-migrated
 import path from 'node:path';
 import { Effect, FileSystem } from 'effect';
 import { SecureRandom } from 'effect/crypto';

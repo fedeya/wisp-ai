@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { AddonUpdate } from '@wisp/protocol/native-commands';
 import { Context, Effect, Schedule, Schema, Stream } from 'effect';
 import type { DesktopInfo } from './api';

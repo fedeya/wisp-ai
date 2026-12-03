@@ -1,4 +1,3 @@
-// @effect-migrated
 // Fingerprints what the optimized native executable is built from, and keeps
 // one executable per fingerprint so a release build can reuse it.
 import { createHash } from 'node:crypto';

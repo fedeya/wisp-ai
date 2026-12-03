@@ -1,4 +1,3 @@
-// @effect-migrated
 // Runs on main after a Stable release is published: archives its published notes,
 // removes the Changie fragments that release shipped (fragments merged after the
 // promoted Nightly stay for the next one) and moves main's version forward.

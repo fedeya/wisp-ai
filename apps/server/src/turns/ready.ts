@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Latch, Layer } from 'effect';
 
 /**

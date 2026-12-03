@@ -1,4 +1,3 @@
-// @effect-migrated
 import { createHash } from 'node:crypto';
 import { Clock, Context, Effect, Layer, Option, Predicate, Ref, Schema, Stream } from 'effect';
 

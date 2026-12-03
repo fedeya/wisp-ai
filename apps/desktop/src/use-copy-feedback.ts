@@ -1,4 +1,3 @@
-// @effect-migrated allow=timers,asyncFunctions,tryBlocks: UI feedback timer around the clipboard, local to the component that shows it
 import { useEffect, useRef, useState } from 'react';
 
 /**

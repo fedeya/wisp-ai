@@ -1,4 +1,3 @@
-// @effect-migrated
 export { layer as agentLayer, make as makeModelsAccess } from './agent-access.ts';
 export { connectionHandlers, modelHandlers } from './api.ts';
 export { layer as catalogLayer, ModelCatalog } from './catalog.ts';

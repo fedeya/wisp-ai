@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns: the updater window's one ManagedRuntime, made when it mounts and disposed when it unmounts
 import type { InstallerStatus } from '@wisp/protocol/native-commands';
 import { Context, Effect, Layer, ManagedRuntime, Schedule } from 'effect';
 import { createStore } from 'zustand/vanilla';

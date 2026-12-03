@@ -1,4 +1,3 @@
-// @effect-migrated
 import { desktopLocked } from '../desktop-controller';
 import { ActionProgress } from '../components/ui/ActionProgress';
 import DataState from '../components/ui/DataState';

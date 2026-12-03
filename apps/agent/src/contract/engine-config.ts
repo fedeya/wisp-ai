@@ -1,4 +1,3 @@
-// @effect-migrated allow=throwStatements: `throw` is the eval fixtures' name for a failed call
 import { Context } from 'effect';
 
 export type ToolStubOutcome = { response: unknown } | { throw: { message: string } };

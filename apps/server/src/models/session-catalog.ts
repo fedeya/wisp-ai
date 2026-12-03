@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer, Option, Stream } from 'effect';
 import { SessionState } from '#/session';
 import { ModelCatalog } from './catalog.ts';

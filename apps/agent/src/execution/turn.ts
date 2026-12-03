@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns: the AI SDK's onStepEnd callback awaits the step's log write as a Promise
 import { streamText } from 'ai';
 import { Cause, Clock, Deferred, Effect, Exit, Stream, type Scope } from 'effect';
 import { COMPACTION_THRESHOLD } from '../contract/context-usage.ts';

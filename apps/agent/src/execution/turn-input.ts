@@ -1,4 +1,3 @@
-// @effect-migrated
 import { replayMessages, summaryMessages, type ReplayTarget } from '../session/replay.ts';
 import type { LoadedHistory, LoggedMessage } from '../session/session-history.ts';
 import type {

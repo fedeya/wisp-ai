@@ -1,4 +1,3 @@
-// @effect-migrated
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Exit, Schema } from 'effect';
 import * as capabilities from '../src/capabilities.ts';

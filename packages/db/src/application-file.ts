@@ -1,4 +1,3 @@
-// @effect-migrated
 import path from 'node:path';
 import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient';
 import { Effect, FileSystem, Option } from 'effect';

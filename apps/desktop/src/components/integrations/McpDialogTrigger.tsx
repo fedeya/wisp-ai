@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Dialog } from '@base-ui/react/dialog';
 import { useRef } from 'react';
 import type { Mcp } from '../../api';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Option } from 'effect';
 import * as Environment from './environment.ts';
 

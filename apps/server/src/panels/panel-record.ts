@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import { panelContent } from '@wisp/agent/contract/panels';
 import type { Panel } from '@wisp/agent/contract/panels';

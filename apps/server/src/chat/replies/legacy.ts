@@ -1,4 +1,3 @@
-// @effect-migrated
 // Historical NDJSON replies only. New replies use text and presentation tools.
 import { Option, Schema } from 'effect';
 import { nodeError, UIKey, uiNode } from '@wisp/agent/contract/ui-schema';

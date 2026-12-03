@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Marked } from 'marked';
 
 export type ReleaseChannel = 'stable' | 'nightly';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer } from 'effect';
 import * as Panels from '@wisp/agent/contract/panels';
 import { CapabilitySettings } from '#/capabilities';

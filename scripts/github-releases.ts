@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Config, Context, Effect, Layer, Option, Schedule, Schema, Stream } from 'effect';
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http';
 

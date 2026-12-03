@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { expect, layer } from '@effect/vitest';
 import { Console, Effect } from 'effect';
-import { compare } from './effect-migration.ts';
+import { compare } from './effect-boundaries.ts';
 import {
   countWarnings,
   describeRise,
@@ -12,7 +12,7 @@ import {
 
 // Without the test services, so the note about drops goes to the real console.
 layer(NodeServices.layer, { excludeTestServices: true })((it) => {
-  // Only rises fail, as with the Effect migration scoreboard: PRs that fix
+  // Only rises fail, as with the Effect boundaries scoreboard: PRs that fix
   // findings leave the baseline alone, and it is lowered after they merge.
   // oxlint runs once over everything `pnpm lint` checks, with type
   // information, which takes a few seconds.

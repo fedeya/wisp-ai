@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: adapter around posthog-node, whose calls return Promises
 import { Context, Effect, Layer, Option, Ref, Schema } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import { PostHog } from 'posthog-node';

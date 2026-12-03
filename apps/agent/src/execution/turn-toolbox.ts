@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer } from 'effect';
 import { localMemory, memorySlots } from '../wisp/agent-memory.ts';
 import { toolOffered } from '../tools/enabled-tool.ts';

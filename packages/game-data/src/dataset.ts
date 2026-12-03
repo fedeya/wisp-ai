@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, FileSystem, Path, Predicate, Schema } from 'effect';
 import type { AtlasLootError } from './atlasloot.ts';
 import { isList, luaModule, type LuaValue, type LuaWriteError } from './lua.ts';

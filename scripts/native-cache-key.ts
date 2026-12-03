@@ -1,4 +1,3 @@
-// @effect-migrated
 // Prints the fingerprint of the native executable's inputs in the working
 // directory, and writes it as the step's `key` output for the release cache.
 //   node scripts/native-cache-key.ts

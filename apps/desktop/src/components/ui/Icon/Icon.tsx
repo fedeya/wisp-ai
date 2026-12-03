@@ -1,4 +1,3 @@
-// @effect-migrated
 import ArrowLeft from 'lucide-react/icons/arrow-left';
 import ArrowRight from 'lucide-react/icons/arrow-right';
 import Brain from 'lucide-react/icons/brain';

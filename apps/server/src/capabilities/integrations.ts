@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Context, Effect, Option, Ref, Schedule, Schema, Semaphore, Stream } from 'effect';
 import { CapabilitySettings } from './settings.ts';
 import type { Availability } from './settings.ts';

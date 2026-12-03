@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema, Struct } from 'effect';
 import { rejectUnknownKeys, TrimmedString } from './checks.js';
 

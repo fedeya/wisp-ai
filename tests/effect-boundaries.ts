@@ -3,10 +3,11 @@ import type { PlatformError } from 'effect/PlatformError';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 /**
- * Effect migration scoreboard: how often each workspace's shipped TypeScript
- * still uses a pattern that Effect replaces. Counts are a ratchet against the
- * checked-in baseline, not an exact parse, so the checks are plain regexes over
- * source lines and skip lines that are only comments.
+ * Effect boundaries scoreboard: how often each workspace's shipped TypeScript
+ * uses a pattern that Effect replaces, which only adapters around Promise APIs
+ * and entry points keep. Counts are a ratchet against the checked-in baseline,
+ * not an exact parse, so the checks are plain regexes over source lines and
+ * skip lines that are only comments.
  */
 
 /** A path relative to this module's folder. */
@@ -16,7 +17,7 @@ export const fromHere = Effect.fnUntraced(function* (relative: string) {
 });
 
 export const repositoryRoot = fromHere('..');
-const baselineFile = fromHere('./effect-migration-baseline.json');
+const baselineFile = fromHere('./effect-boundaries-baseline.json');
 /** Each workspace and the folder that holds its shipped code. */
 export const workspaces = [
   { workspace: 'apps/server', folder: 'apps/server/src', recursive: true },
@@ -219,7 +220,7 @@ export const readBaseline = Effect.flatMap(baselineFile, readScoreboard);
 
 /**
  * Type-aware oxlint rules that report an unchecked type: a cast, `any`, a
- * non-null assertion or a `@ts-` comment. A migrated file has no findings.
+ * non-null assertion or a `@ts-` comment.
  */
 export const lintRuleNames = [
   'typescript/ban-ts-comment',
@@ -312,49 +313,6 @@ export const lintFindings = Effect.fnUntraced(function* (files: readonly string[
     isLintRuleName(rule) ? [{ file, rule, line, message }] : [],
   );
 });
-
-/**
- * A migrated file says so in a comment: `// @effect-migrated`, or
- * `// @effect-migrated allow=effectPromises: adapter around the MCP SDK` to
- * keep scoreboard patterns or lint findings (`allow=typescript/no-unsafe-call`)
- * for a stated reason.
- */
-const markerLine = /^\/\/ @effect-migrated\b(.*)$/m;
-const allowance = /^ allow=([\w/,-]+): *(\S.*)$/;
-const isPatternName = Schema.is(Schema.Literals(patternNames));
-const isAllowanceName = (name: string): name is PatternName | LintRuleName =>
-  isPatternName(name) || isLintRuleName(name);
-
-export const markerFormat = '// @effect-migrated [allow=<pattern|rule>[,<pattern|rule>]: <reason>]';
-
-export type Marker =
-  | { readonly kind: 'unmarked' }
-  | { readonly kind: 'migrated'; readonly allow: readonly (PatternName | LintRuleName)[] }
-  | { readonly kind: 'invalid'; readonly problem: string };
-
-/** Reads a source file's migration marker. */
-export const readMarker = (source: string): Marker => {
-  const marker = markerLine.exec(source);
-  if (!marker) {
-    return { kind: 'unmarked' };
-  }
-  const rest = marker[1]?.trimEnd() ?? '';
-  if (rest === '') {
-    return { kind: 'migrated', allow: [] };
-  }
-  const [, names = '', reason = ''] = allowance.exec(rest) ?? [];
-  if (reason === '') {
-    return { kind: 'invalid', problem: `its marker must read \`${markerFormat}\`` };
-  }
-  const unknown = names.split(',').filter((name) => !isAllowanceName(name));
-  if (unknown.length > 0) {
-    return {
-      kind: 'invalid',
-      problem: `its marker allows unknown patterns or rules (${unknown.join(', ')}); use names from tests/effect-migration.ts`,
-    };
-  }
-  return { kind: 'migrated', allow: names.split(',').filter(isAllowanceName) };
-};
 
 export const writeBaseline = Effect.fnUntraced(function* (board: Scoreboard) {
   return yield* writeScoreboard(yield* baselineFile, board);

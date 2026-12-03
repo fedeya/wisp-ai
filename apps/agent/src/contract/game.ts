@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Schema } from 'effect';
 import { HostError } from './errors.ts';
 import type { GameAction } from './game-actions.ts';

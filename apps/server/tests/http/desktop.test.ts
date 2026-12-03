@@ -1,4 +1,3 @@
-// @effect-migrated
 import { describe, expect, layer } from '@effect/vitest';
 import { Context, Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect';
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest } from 'effect/http';

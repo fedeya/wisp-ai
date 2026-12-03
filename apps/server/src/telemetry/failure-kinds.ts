@@ -1,4 +1,3 @@
-// @effect-migrated
 /**
  * Why a model request failed, as a fixed category.
  * Taken from the provider's HTTP status or the kind of error the proxy threw,

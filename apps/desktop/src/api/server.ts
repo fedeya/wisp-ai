@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: the adapter from the Promise of Tauri's `server_request` command to HttpClient
 import { Context, Effect, Layer, Option, Schema } from 'effect';
 import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http';
 import type { HttpClientRequest } from 'effect/http';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import { defineTool, effectToolInput } from '@wisp/agent/tool';
 import { NoArgs } from '../../contract/tool-inputs.ts';

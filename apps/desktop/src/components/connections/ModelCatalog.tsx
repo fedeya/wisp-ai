@@ -1,4 +1,3 @@
-// @effect-migrated
 import {
   maxConnectionModels,
   type ConnectionModel,

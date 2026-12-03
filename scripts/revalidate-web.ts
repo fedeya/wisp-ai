@@ -1,4 +1,3 @@
-// @effect-migrated
 // Expires the website's cached release data, so its pages regenerate on their
 // next visit, without requesting any public page.
 //   WEB_REVALIDATION_SECRET=<secret> node scripts/revalidate-web.ts

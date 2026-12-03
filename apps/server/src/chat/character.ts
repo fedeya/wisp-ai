@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Predicate, Schema } from 'effect';
 
 /** The character section of an addon reading, as far as its identity goes. */

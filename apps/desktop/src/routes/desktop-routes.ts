@@ -1,4 +1,3 @@
-// @effect-migrated
 import Settings from './Settings';
 import Diagnostics from './Diagnostics';
 import Experimental from './Experimental';

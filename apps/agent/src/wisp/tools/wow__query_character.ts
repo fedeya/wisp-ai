@@ -1,4 +1,3 @@
-// @effect-migrated
 import { defineTool, effectToolInput, readCharacter, enabledTool } from '@wisp/agent/tool';
 import { Schema } from 'effect';
 import { characterSections } from '../../contract/game-inspection.ts';

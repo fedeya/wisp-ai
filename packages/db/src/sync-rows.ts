@@ -1,4 +1,3 @@
-// @effect-migrated
 import { isDeepStrictEqual } from 'node:util';
 import { Effect, Schema } from 'effect';
 

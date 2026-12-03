@@ -1,4 +1,3 @@
-// @effect-migrated
 // Installs, starts, upgrades and uninstalls a built installer in a disposable
 // Windows CI profile, and writes what it saw to dist/installer-smoke.json.
 //   node scripts/verify-installer.ts [installer]   (dist/WispAI-<version>-windows-x64-setup.exe)

@@ -1,4 +1,3 @@
-// @effect-migrated allow=nodeIoImports: Node's HTTP server parses the CONNECT requests; Effect's HTTP server has no CONNECT hook
 import { createServer, type IncomingMessage } from 'node:http';
 import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';

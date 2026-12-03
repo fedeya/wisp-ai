@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Option, Ref } from 'effect';
 import type { Connection, GameCall } from '@wisp/wow-bridge';
 import { SessionState } from '#/session';

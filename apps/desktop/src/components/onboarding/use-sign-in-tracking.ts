@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ProviderId } from '@wisp/protocol/providers';
 import { useEffect, useRef } from 'react';
 import { useDesktop } from '../../use-desktop';

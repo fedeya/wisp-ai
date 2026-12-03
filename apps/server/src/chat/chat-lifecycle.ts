@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Result, Schema } from 'effect';
 import type { Chat, ChatStatus } from '#/session';
 

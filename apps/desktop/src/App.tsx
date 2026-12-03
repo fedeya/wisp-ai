@@ -1,4 +1,3 @@
-// @effect-migrated
 import { useEffect } from 'react';
 import {
   createMemoryRouter,

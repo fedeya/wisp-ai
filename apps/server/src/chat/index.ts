@@ -1,4 +1,3 @@
-// @effect-migrated
 export { layer as titleLayer, make as makeTitleAccess } from './agent-access.ts';
 export { CharacterKeys, layer as characterKeysLayer } from './character-keys.ts';
 export { createCharacterAdoption } from './character-adoption.ts';

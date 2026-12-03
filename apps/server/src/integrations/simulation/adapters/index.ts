@@ -1,4 +1,3 @@
-// @effect-migrated
 import { mage } from './mage.ts';
 import { warrior } from './warrior.ts';
 import { rogue } from './rogue.ts';

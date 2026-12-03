@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema, SchemaGetter, SchemaTransformation } from 'effect';
 
 // Building blocks for tool inputs. Defaults and optional keys apply to a

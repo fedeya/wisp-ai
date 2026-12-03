@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import { Service as Game } from '../contract/game.ts';
 import type { CharacterSections, GameAction, ItemSourcesInput } from '../contract/game.ts';

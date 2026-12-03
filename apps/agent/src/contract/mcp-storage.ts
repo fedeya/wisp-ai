@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { mcpDefinition } from '@wisp/protocol/mcp-setup';
 import { Context, Effect, Layer, Redacted, Schema } from 'effect';
 

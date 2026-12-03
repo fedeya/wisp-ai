@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Layer } from 'effect';
 import * as PostHog from './posthog.ts';
 import { make, UsageTelemetry } from './usage.ts';

@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: modelCall adapts the AI SDK's model calls
 import { APICallError, RetryError } from 'ai';
 import { Effect, Schema } from 'effect';
 

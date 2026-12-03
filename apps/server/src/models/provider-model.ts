@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises,effectRuns: adapter around the AI SDK's provider models, whose doGenerate returns a Promise and whose fetch callback must return one
 import { Effect, Redacted, Schema } from 'effect';
 import { HttpClientRequest, HttpMethod } from 'effect/http';
 import type { HttpClient } from 'effect/http';

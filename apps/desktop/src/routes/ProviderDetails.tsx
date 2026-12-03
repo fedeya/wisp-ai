@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Schema } from 'effect';
 import { providerId } from '@wisp/protocol/providers';
 import { useEffect, useRef } from 'react';

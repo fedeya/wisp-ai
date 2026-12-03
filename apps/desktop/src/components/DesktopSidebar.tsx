@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Fragment } from 'react';
 import { Link, NavLink } from 'react-router';
 import { desktopReadiness } from '../desktop-controller';

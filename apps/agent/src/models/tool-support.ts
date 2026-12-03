@@ -1,4 +1,3 @@
-// @effect-migrated
 import { openaiModelCatalog } from '@ai-sdk/openai/internal';
 import { getGoogleLanguageModelEntry } from '@ai-sdk/google/internal';
 import type { ModelCapability } from '@ai-sdk/provider';

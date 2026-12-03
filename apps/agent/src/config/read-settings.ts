@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema, type FileSystem } from 'effect';
 import { HostError } from '../contract/errors.ts';
 

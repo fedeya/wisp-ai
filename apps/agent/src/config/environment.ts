@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Config, ConfigProvider, Effect, Option, Redacted } from 'effect';
 
 /**

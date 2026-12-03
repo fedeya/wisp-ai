@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { JSONValue, ToolResultPart } from 'ai';
 import { Cause, Duration, Effect, JsonSchema, Option, Result, Schema, SchemaIssue } from 'effect';
 import type { Context, SchemaAST } from 'effect';

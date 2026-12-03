@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Cause, Duration, Effect, Option, Redacted, Schema } from 'effect';
 import type { HttpClientError, HttpClientResponse } from 'effect/http';
 import { providerDefinitions } from '@wisp/protocol/providers';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Context, Deferred, Duration, Effect, Option } from 'effect';
 import type { EngineEvent } from '@wisp/agent/engine';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';

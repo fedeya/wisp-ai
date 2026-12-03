@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Predicate } from 'effect';
 import {
   defineTool,

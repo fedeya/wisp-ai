@@ -1,4 +1,3 @@
-// @effect-migrated
 import { useEffect } from 'react';
 import { nativeCall } from '../api/calls';
 import { ActionProgress } from '../components/ui/ActionProgress';

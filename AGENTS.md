@@ -81,14 +81,13 @@ not on `PATH` by default. In PowerShell, add it before running addon checks:
 - `addon/tests/*_spec.lua`: Busted addon specs with WoW stubs and fixtures.
 - `scripts/tests/`: release and build-script tests.
 
-## Current priority: an Effect-native codebase
+## Effect conventions
 
-The TypeScript workspaces are moving to idiomatic Effect; the
-[Effect migration plan](docs/effect-migration.md) has the rules, the phases and
-what stays as it is. Every side effect, dependency, failure, resource and piece
-of background work goes through Effect, and data is modeled with `Schema`. Pure
-logic stays plain TypeScript, called from Effect code. Keep cleanup separate
-from behavior changes so reviewers can verify each on its own.
+The TypeScript workspaces are written in idiomatic Effect. Every side effect,
+dependency, failure, resource and piece of background work goes through Effect,
+and data is modeled with `Schema`. Pure logic stays plain TypeScript, called
+from Effect code. Keep cleanup separate from behavior changes so reviewers can
+verify each on its own.
 
 When working with Effect, load the [Effect skill](.agents/skills/effect-ts/SKILL.md)
 for local examples and verification guidance, and the matching reference of the
@@ -104,11 +103,14 @@ despite `hoist: false`; keep it on the same version as the workspaces.
 
 ### Effect rules
 
-- **Replace, don't wrap.** A migrated module has no `async`, `new Promise`,
+- **Replace, don't wrap.** A module has no `async`, `new Promise`,
   `try`/`catch`, thrown expected failures or `Effect.run*` inside it.
   `Effect.tryPromise` belongs only in adapters around third-party Promise APIs
   and maps the failure to a `Schema.TaggedError`. Don't use `Effect.promise` for
   work that can fail: a rejection becomes a defect.
+- **Typed failures.** Expected failures are `Schema.TaggedError`s in the error
+  channel. `Error` and `unknown` error types appear only at a boundary that
+  maps them right away.
 - **Run Effects only at the edges.** Internal operations return Effects that
   callers compose with `yield*`. Run them at the process entry point or where a
   library expects a `Promise`, such as an SDK callback, and capture the caller's
@@ -118,10 +120,10 @@ despite `hoist: false`; keep it on the same version as the workspaces.
   methods. Don't pass bags of callbacks (`changed`, `saveChats`) between
   modules: shared state lives in a service backed by `SubscriptionRef`, and
   whatever reacts to it subscribes to its changes.
-- **Leaves before the root.** Migrate adapters and domain services before
-  the composition root. `apps/server/src/server.ts` only composes the domain
-  layers into `ServerLayer`, which `main.ts` launches; no `Layer.build` or
-  `Context.get` inside it.
+- **The root only composes.** `apps/server/src/server.ts` only composes the
+  domain layers into `ServerLayer`, which `main.ts` launches; each domain
+  provides its own layer, and there is no `Layer.build` or `Context.get` in the
+  root.
 - **Keep layers closed.** Consumers depend on the domain service, not on the
   infrastructure under it such as `SqlDatabase`. Don't `Layer.provideMerge` it
   out to them, and don't use `Layer.mergeAll` or `provideMerge` just to make
@@ -140,6 +142,16 @@ despite `hoist: false`; keep it on the same version as the workspaces.
   test layers instead of objects cast with `as unknown as`, and `TestClock`
   instead of real sleeps or fake timers.
 
+Tests in `tests/` keep these rules from eroding. `tests/effect-boundaries.test.ts`
+fails when a workspace's count of non-Effect patterns (`zod`, Hono, Node I/O,
+`fetch`, timers, `process.env`, `new Promise`, `async`, `Effect.run*`,
+`Effect.promise`, `throw`, `try`, `JSON.parse`) rises above
+`tests/effect-boundaries-baseline.json`; lower the baseline after a PR that
+removes some with `pnpm --filter @wisp/tests effect-boundaries:baseline`, and
+list a file's patterns with `pnpm --filter @wisp/tests effect:audit <files...>`.
+The restricted-imports rules in `oxlint.config.ts` and the Effect diagnostics
+baseline ratchet the same way.
+
 ### Effect service layers
 
 Prefer exporting a service's layer separately from its `Context.Service` tag.
@@ -150,8 +162,9 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
 
 ## Conventions observed in the code
 
-- **Server layout:** `apps/server/src/` is moving to the
-  [target structure](docs/effect-migration.md#target-structure): one folder per
+- **Server and agent layout:** [Architecture](docs/architecture.md) has the
+  folder rules, which `tests/domain-boundaries.test.ts` and
+  `tests/agent-layers.test.ts` enforce. `apps/server/src/` has one folder per
   domain (`game/`, `chat/`, `turns/`, `routines/`, …) that owns its services,
   repository, schemas and API handlers; `platform/` for configuration, logging,
   the HTTP client, JSON files and the vault; `http/` for the servers; and only
@@ -159,12 +172,15 @@ clearly, for example `Capabilities.layerFromFile(...)`. Consumers can use
   surface: other domains import it as `#/<domain>` and platform modules as
   `#/platform/<name>` (the `imports` field of `apps/server/package.json`), never
   another domain's files. Inside a domain, files are named by role (`repo.ts`,
-  `api.ts`, `scheduler.ts`) without repeating the domain. Put new and migrated
-  modules in their target folder, never at the root. Each domain keeps its own
-  table access; the schema and connection live in `@wisp/db`. Moving a file keeps
-  its package export name; when a change replaces a module's API, rename or
-  remove the export and update every consumer in the same PR. All consumers live
-  in this repository, so don't add compatibility aliases.
+  `api.ts`, `scheduler.ts`) without repeating the domain. Put new modules in
+  their domain folder, never at the root. Folders in `apps/agent/src/` import
+  only those to their left in
+  `contract < config < session, models, integrations < tools < wisp < execution < engine.ts`.
+  Each server domain keeps its own table access; the schema and connection live
+  in `@wisp/db`. Moving a file keeps its package export name; when a change
+  replaces a module's API, rename or remove the export and update every consumer
+  in the same PR. All consumers live in this repository, so don't add
+  compatibility aliases.
 - **Shared schemas:** shapes are Effect `Schema` schemas owned by the workspace that defines
   the contract. The desktop–server contract is in `packages/protocol/src/`
   (`@wisp/protocol/providers`); what the agent asks of its host, such as tool

@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ConnectionView, ProviderId } from '@wisp/protocol/providers';
 import { Effect } from 'effect';
 import { useState } from 'react';

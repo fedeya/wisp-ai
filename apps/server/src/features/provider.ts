@@ -1,4 +1,3 @@
-// @effect-migrated
 import {
   ErrorCode,
   OpenFeatureEventEmitter,

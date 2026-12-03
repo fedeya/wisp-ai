@@ -1,4 +1,3 @@
-// @effect-migrated
 // Says whether a newer Forever build than the pinned one is out, so the game
 // data can be regenerated after a patch. Exits 1 when the pin is behind.
 //   pnpm data:check

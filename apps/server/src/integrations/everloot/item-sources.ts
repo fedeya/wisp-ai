@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Option, Schema } from 'effect';
 import type { Everloot } from '@wisp/agent/mcp';
 import type { ItemSourcesResult } from '@wisp/agent/contract/game';

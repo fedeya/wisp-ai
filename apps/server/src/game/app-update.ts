@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Layer, SubscriptionRef } from 'effect';
 
 /**

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Result, Schema, SchemaGetter } from 'effect';
 import { SLOT_COUNT } from '@wisp/protocol/addon-helpers';
 import { inflateMessage, type MailboxMessage } from './mailbox.ts';

@@ -1,4 +1,3 @@
-// @effect-migrated
 // The updater manifest (dist/latest.json) of a signed Windows installer.
 import type { ReleaseChannel } from '@wisp/releases';
 import { DateTime, Effect, FileSystem, Path, Schema } from 'effect';

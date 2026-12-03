@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Duration, Effect, Exit, Option, Redacted, Schedule, Schema, Scope } from 'effect';
 import { Signature } from 'effect/crypto';
 import { HttpClient, HttpClientRequest } from 'effect/http';

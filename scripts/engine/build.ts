@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: adapter around esbuild's build
 // Builds the packaged engine, dist/wisp-engine.exe: the server, its installer
 // and the agent's content bundled with esbuild, packaged as one executable by
 // pkg, then checked by the packaged-engine tests.

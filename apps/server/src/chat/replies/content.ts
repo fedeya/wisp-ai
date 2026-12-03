@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { Message, ReplyPreview } from '#/session';
 import { LegacyReplyStream } from './legacy.ts';
 

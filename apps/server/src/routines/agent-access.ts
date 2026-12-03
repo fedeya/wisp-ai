@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer } from 'effect';
 import * as Routines from '@wisp/agent/contract/routines';
 import { routineEvents } from '@wisp/protocol/routines';

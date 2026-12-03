@@ -1,4 +1,3 @@
-// @effect-migrated
 import { integrationContext, type CapabilityView } from '@wisp/protocol/capabilities';
 import { Effect, Option, Predicate, Schema } from 'effect';
 import type { Chat, Message } from '#/session';

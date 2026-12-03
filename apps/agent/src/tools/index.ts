@@ -1,4 +1,3 @@
-// @effect-migrated
 export { enabledTool, toolOffered } from './enabled-tool.ts';
 export { readCharacter, readItemSources, runGame, runGameAction } from './game-tool.ts';
 export {

@@ -1,4 +1,3 @@
-// @effect-migrated
 export { layer as agentLayer, make as makeAgentAccess } from './agent-access.ts';
 export {
   adoptMemoryOwner,

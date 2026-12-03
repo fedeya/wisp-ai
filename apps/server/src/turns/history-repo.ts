@@ -1,4 +1,3 @@
-// @effect-migrated
 import { and, asc, desc, eq, gte, isNotNull, max, ne, notInArray, sql } from 'drizzle-orm';
 import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import { v7 as uuidv7 } from 'uuid';

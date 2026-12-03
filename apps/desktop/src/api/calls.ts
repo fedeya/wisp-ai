@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: the one adapter from the native host's and Tauri's Promises to Effect
 import { listen } from '@tauri-apps/api/event';
 import type { NativeCommand } from '@wisp/protocol/native-commands';
 import { DesktopRequestError } from '@wisp/protocol/desktop-api';
