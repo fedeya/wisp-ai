@@ -18,7 +18,6 @@ import type { MemoryEdit } from '@wisp/agent/contract/memory';
 import {
   characterIdentity,
   characterProfile,
-  TurnContextCache,
   chooseChatModel,
   resumeChat,
   isEmptyDraft,
@@ -31,8 +30,8 @@ import {
 import type { CharacterProfile } from '#/chat';
 import { errorMessage } from '#/platform/errors';
 import type { UsageTelemetry } from '#/telemetry';
-import { endSession, type AgentEngine } from '../agent/agent-session.ts';
-import type { TurnRunner } from '#/turns';
+import { endSession, TurnContextCache } from '#/turns';
+import type { AgentEngine, TurnRunner } from '#/turns';
 
 // The addon's routine packets are strict, like the protocol schemas.
 const decodeRoutineEvent = Schema.decodeUnknownOption(routineEvent, rejectUnknownKeys);

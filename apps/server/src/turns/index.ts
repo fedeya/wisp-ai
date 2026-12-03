@@ -1,4 +1,7 @@
 // @effect-migrated
+export { endSession } from './agent-session.ts';
+export type { AgentEngine } from './agent-session.ts';
+export { queryCharacterSections, rememberTurnQuests, TurnContextCache } from './context.ts';
 export { make, PresentationFailed, TurnRunner } from './runner.ts';
 export type { TurnRequest } from './runner.ts';
 export { ReplyPublisher } from './reply-publisher.ts';

@@ -57,7 +57,7 @@ import {
   requestFailed,
   withDeadline,
 } from './provider-http.ts';
-import { ResponseStreamError, completedResponse } from './response-stream.ts';
+import { ResponseStreamError, completedResponse } from '#/platform/response-stream';
 
 /** `connections.json`: the connections without their keys, which the vault keeps. */
 const SavedConnections = Schema.Array(connectionConfig);

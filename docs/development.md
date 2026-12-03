@@ -467,7 +467,7 @@ and the agent and desktop handlers expose their respective HTTP contracts.
 `layerWith` in `server.ts` takes the secret vault and the lifecycle from its caller, so
 isolated integration tests build the whole server on test layers.
 
-- Shared Zod schemas define requests, responses and persisted conversation data.
+- Shared Effect `Schema` definitions describe requests, responses and persisted conversation data.
   Validate external data before using it; derive TypeScript types from schemas.
 - A failed load preserves the source file and prevents conversation saves. JSON
   writes use temporary files and atomic replacement. Conversation persistence is

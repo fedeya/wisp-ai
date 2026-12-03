@@ -222,18 +222,20 @@ layer(NodeServices.layer, { excludeTestServices: true })('database migrations', 
     }),
   );
 
-  it.effect('three processes can migrate and import the same database simultaneously', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const file = yield* temporaryDatabase;
-      const legacy = [
-        { ...newChat('legacy', 'game'), messages: [{ role: 'user', text: 'Import once' }] },
-      ];
-      yield* fs.writeFileString(
-        path.join(path.dirname(file), 'chats.json'),
-        JSON.stringify(legacy),
-      );
-      const source = `
+  it.effect(
+    'three processes can migrate and import the same database simultaneously',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const file = yield* temporaryDatabase;
+        const legacy = [
+          { ...newChat('legacy', 'game'), messages: [{ role: 'user', text: 'Import once' }] },
+        ];
+        yield* fs.writeFileString(
+          path.join(path.dirname(file), 'chats.json'),
+          JSON.stringify(legacy),
+        );
+        const source = `
         import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
         import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
         import { Effect, Layer } from 'effect';
@@ -246,23 +248,25 @@ layer(NodeServices.layer, { excludeTestServices: true })('database migrations', 
         ))));
         console.log(JSON.stringify(chats.map((c) => c.id)));
       `;
-      const results = yield* Effect.forEach(
-        [1, 2, 3],
-        () =>
-          Effect.promise(() =>
-            promisify(execFile)(process.execPath, ['--input-type=module', '-e', source, file], {
-              cwd: fileURLToPath(new URL('.', import.meta.url)),
-              windowsHide: true,
-            }),
-          ),
-        { concurrency: 'unbounded' },
-      );
-      expect(results.map(({ stdout }) => JSON.parse(stdout))).toEqual([
-        ['legacy'],
-        ['legacy'],
-        ['legacy'],
-      ]);
-    }),
+        const results = yield* Effect.forEach(
+          [1, 2, 3],
+          () =>
+            Effect.promise(() =>
+              promisify(execFile)(process.execPath, ['--input-type=module', '-e', source, file], {
+                cwd: fileURLToPath(new URL('.', import.meta.url)),
+                windowsHide: true,
+              }),
+            ),
+          { concurrency: 'unbounded' },
+        );
+        expect(results.map(({ stdout }) => JSON.parse(stdout))).toEqual([
+          ['legacy'],
+          ['legacy'],
+          ['legacy'],
+        ]);
+      }),
+    // It starts three Node processes, which a loaded CI runner can take seconds to do.
+    60_000,
   );
 
   it.effect(

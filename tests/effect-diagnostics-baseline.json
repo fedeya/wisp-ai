@@ -3,11 +3,10 @@
     "apps/agent": {
       "experimentalApiUsage": 7,
       "multipleEffectProvide": 2,
-      "unknownInEffectCatch": 5
+      "unknownInEffectCatch": 4
     },
     "apps/server": {
-      "globalErrorInEffectFailure": 3,
-      "multipleEffectProvide": 1
+      "globalErrorInEffectFailure": 3
     },
     "packages/wow-bridge": {
       "globalErrorInEffectFailure": 7,

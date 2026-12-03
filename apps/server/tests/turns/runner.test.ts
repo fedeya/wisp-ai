@@ -16,7 +16,8 @@ import type { AccountModel, Chat } from '#/session';
 import { UsageTelemetry } from '#/telemetry';
 import { make, ReplyPublisher } from '#/turns';
 import type { TurnRunner } from '#/turns';
-import { newChat, projectChats, queryCharacterSections } from '#/chat';
+import { newChat, projectChats } from '#/chat';
+import { queryCharacterSections } from '../../src/turns/context.ts';
 import { serverLogging } from '#/platform/logger';
 import {
   ModelProxyFailure,
@@ -899,7 +900,7 @@ describe('TurnRunner', () => {
       expect(yield* logged('chat.title_failed')).toEqual([]);
       yield* TestClock.adjust('1 millis');
       expect(yield* logged('chat.title_failed')).toMatchObject([
-        { error: 'The operation was aborted due to timeout' },
+        { error: 'The chat title was not ready within 20 seconds.' },
       ]);
       expect(f.chat.titleGenerated).not.toBe(true);
     }).pipe(Effect.provide(serverLogging)),

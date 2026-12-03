@@ -449,6 +449,8 @@ layer(NodeServices.layer, { excludeTestServices: true })('legacy product storage
           ).toEqual([path.basename(backup)]);
         }
       }),
+    // It starts three Node processes, which a loaded CI runner can take seconds to do.
+    60_000,
   );
 
   it.effect('memory rolls back a deletion if reordering the remaining entries fails', () =>
