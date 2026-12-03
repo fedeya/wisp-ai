@@ -159,21 +159,15 @@
     "no-console": 1,
     "quality/no-conditional-empty-object-spread": 3,
     "quality/no-known-value-widening": 1,
-    "quality/no-unknown-returns": 1,
     "quality/no-unsafe-dictionary-type": 1,
     "react-hooks/exhaustive-deps": 1,
     "react/button-has-type": 1,
     "typescript/array-type": 1,
-    "typescript/consistent-type-assertions": 2,
-    "typescript/no-unsafe-argument": 3,
-    "typescript/no-unsafe-assignment": 6,
-    "typescript/no-unsafe-member-access": 3,
-    "typescript/no-unsafe-type-assertion": 1,
     "unicorn/consistent-function-scoping": 1,
     "unicorn/prefer-single-call": 1,
     "unicorn/prefer-string-raw": 1,
     "unicorn/prefer-string-replace-all": 1,
-    "vitest/require-mock-type-parameters": 7
+    "vitest/require-mock-type-parameters": 6
   },
   "tests": {
     "import/consistent-type-specifier-style": 1,

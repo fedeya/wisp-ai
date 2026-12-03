@@ -36,7 +36,7 @@ export function RoutineScene({ locale }: { locale: Locale }) {
   const activeText = step === 7 ? talentAdvice : advice;
   const finishedWriting = letters >= activeText.length;
   const stopped = reduced || paused || !inView || !visible;
-  const [section, animate, write] = useSceneMotion(stopped, reduced);
+  const [section, animate, write] = useSceneMotion<HTMLElement>(stopped, reduced);
   const progress = useRef(0);
   useEffect(() => {
     progress.current = letters;

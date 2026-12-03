@@ -1,7 +1,7 @@
 import { containerClassName } from '../../components/ui';
 import { DownloadLink } from '../../components/download-link';
 import { ButtonLink } from '../../components/ui/button-link';
-import { getTranslator, translateData, localizedPath, type Locale } from '../../i18n';
+import { getTranslator, localizedPath, type Locale } from '../../i18n';
 import { resolveLocale, type LocalePageProps } from '../../i18n/server';
 import { localizedMetadata } from '../../seo';
 import Image from 'next/image';
@@ -75,8 +75,8 @@ export default async function Home({ params }: LocalePageProps) {
   const locale = await resolveLocale(params);
   const release = await getLatestRelease();
   const t = getTranslator(locale);
-  const faqs = translateData(baseFaqs, locale);
-  const abilities = translateData(baseAbilities, locale);
+  const faqs = baseFaqs.map(([question, answer]) => [t(question), t(answer)]);
+  const abilities = baseAbilities.map(([icon, title, text]) => [icon, t(title), t(text)]);
   return (
     <>
       <main id="main">

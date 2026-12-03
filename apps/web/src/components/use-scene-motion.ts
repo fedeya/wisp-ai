@@ -6,8 +6,8 @@ import { useCallback, useEffect, useRef } from 'react';
 
 // The scene timers and its in-flight animations share the same playback state.
 // Pause/resume keeps the current frame instead of restarting an entrance.
-export function useSceneMotion(stopped: boolean, reduced: boolean) {
-  const [scope, animate] = useAnimate();
+export function useSceneMotion<T extends Element>(stopped: boolean, reduced: boolean) {
+  const [scope, animate] = useAnimate<T>();
   const active = useRef(new Set<ReturnType<typeof animate>>());
   const paused = useRef(stopped);
 

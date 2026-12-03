@@ -12,18 +12,53 @@ export type PublishedRelease = {
   download: string;
   downloads: { label: string; url: string }[];
 };
+type GitHubAsset = { name: string; browser_download_url: string };
+/** The fields Wisp reads from GitHub's release JSON; drafts have no `published_at`. */
 type GitHubRelease = {
   tag_name: string;
-  name: string;
-  body: string;
+  body: string | null;
   draft: boolean;
   prerelease: boolean;
-  published_at: string;
-  assets: { name: string; browser_download_url: string }[];
+  published_at: string | null;
+  assets: GitHubAsset[];
 };
-export function publishedRelease(value: GitHubRelease): PublishedRelease | null {
+function isGitHubAsset(value: unknown): value is GitHubAsset {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'name' in value &&
+    typeof value.name === 'string' &&
+    'browser_download_url' in value &&
+    typeof value.browser_download_url === 'string'
+  );
+}
+function isGitHubRelease(value: unknown): value is GitHubRelease {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'tag_name' in value &&
+    typeof value.tag_name === 'string' &&
+    'body' in value &&
+    (value.body === null || typeof value.body === 'string') &&
+    'draft' in value &&
+    typeof value.draft === 'boolean' &&
+    'prerelease' in value &&
+    typeof value.prerelease === 'boolean' &&
+    'published_at' in value &&
+    (value.published_at === null || typeof value.published_at === 'string') &&
+    'assets' in value &&
+    isList(value.assets) &&
+    value.assets.every(isGitHubAsset)
+  );
+}
+function isList(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+/** A release from GitHub's JSON, or `null` when it is not a published Wisp release. */
+export function publishedRelease(value: unknown): PublishedRelease | null {
   try {
     if (
+      !isGitHubRelease(value) ||
       value.draft ||
       !value.published_at ||
       Number.isNaN(Date.parse(value.published_at)) ||
@@ -79,7 +114,7 @@ export async function getReleaseHistory(channel: ReleaseChannel, page = 1) {
     const start = (Math.max(1, page) - 1) * pageSize;
     const releases: PublishedRelease[] = [];
     let cursor = 1;
-    let raw: GitHubRelease[];
+    let raw: unknown[];
     // Filter before paginating: nightly builds must not crowd stable releases out
     // of a page. Fetch one extra matching release to know whether Older is useful.
     do {
@@ -87,7 +122,11 @@ export async function getReleaseHistory(channel: ReleaseChannel, page = 1) {
       if (!response.ok) {
         throw Error(`GitHub returned ${response.status}`);
       }
-      raw = await response.json();
+      const body: unknown = await response.json();
+      if (!isList(body)) {
+        throw Error('GitHub returned no release list');
+      }
+      raw = body;
       releases.push(
         ...raw
           .map(publishedRelease)

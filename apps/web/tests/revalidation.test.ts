@@ -40,13 +40,13 @@ test('authorized release publication immediately expires data and rendered pages
 });
 
 test('release histories and individual entries participate in publication invalidation', async () => {
-  const fetch = vi.fn().mockImplementation(async () => Response.json([]));
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json([]));
   vi.stubGlobal('fetch', fetch);
   await getReleaseHistory('stable');
   await getReleaseHistory('nightly');
   await getPublishedRelease('0.1.0');
   expect(fetch).toHaveBeenCalledTimes(3);
   for (const [, options] of fetch.mock.calls) {
-    expect(options.next).toEqual({ revalidate: 300, tags: ['github-releases'] });
+    expect(options?.next).toEqual({ revalidate: 300, tags: ['github-releases'] });
   }
 });
