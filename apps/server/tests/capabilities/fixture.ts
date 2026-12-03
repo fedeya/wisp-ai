@@ -1,5 +1,5 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
-import { Context, Effect, FileSystem, Layer, Path, Stream } from 'effect';
+import { Effect, FileSystem, Layer, Path, Stream } from 'effect';
 import { defaultCapabilities, toolFeatures } from '@wisp/protocol/capabilities';
 import type { Capability } from '@wisp/protocol/capabilities';
 import * as Capabilities from '#/capabilities';
@@ -27,16 +27,3 @@ export const unsavedCapabilitiesLayer = (catalog: readonly Capability[] = defaul
     Layer.provide(featuresAt(Effect.succeed({}))),
     Layer.provide([FileSystem.layerNoop({}), Path.layer, NodeCrypto.layerSecureRandom]),
   );
-
-/**
- * `unsavedCapabilitiesLayer`'s services, built synchronously, for the tests
- * of unmigrated consumers.
- */
-export function unsavedCapabilities(catalog: readonly Capability[] = defaultCapabilities()) {
-  const context = Effect.runSync(Effect.scoped(Layer.build(unsavedCapabilitiesLayer(catalog))));
-  const settings = Context.get(context, Capabilities.CapabilitySettings);
-  return {
-    settings,
-    integrations: Context.get(context, Capabilities.IntegrationState),
-  };
-}
