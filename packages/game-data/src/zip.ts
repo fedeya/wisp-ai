@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Predicate, Schema } from 'effect';
 import { inflateRawSync } from 'node:zlib';
 

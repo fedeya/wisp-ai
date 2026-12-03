@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import { RecordOf } from './checks.js';
 // Shared by the agent's MCP manager and the desktop routes contract.

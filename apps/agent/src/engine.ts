@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Cause, Context, Effect, Fiber, Layer, Queue, Schema, Scope, Stream } from 'effect';
 import { v7 as uuidv7 } from 'uuid';
 import { EngineConfig } from './contract/engine-config.ts';

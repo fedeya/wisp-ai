@@ -1,4 +1,3 @@
-// @effect-migrated
 // Reads the environment through the active ConfigProvider, for the scripts
 // that list variables or match their names as Node's process.env does.
 import { ConfigProvider, Effect, Option } from 'effect';

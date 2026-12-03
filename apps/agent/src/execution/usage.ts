@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Option, Schema } from 'effect';
 import type { TokenUsage } from '../session/session-history.ts';
 import type * as SessionHistory from '../session/session-history.ts';

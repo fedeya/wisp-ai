@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Duration, Effect, FiberHandle, Layer, Option, Schedule } from 'effect';
 import { CapabilitySettings } from '#/capabilities';
 import { SessionState } from '#/session';

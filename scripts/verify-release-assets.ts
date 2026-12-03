@@ -1,4 +1,3 @@
-// @effect-migrated
 // The publish job downloads the build from another runner. A download that stops
 // early can leave a truncated installer, so check every asset before uploading it.
 //   node scripts/verify-release-assets.ts   checks dist/ against package.json and the app's updater key

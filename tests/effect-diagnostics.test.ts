@@ -10,7 +10,7 @@ import {
   readEffectDiagnosticsBaseline,
   typecheckProjects,
 } from './effect-diagnostics.ts';
-import { compare } from './effect-migration.ts';
+import { compare } from './effect-boundaries.ts';
 import { unbuiltWorkspaces } from './lint-baseline.ts';
 
 // Without the test services, so the note about drops goes to the real console.

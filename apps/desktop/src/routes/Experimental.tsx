@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Navigate } from 'react-router';
 import type { FeatureChannel, FeatureView } from '@wisp/protocol/features';
 import DataState from '../components/ui/DataState';

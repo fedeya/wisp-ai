@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Option, Predicate, Schema } from 'effect';
 import { safeErrorMessage } from '#/platform/errors';
 

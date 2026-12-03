@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import { DatasetError, type Dataset } from '../dataset.ts';
 import type { LuaTable } from '../lua.ts';

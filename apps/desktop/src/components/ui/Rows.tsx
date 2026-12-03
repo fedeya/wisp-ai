@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ReactNode } from 'react';
 
 /** Small section label above a group of rows. */

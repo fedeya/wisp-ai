@@ -1,4 +1,3 @@
-// @effect-migrated
 // A stable release promotes a Nightly that was already published from main, so it
 // ships the exact source players on the Nightly channel ran (no newer main commits).
 //   NIGHTLY_TAG=<tag> RELEASE_VERSION=<X.Y.Z> node scripts/resolve-stable-release.ts

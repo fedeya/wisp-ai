@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Option, Schema, SchemaGetter } from 'effect';
 import type { ChatGPTAuth } from '#/auth';
 import type { searchBudget } from '@wisp/protocol/search';

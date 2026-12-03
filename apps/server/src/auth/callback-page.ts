@@ -1,4 +1,3 @@
-// @effect-migrated
 import { HttpServerResponse } from 'effect/http';
 
 /** How a sign-in ended, as the browser tab reports it. */

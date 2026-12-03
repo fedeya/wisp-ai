@@ -1,4 +1,3 @@
-// @effect-migrated
 import { tv } from 'tailwind-variants';
 const fieldBase =
   'min-h-[32px] min-w-0 w-full rounded-[4px] border border-solid border-field-line bg-field px-[10px] py-[6px] hover:bg-hover text-[#e4ebe9] placeholder:text-[#91a1a8]';

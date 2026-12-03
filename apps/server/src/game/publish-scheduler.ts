@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Effect, Ref } from 'effect';
 import type { Scope } from 'effect';
 

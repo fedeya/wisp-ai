@@ -1,4 +1,3 @@
-// @effect-migrated
 export { addonVersionFromToc } from './addon-version.ts';
 export { layer as agentLayer } from './agent-game-access.ts';
 export { addonHandlers, appUpdateHandlers, GameControl } from './api.ts';

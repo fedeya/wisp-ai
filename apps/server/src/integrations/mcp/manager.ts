@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Everloot, McpConnection, McpManager } from '@wisp/agent/mcp';
 import * as McpStorage from '@wisp/agent/contract/mcp-storage';
 import { Effect, Layer, Option, Path, Predicate, Schema } from 'effect';

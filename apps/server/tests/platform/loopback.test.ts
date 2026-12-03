@@ -1,4 +1,3 @@
-// @effect-migrated
 import { expect, it } from '@effect/vitest';
 import { Context, Effect, Layer } from 'effect';
 import { HttpServer } from 'effect/http';

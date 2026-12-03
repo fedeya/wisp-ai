@@ -1,4 +1,3 @@
-// @effect-migrated allow=nodeIoImports: NodeHttpServer serves the Node server it is given
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer takes a node:http server
 import { createServer } from 'node:http';
 import { Effect, Layer, Predicate } from 'effect';

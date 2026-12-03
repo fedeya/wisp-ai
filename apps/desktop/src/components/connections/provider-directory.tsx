@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { providerDefinitions, providerId, type ProviderId } from '@wisp/protocol/providers';
 import Icon from '../ui/Icon';

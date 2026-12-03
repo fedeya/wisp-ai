@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Switch } from '@base-ui/react/switch';
 
 export default function Toggle({

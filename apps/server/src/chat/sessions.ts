@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { Chat } from '#/session';
 export function isEmptyDraft(chat: Chat): boolean {
   return (

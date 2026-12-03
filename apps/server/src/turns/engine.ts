@@ -1,4 +1,3 @@
-// @effect-migrated
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import {
   ConfigProvider,

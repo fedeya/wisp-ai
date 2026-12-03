@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Predicate, Schema } from 'effect';
 import { IntBetween, LimitedString, NumberBetween, refine } from './tool-inputs.ts';
 

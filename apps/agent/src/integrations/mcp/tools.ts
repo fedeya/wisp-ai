@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Schema } from 'effect';
 import { HostError } from '../../contract/errors.ts';
 import * as Capabilities from '../../config/capabilities.ts';

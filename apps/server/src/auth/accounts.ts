@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Fiber, FiberSet, Layer, Ref } from 'effect';
 import { HostOperationError } from '#/platform/errors';
 import { Lifecycle } from '#/platform/lifecycle';

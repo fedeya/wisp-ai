@@ -1,4 +1,3 @@
-// @effect-migrated
 // The addon's release version, MAJOR.MINOR.PATCH: the base version in its TOC,
 // with a patch that counts the first-parent commits changing the addon since then.
 //   node scripts/addon-release-version.ts version [ref]   prints it for ref (HEAD)

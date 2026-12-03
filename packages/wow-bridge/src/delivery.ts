@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Predicate, type Result, Schema } from 'effect';
 import type { AddonFiles } from './addon-files.ts';
 import { logTransportError } from './logging.ts';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
 import { HttpApi } from 'effect/http-api';

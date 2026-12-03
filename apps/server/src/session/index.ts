@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from 'effect';
 import type { Chat, Message } from './chat.ts';
 

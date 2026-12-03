@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Result, Schema } from 'effect';
 
 /** An item in the pinned simulator/items.json. */

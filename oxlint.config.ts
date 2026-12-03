@@ -17,7 +17,8 @@ const serverBoundary = { group: ['@wisp/server', '@wisp/server/*'] };
 
 // Folders with no zod, Hono or Node I/O imports must stay that way: Effect
 // Schema, HttpApi, FileSystem, ChildProcess and HttpClient replace them.
-const effectMigrationMessage = 'Use the Effect equivalent instead; see docs/effect-migration.md.';
+const effectEquivalentMessage =
+  'Use the Effect equivalent instead; see .agents/skills/effect-ts/SKILL.md.';
 const effectRestrictedImports = {
   paths: [
     'zod',
@@ -30,11 +31,11 @@ const effectRestrictedImports = {
     'node:http',
     'https',
     'node:https',
-  ].map((name) => ({ name, message: effectMigrationMessage })),
+  ].map((name) => ({ name, message: effectEquivalentMessage })),
   patterns: [
     {
       group: ['zod/*', 'hono/*', '@hono/*', 'fs/*', 'node:fs/*'],
-      message: effectMigrationMessage,
+      message: effectEquivalentMessage,
     },
   ],
 };
@@ -55,7 +56,7 @@ const effectRuns = [
   'runSyncWith',
 ];
 const desktopRunMessage =
-  "Hand the Effect to the desktop store's runtime with useDesktopRun; see docs/effect-migration.md.";
+  "Hand the Effect to the desktop store's runtime with useDesktopRun; see .agents/skills/effect-ts/SKILL.md.";
 
 export default defineConfig({
   extends: [cloudflare],
@@ -92,7 +93,7 @@ export default defineConfig({
     'typescript/no-unsafe-member-access': 'error',
     'typescript/no-unsafe-return': 'error',
     'typescript/no-unsafe-type-assertion': 'error',
-    // Preset rules from the migration baseline whose findings are all fixed.
+    // Preset rules from the lint baseline whose findings are all fixed.
     'no-empty': 'error',
     'quality/no-chained-type-assertions': 'error',
     'typescript/no-unnecessary-type-assertion': 'error',

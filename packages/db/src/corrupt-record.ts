@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Array as Arr, Effect, Option, Predicate, Schema } from 'effect';
 
 /** A saved row that does not decode with its schema; it is left in the database as it is. */

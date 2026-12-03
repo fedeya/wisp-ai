@@ -1,4 +1,3 @@
-// @effect-migrated
 // Release versions: stamping one into every app manifest, and the version math.
 //   node scripts/release-version.ts <version>
 import { releaseChannel, stableVersion, unsupportedReleaseVersion } from '@wisp/releases';

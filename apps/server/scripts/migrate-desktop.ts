@@ -1,4 +1,3 @@
-// @effect-migrated
 // Imports a previous Wisp installation into this one, for Desktop's import
 // command: `migrate-desktop.ts <previous installation folder>`, with this
 // installation's data folder in WISP_DATA_DIR.

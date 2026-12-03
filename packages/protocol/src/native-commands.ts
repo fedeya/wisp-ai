@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema, Struct } from 'effect';
 import { desktopInfoSchema } from './desktop.js';
 // The contract between the desktop webview and the Rust host: what each

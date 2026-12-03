@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Layer } from 'effect';
 import { featureFlags } from '@wisp/protocol/features';
 import { Features, make } from './flags.ts';

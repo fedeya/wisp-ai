@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { RecordOf } from './checks.js';
 

@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { FeatureFlag } from '@wisp/protocol/features';
 import { Context, Effect, FileSystem, Layer, Schema } from 'effect';
 import { HostError } from '../contract/errors.ts';

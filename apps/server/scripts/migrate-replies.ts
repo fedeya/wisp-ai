@@ -1,4 +1,3 @@
-// @effect-migrated
 // Converts the replies saved before the rich reply stream, offline: run it with
 // Wisp stopped, as `migrate-replies.ts`, with the data folder in WISP_DATA_DIR
 // (the resource root when unset). It backs the database up first and prints

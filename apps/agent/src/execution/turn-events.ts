@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { TextStreamPart, ToolSet } from 'ai';
 import { Option, Schema } from 'effect';
 import type { Effect } from 'effect';

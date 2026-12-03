@@ -1,4 +1,3 @@
-// @effect-migrated
 import { useState } from 'react';
 import { Link } from 'react-router';
 import GameInstallation from '../components/settings/GameInstallation';

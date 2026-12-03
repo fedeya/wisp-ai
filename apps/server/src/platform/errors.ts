@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { DesktopRequestError } from '@wisp/protocol/desktop-api';
 

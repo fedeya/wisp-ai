@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import { SecureRandom } from 'effect/crypto';

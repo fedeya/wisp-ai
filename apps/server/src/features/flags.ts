@@ -1,4 +1,3 @@
-// @effect-migrated
 import { OpenFeature } from '@openfeature/web-sdk';
 import { Context, Effect, Schema, Semaphore, Stream, SubscriptionRef } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';

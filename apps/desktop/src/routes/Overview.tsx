@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { native } from '../api';

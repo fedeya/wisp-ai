@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Path, Schema } from 'effect';
 import { AppConfig } from '#/platform/config';
 import * as JsonFile from '#/platform/json-file';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer } from 'effect';
 import * as ConversationTitle from '@wisp/agent/contract/conversation-title';
 import { CapabilitySettings } from '#/capabilities';

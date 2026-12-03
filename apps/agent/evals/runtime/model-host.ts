@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises,fetchCalls: the evals reach the eval bridge's model server, another process, with fetch
 import { Effect, Schema } from 'effect';
 import { ModelHost, selectedModel } from '../../src/contract/agent-rpc.ts';
 import { HostError, hostCall } from '../../src/contract/errors.ts';

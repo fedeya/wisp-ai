@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer, Stream } from 'effect';
 import { Lifecycle } from '#/platform/lifecycle';
 import { SessionState } from '#/session';

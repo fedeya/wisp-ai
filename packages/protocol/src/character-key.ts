@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Schema } from 'effect';
 // A character key is [game, guid]: the GUID never changes for a character, so
 // data stored under it survives realm and name changes. Keys saved before the

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import type { Effect, FileSystem, Path } from 'effect';
 import { AtlasLootPin, type AtlasLoot } from './atlasloot.ts';

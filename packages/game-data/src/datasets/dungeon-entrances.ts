@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import type { FileSystem, Path } from 'effect';
 import { UiMapAssignmentRow, UiMapRow, zonesAt } from '../coordinates.ts';

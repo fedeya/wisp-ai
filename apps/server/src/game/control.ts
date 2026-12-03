@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer, SubscriptionRef } from 'effect';
 import { HostOperationError } from '#/platform/errors';
 import { Lifecycle } from '#/platform/lifecycle';

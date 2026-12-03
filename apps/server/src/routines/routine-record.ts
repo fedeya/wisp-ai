@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import { routineRun, savedRoutine } from '@wisp/protocol/routines';
 import type { Routine, RoutineRun } from '@wisp/protocol/routines';

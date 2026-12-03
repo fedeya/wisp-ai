@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ToolName } from '@wisp/protocol/capabilities';
 import type { Tool } from './tool.ts';
 import type { CapabilitySnapshot } from '../config/capabilities.ts';

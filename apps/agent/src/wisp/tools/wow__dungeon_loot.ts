@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import { defineTool, effectToolInput, runGame, enabledTool, toolError } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';

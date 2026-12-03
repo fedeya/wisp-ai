@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Dialog } from '@base-ui/react/dialog';
 import { useForm, useSelector } from '@tanstack/react-form';
 import { useId, useImperativeHandle, useRef, useState, type RefObject } from 'react';

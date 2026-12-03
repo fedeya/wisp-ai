@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { createOpenAI } from '@ai-sdk/openai';
 import { Option, Schema } from 'effect';
 type CallOptions = Parameters<

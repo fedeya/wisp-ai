@@ -1,4 +1,3 @@
-// @effect-migrated
 import { createHash } from 'node:crypto';
 import type { LanguageModel } from 'ai';
 import { Cause, Context, Duration, Effect, Layer, Schema } from 'effect';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { uiNode } from '@wisp/agent/contract/ui-schema';
 import { referenceSchema } from '@wisp/agent/contract/rich-reference';

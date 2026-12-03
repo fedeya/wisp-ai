@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Schema } from 'effect';
 import { Message, type Entry, type StoredMessage } from './session-message.ts';
 

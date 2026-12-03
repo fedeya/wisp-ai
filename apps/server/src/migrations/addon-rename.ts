@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 

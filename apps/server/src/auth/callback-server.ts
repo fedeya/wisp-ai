@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer } from 'effect';
 import { HttpRouter, HttpServerResponse } from 'effect/http';
 import type { HttpServerRequest } from 'effect/http';

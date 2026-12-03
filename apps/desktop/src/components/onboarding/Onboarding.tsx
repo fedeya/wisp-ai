@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ProviderId } from '@wisp/protocol/providers';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import logo from '../../../../../assets/wisp.png';

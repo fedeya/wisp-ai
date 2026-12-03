@@ -1,4 +1,3 @@
-// @effect-migrated
 import { createHash } from 'node:crypto';
 import type { AssistantContent, ModelMessage, ToolResultPart, UserModelMessage } from 'ai';
 import { isJSONObject, isJSONValue } from '@ai-sdk/provider';

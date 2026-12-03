@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { Session } from '#/session';
 import { PRESENT_UI_TOOL } from '@wisp/agent/contract/reply-presentation';
 import { replyContent, replyPresentationProgress } from './replies/content.ts';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer, Option, Ref, Schema, SchemaGetter, Semaphore } from 'effect';
 import type { FileSystem, Path } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';

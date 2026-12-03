@@ -1,4 +1,3 @@
-// @effect-migrated
 import { HttpApi } from 'effect/http-api';
 import { DesktopWebviewApi } from '@wisp/protocol/desktop-api';
 import { desktop } from './desktop';

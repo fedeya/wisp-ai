@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 
 // The UiMapAssignment columns that place a UI map over a continent: its world

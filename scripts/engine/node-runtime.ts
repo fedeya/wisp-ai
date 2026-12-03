@@ -1,4 +1,3 @@
-// @effect-migrated
 // The Node installation and module resolution the build scripts package from.
 import { createRequire } from 'node:module';
 import { Effect, FileSystem, Path, Predicate, Schema } from 'effect';

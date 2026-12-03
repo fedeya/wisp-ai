@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectPromises: hostCall adapts the host's fetch
 import { Effect, Option, Schema } from 'effect';
 
 /**

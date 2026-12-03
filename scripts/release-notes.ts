@@ -1,4 +1,3 @@
-// @effect-migrated
 // Release notes: Changie fragments for Stable, the commits since the last
 // published Nightly otherwise, and the GitHub releases they are compared with.
 import { isNightlyVersion, newerNightly, nightlyVersion, stableVersion } from '@wisp/releases';

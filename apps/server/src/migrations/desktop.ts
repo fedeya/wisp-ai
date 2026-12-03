@@ -1,4 +1,3 @@
-// @effect-migrated
 import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient';
 import { copyDatabaseSnapshot, DATABASE_NAME } from '@wisp/db/application-file';
 import * as Sql from '@wisp/db/sql-database';

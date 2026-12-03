@@ -1,4 +1,3 @@
-// @effect-migrated
 /** Player-facing context for an integration's page: what it is, where it comes from, what to ask. */
 export type IntegrationGuide = {
   about: string;

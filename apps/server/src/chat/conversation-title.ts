@@ -1,4 +1,3 @@
-// @effect-migrated
 export function conversationTitle(value: unknown): string | undefined {
   if (typeof value !== 'string') {
     return;

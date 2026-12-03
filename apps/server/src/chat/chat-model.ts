@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Result, Schema } from 'effect';
 import type { AccountModel } from '#/session';
 

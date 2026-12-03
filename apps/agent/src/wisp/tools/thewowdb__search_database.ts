@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import { defineTool, effectToolInput, enabledTool } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';

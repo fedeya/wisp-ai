@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Effect, Layer } from 'effect';
 import type { HostError } from './errors.ts';
 import * as ConversationTitle from './conversation-title.ts';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Schema } from 'effect';
 
 export const COMPACTION_THRESHOLD = 0.75;

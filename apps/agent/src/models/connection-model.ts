@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns: the AI SDK calls the model's fetch and its middleware's transformParams with Promises, so each runs on the context captured when the model was made
 import { createProviderModel } from './providers.ts';
 import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';

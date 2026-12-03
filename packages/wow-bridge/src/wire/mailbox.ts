@@ -1,4 +1,3 @@
-// @effect-migrated
 // Wisp v2 framing. Independent of the original helper-stream wire format.
 import { Result, Schema } from 'effect';
 import { crc32, inflateSync } from 'node:zlib';

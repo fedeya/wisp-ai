@@ -1,4 +1,3 @@
-// @effect-migrated
 // Reusable downlink state messages. Paths use JSON/JavaScript's zero-based indexes.
 import { Predicate, Result, Schema } from 'effect';
 import { deflateSync } from 'node:zlib';

@@ -1,4 +1,3 @@
-// @effect-migrated
 // What the release scripts share with the GitHub Actions runner.
 import { Config, Effect, FileSystem, Option } from 'effect';
 

@@ -2,11 +2,10 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import { expect, layer } from '@effect/vitest';
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect';
-import { moduleSpecifiers, repositoryRoot } from './effect-migration.ts';
+import { moduleSpecifiers, repositoryRoot } from './effect-boundaries.ts';
 
 /**
- * The folder order of `apps/agent/src`, from "Target structure" in
- * docs/effect-migration.md:
+ * The folder order of `apps/agent/src`, from docs/architecture.md:
  *
  *     contract < config < session, models, integrations < tools < wisp < execution < engine.ts
  *

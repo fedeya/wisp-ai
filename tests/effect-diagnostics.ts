@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Order, Path, Schema } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
-import { fromHere, repositoryRoot, ScoreboardSchema } from './effect-migration.ts';
-import type { Change, Scoreboard } from './effect-migration.ts';
+import { fromHere, repositoryRoot, ScoreboardSchema } from './effect-boundaries.ts';
+import type { Change, Scoreboard } from './effect-boundaries.ts';
 
 /**
  * Effect language service ratchet: how many warnings each workspace's

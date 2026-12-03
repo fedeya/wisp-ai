@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer, SubscriptionRef } from 'effect';
 import { McpManager } from '@wisp/agent/mcp';
 import { characterLabel } from '@wisp/protocol/character-key';

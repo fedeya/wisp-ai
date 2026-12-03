@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Predicate, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 import { searchConfig } from '@wisp/protocol/search';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Layer } from 'effect';
 import { CapabilitySettings } from '#/capabilities';
 import { GameConnection } from '#/game';

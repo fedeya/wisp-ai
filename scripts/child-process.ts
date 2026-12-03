@@ -1,4 +1,3 @@
-// @effect-migrated
 // Runs the command-line tools the release scripts drive (git, gh, changie).
 import { Effect, Schema, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';

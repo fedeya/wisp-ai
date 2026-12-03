@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Predicate, Schedule } from 'effect';
 import type { GameInspection } from '@wisp/agent/contract/game';
 

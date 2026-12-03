@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Schema } from 'effect';
 import { rejectUnknownKeys, TrimmedString } from '@wisp/protocol/checks';
 import { settingsUpdate, settingsUndo } from './settings.ts';

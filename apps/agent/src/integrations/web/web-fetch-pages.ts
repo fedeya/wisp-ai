@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Context, Duration, Effect, Layer, Ref, Schema } from 'effect';
 import { SecureRandom } from 'effect/crypto';
 

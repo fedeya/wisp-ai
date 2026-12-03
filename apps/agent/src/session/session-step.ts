@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ModelMessage, TextStreamPart, ToolSet } from 'ai';
 import { Predicate, Schema } from 'effect';
 import { ContentParts, UNREADABLE_CONTENT } from './session-message.ts';

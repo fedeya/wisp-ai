@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import type * as Agent from '@wisp/agent/engine';
 import { withConversationHistory } from './context.ts';

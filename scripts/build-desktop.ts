@@ -1,4 +1,3 @@
-// @effect-migrated
 // Builds the Windows installer into dist/ with its checksum, build metrics and,
 // when signed, its updater manifest. Only the optimized native executable is
 // reused from the cache; everything it bundles is staged fresh.

@@ -1,4 +1,3 @@
-// @effect-migrated
 // Inputs each contract schema accepts, with what it decodes them to, and inputs
 // it rejects. They were checked against the zod schemas these replaced, so the
 // same inputs pass and fail as before.

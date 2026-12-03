@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Cause, Duration, Effect, Schema } from 'effect';
 import type { HttpClientError } from 'effect/http';
 

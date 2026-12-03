@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 

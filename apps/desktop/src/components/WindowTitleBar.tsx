@@ -1,4 +1,3 @@
-// @effect-migrated
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Result } from 'effect';
 import { useEffect, useState } from 'react';

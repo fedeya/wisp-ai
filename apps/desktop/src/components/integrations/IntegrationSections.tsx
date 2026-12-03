@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { CapabilityView } from '@wisp/protocol/capabilities';
 import type { ReactNode } from 'react';
 import { useCopyFeedback } from '../../use-copy-feedback';

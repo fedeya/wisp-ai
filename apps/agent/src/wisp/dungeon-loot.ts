@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import type { dungeonLootInput, gearCandidatesInput } from '../contract/game-inspection.ts';
 import type { InspectionResult } from '../contract/game-inspection-results.ts';

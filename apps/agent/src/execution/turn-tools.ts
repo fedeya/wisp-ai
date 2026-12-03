@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns,throwStatements: the AI SDK calls each tool from its own callback, where the tool's Effect runs with the turn's context; `throw` is the eval fixtures' name for a failed call
 import { hasToolCall, isStepCount, tool, type StopCondition, type ToolSet } from 'ai';
 import { Effect, Predicate, Schema } from 'effect';
 import { KeyedRecord, withDefault } from '../contract/tool-inputs.ts';

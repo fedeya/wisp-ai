@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Context, Schema } from 'effect';
 import type { Effect } from 'effect';
 import { providerId } from '@wisp/protocol/providers';

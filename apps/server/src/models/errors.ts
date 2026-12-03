@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Predicate, Schema } from 'effect';
 import type { PlatformError } from 'effect/PlatformError';
 

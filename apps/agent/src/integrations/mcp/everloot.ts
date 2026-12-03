@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect, Schema } from 'effect';
 import type { Capability } from '@wisp/protocol/capabilities';
 import type * as McpManager from './manager.ts';

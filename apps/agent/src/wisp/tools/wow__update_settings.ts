@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Predicate } from 'effect';
 import { defineTool, effectToolInput, enabledTool, runGameAction } from '@wisp/agent/tool';
 import { settingsUpdate } from '../../contract/settings.ts';

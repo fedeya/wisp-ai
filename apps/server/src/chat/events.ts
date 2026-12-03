@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Option, Schema } from 'effect';
 import type { EngineEvent } from '@wisp/agent/engine';
 import type { Chat, ChatUsage } from '#/session';

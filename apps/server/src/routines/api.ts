@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Clock, Effect, Option } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi, DesktopRequestError } from '@wisp/protocol/desktop-api';

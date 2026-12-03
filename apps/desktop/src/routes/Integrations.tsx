@@ -1,4 +1,3 @@
-// @effect-migrated
 import { useEffect, useRef, type ComponentProps } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import type { Status } from '../api';

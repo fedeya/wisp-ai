@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns: the store's one ManagedRuntime, made and disposed with each desktop session
 import { Channel } from '@tauri-apps/api/core';
 import {
   Cause,

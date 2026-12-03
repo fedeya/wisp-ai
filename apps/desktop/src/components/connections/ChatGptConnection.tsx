@@ -1,4 +1,3 @@
-// @effect-migrated
 import { useForm, useSelector } from '@tanstack/react-form';
 import { Effect, Option } from 'effect';
 import { useNavigate } from 'react-router';

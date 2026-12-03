@@ -1,4 +1,3 @@
-// @effect-migrated
 import { characterLabel } from '@wisp/protocol/character-key';
 import { describeRoutineTrigger } from '@wisp/protocol/routines';
 import { ActionProgress } from '../components/ui/ActionProgress';

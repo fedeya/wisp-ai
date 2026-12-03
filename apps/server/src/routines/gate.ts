@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { RoutineRun } from '@wisp/protocol/routines';
 import { Clock, Context, Effect, Layer, Option, Ref, Schema } from 'effect';
 

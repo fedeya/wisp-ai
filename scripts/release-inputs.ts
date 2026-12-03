@@ -1,4 +1,3 @@
-// @effect-migrated
 // Says whether a push to main changed anything the app release packages.
 //   RELEASE_BASE_SHA=<sha> node scripts/release-inputs.ts
 import { Config, Console, Effect, Option } from 'effect';

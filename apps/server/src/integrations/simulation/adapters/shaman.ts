@@ -1,4 +1,3 @@
-// @effect-migrated
 import type { ClassAdapter } from './types.ts';
 export const shaman: ClassAdapter = {
   token: 'SHAMAN',

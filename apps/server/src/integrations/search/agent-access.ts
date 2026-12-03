@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Cause, Clock, Effect, Exit, Layer } from 'effect';
 import * as WebSearchPort from '@wisp/agent/contract/web-search';
 import type { WebSearchQuery } from '@wisp/protocol/search';

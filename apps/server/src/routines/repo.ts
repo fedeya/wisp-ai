@@ -1,4 +1,3 @@
-// @effect-migrated
 import { and, asc, desc, eq, lte, ne, or, sql } from 'drizzle-orm';
 import {
   Array as Arr,

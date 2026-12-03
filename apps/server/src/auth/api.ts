@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Effect } from 'effect';
 import { HttpApiBuilder } from 'effect/http-api';
 import { DesktopApi } from '@wisp/protocol/desktop-api';

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { defineTool, effectToolInput, runGame, enabledTool } from '@wisp/agent/tool';
 import { rejectUnknownKeys } from '@wisp/protocol/checks';
 import { combatInput } from '../../contract/game-inspection.ts';

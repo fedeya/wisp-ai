@@ -1,11 +1,11 @@
-// Prints the Effect migration patterns and unchecked-type lint findings each
-// given file still contains: `pnpm --filter @wisp/tests effect:audit <files...>`,
+// Prints the non-Effect patterns and unchecked-type lint findings each given
+// file contains: `pnpm --filter @wisp/tests effect:audit <files...>`,
 // with paths relative to the repository root.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import { Console, Effect, FileSystem, Path, Runtime, Schema } from 'effect';
 import { Argument, Command } from 'effect/cli';
-import { countFile, lintFindings, presentPatterns, repositoryRoot } from './effect-migration.ts';
+import { countFile, lintFindings, presentPatterns, repositoryRoot } from './effect-boundaries.ts';
 
 /** The audit has already printed why it failed, so only the exit code is left. */
 class AuditFailed extends Schema.TaggedError<AuditFailed>()('AuditFailed', {}) {
@@ -64,9 +64,7 @@ const audit = Command.make(
     }
   }),
 ).pipe(
-  Command.withDescription(
-    'Print the Effect migration patterns and lint findings each file still contains',
-  ),
+  Command.withDescription('Print the non-Effect patterns and lint findings each file contains'),
 );
 
 audit.pipe(

@@ -1,4 +1,3 @@
-// @effect-migrated
 import { Cause, Clock, Effect, Exit, Option, Predicate, Schema, Scope, Stream } from 'effect';
 import { HttpClientRequest } from 'effect/http';
 import type { Headers, HttpClientError, HttpClientResponse } from 'effect/http';

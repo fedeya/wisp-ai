@@ -1,4 +1,3 @@
-// @effect-migrated allow=effectRuns: the Updates component's one ManagedRuntime, made when it mounts and disposed when it unmounts
 import type { Release, UpdateChannel } from '@wisp/protocol/native-commands';
 import {
   Context,

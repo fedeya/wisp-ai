@@ -1,4 +1,3 @@
-// @effect-migrated
 import { PRESENT_UI_TOOL, replyPresentation } from '@wisp/agent/contract/reply-presentation';
 import type { ReplyPresentation } from '@wisp/agent/contract/reply-presentation';
 import type { ReferenceCatalog } from '@wisp/agent/contract/rich-reference';

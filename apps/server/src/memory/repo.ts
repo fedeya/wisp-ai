@@ -1,4 +1,3 @@
-// @effect-migrated
 import { and, eq } from 'drizzle-orm';
 import { Context, DateTime, Effect, Layer, Schema } from 'effect';
 import {
