@@ -131,7 +131,10 @@ export interface Interface {
   readonly test: (
     setup: Setup,
   ) => Effect.Effect<Probe, McpConfigurationError | McpConnectionError | McpVaultError>;
-  /** Tests a setup, then saves it and its credentials, replacing its open connection. */
+  /**
+   * Tests a setup, then saves it and its credentials, replacing its open
+   * connection. When the save fails, the saved credentials stay as they were.
+   */
   readonly save: (
     setup: Setup,
   ) => Effect.Effect<Probe, McpConfigurationError | McpConnectionError | McpVaultError>;
@@ -409,26 +412,60 @@ const make = Effect.fnUntraced(function* ({ root = '.', bundled = [] }: Options)
     yield* Ref.set(savedOrder, Object.keys(written));
   });
 
+  /**
+   * Puts back the credentials a save read before writing. A credential that
+   * cannot be put back is logged, and the others are still put back.
+   */
+  const restoreSecrets = (
+    server: string,
+    previous: readonly (readonly [string, Redacted.Redacted])[],
+  ) =>
+    Effect.forEach(
+      previous,
+      ([key, value]) =>
+        storage.writeSecret(key, value).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning('Could not restore an MCP credential after a failed save').pipe(
+              Effect.annotateLogs({
+                event: 'mcp.credentials.restore_failed',
+                server,
+                reason: error.message,
+              }),
+            ),
+          ),
+        ),
+      { discard: true },
+    );
+
   const saveTestedSetup = Effect.fn('McpManager.saveTestedSetup')(function* (
     setup: Setup,
     tools: SavedServer['tools'],
   ) {
     const key = setup.server.name;
-    if (setup.token !== undefined) {
-      yield* writeSecret('mcp:' + key + ':token', setup.token);
-    }
-    if (setup.env !== undefined) {
-      yield* writeSecret('mcp:' + key + ':env', JSON.stringify(setup.env));
-    }
-    const current = yield* Ref.get(servers);
-    const old = current[key];
-    const definition = {
-      ...setup.server,
-      tools,
-      hasToken: setup.token !== undefined ? !!setup.token : old?.hasToken,
-      envKeys: setup.env !== undefined ? Object.keys(setup.env) : old?.envKeys,
-    };
-    yield* persist({ ...current, [key]: definition });
+    const credentials = [
+      ...(setup.token === undefined ? [] : [['mcp:' + key + ':token', setup.token] as const]),
+      ...(setup.env === undefined
+        ? []
+        : [['mcp:' + key + ':env', JSON.stringify(setup.env)] as const]),
+    ];
+    // The credentials as saved now, put back unless the configuration saves.
+    const previous = yield* Effect.forEach(credentials, ([secret]) =>
+      Effect.map(readSecret(secret), (value) => [secret, value] as const),
+    );
+    yield* Effect.gen(function* () {
+      for (const [secret, value] of credentials) {
+        yield* writeSecret(secret, value);
+      }
+      const current = yield* Ref.get(servers);
+      const old = current[key];
+      const definition = {
+        ...setup.server,
+        tools,
+        hasToken: setup.token !== undefined ? !!setup.token : old?.hasToken,
+        envKeys: setup.env !== undefined ? Object.keys(setup.env) : old?.envKeys,
+      };
+      yield* persist({ ...current, [key]: definition });
+    }).pipe(Effect.onError(() => restoreSecrets(key, previous)));
     yield* disconnectConnection(key);
   }, exclusive);
 

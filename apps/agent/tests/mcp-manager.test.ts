@@ -693,6 +693,89 @@ describe('McpManager settings', () => {
     }),
   );
 
+  it.effect('a save that fails keeps the credentials the server had', () =>
+    Effect.gen(function* () {
+      const connection = yield* fakeConnection();
+      const saved = yield* makeSaved();
+      // What fails to save: 'config', or a secret by its key.
+      const failing = yield* Ref.make<ReadonlySet<string>>(new Set());
+      const fails = (what: string) =>
+        Effect.gen(function* () {
+          if ((yield* Ref.get(failing)).has(what)) {
+            return yield* new McpStorage.McpStorageError({ message: 'Could not save ' + what });
+          }
+        });
+      const storage = Layer.succeed(
+        McpStorage.Service,
+        McpStorage.Service.of({
+          readConfig: Ref.get(saved.config),
+          writeConfig: (servers) =>
+            fails('config').pipe(
+              Effect.andThen(Ref.set(saved.config, JSON.stringify({ servers }))),
+            ),
+          readSecret: (key) =>
+            Ref.get(saved.secrets).pipe(
+              Effect.map((secrets) => Redacted.make(secrets.get(key) ?? '')),
+            ),
+          writeSecret: (key, value) =>
+            fails(key).pipe(
+              Effect.andThen(
+                Ref.update(saved.secrets, (secrets) =>
+                  new Map(secrets).set(key, Redacted.value(value)),
+                ),
+              ),
+            ),
+        }),
+      );
+      const server = { name: 'test_server', url: 'https://example.com/mcp' };
+      const before = new Map([
+        ['mcp:test_server:token', 'old-token'],
+        ['mcp:test_server:env', '{"KEY":"old"}'],
+      ]);
+      yield* Effect.gen(function* () {
+        const manager = yield* McpManager.Service;
+        yield* manager.load();
+        yield* manager.save(parseSetup({ server, token: 'old-token', env: { KEY: 'old' } }));
+        const config = yield* Ref.get(saved.config);
+        const edit = parseSetup({
+          server: { ...server, description: 'Edited' },
+          token: 'new-token',
+          env: { KEY: 'new' },
+        });
+
+        // The configuration does not save: both credentials go back.
+        yield* Ref.set(failing, new Set(['config']));
+        assert.strictEqual(
+          (yield* Effect.flip(manager.save(edit))).message,
+          'Could not save config',
+        );
+        assert.deepStrictEqual(yield* Ref.get(saved.secrets), before);
+        assert.strictEqual(yield* Ref.get(saved.config), config);
+        assert.strictEqual((yield* manager.list())[0]?.description, '');
+
+        // The second credential does not save: the first goes back.
+        yield* Ref.set(failing, new Set(['mcp:test_server:env']));
+        assert.strictEqual(
+          (yield* Effect.flip(manager.save(edit))).message,
+          'Could not save mcp:test_server:env',
+        );
+        assert.deepStrictEqual(yield* Ref.get(saved.secrets), before);
+
+        // A save that goes through keeps the new credentials.
+        yield* Ref.set(failing, new Set());
+        yield* manager.save(edit);
+        assert.deepStrictEqual(
+          yield* Ref.get(saved.secrets),
+          new Map([
+            ['mcp:test_server:token', 'new-token'],
+            ['mcp:test_server:env', '{"KEY":"new"}'],
+          ]),
+        );
+        assert.strictEqual((yield* manager.list())[0]?.description, 'Edited');
+      }).pipe(Effect.provide(managerOn(connection.layer, storage)));
+    }),
+  );
+
   it.effect('a missing MCP config loads no custom servers and a malformed file fails', () =>
     Effect.gen(function* () {
       const connection = yield* fakeConnection();
