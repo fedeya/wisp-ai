@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { HttpApi } from 'effect/http-api';
 import type { HttpApiGroup } from 'effect/http-api';
 import { DesktopApi, DesktopWebviewApi } from '@wisp/protocol/desktop-api';
+import { defined } from './support.ts';
 
 const routes = <Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<'desktop', Groups>,
@@ -19,12 +20,12 @@ const routes = <Groups extends HttpApiGroup.Constraint>(
 
 const nativeRoutes = () => {
   const source = readFileSync('apps/desktop/src-tauri/src/main.rs', 'utf8');
-  const body = source.match(
-    /fn permitted\(method: &str, route: &str\) -> bool \{([\s\S]*?)\n\}/,
-  )?.[1];
-  expect(body).toBeDefined();
+  const body = defined(
+    source.match(/fn permitted\(method: &str, route: &str\) -> bool \{([\s\S]*?)\n\}/)?.[1],
+    'main.rs defines permitted(method, route)',
+  );
   const allowed = (method: string) => {
-    const list = body!.match(new RegExp(`method == "${method}"\\s*&&\\s*\\[([^\\]]*)\\]`))?.[1];
+    const list = body.match(new RegExp(`method == "${method}"\\s*&&\\s*\\[([^\\]]*)\\]`))?.[1];
     return new Set([...(list ?? '').matchAll(/"([^"]+)"/g)].map((match) => match[1]));
   };
   return { GET: allowed('GET'), POST: allowed('POST') };

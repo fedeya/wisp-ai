@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
+import { Schema } from 'effect';
+import { PackageManifest } from './support.ts';
 
 test('workspace sources declare their direct package imports', () => {
   const missing: string[] = [];
@@ -19,7 +21,9 @@ test('workspace sources declare their direct package imports', () => {
     'scripts',
     'tests',
   ]) {
-    const pkg = JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8'));
+    const pkg = Schema.decodeUnknownSync(PackageManifest)(
+      readFileSync(path.join(directory, 'package.json'), 'utf8'),
+    );
     const declared = new Set(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }));
     declared.add(pkg.name);
     const walk = (folder: string) => {

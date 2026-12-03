@@ -1,5 +1,15 @@
 import { expect, it } from '@effect/vitest';
-import { Cause, ConfigProvider, Effect, FileSystem, Layer, Logger, Path, Stream } from 'effect';
+import {
+  Cause,
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Logger,
+  Path,
+  Schema,
+  Stream,
+} from 'effect';
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem';
 import * as NodePath from '@effect/platform-node/NodePath';
 import * as Game from '@wisp/agent/contract/game';
@@ -29,8 +39,48 @@ import { initialSession, make as makeSession, SessionState } from '@wisp/server/
 import { turnInput } from '@wisp/server/context';
 import { rebuildHistory } from '../apps/server/src/chat/history.ts';
 import { replyContent } from '../apps/server/src/chat/replies/content.ts';
+import { defined } from './support.ts';
 
 type Item = Record<string, unknown>;
+/** A Responses API output item the offline model streams back. */
+type OutputItem =
+  | {
+      id: string;
+      type: 'function_call';
+      call_id: string;
+      status: 'completed';
+      name: string;
+      arguments: string;
+    }
+  | {
+      id: string;
+      type: 'message';
+      role: 'assistant';
+      status: 'completed';
+      content: [{ type: 'output_text'; text: string; annotations: never[] }];
+    };
+
+/** The fields of a Responses API request that these checks read. */
+const ModelRequest = Schema.fromJsonString(
+  Schema.Struct({
+    store: Schema.optional(Schema.Boolean),
+    safety_identifier: Schema.optional(Schema.Unknown),
+    tools: Schema.Array(Schema.Struct({ name: Schema.optional(Schema.String) })),
+    input: Schema.Array(
+      Schema.Struct({
+        type: Schema.optional(Schema.String),
+        role: Schema.optional(Schema.String),
+        call_id: Schema.optional(Schema.String),
+        content: Schema.optional(Schema.Unknown),
+        output: Schema.optional(Schema.Unknown),
+      }),
+    ),
+  }),
+);
+const decodeModelRequest = Schema.decodeUnknownEffect(ModelRequest);
+const ToolSearchResults = Schema.fromJsonString(
+  Schema.Struct({ results: Schema.Array(Schema.Struct({ name: Schema.optional(Schema.String) })) }),
+);
 
 /** Posts a model request to the offline model server, with its token. */
 function post(url: string, headers: Headers, body: string, signal: AbortSignal) {
@@ -63,7 +113,8 @@ it.live(
           },
         }),
       );
-      const requests: Item[] = [];
+      /** The model request bodies, in the order the offline model received them. */
+      const requests: string[] = [];
       const toolCalls: unknown[] = [];
       const trace: unknown[] = [];
       let activeReply: TurnReply['Service'] | undefined;
@@ -77,7 +128,7 @@ it.live(
           res.writeHead(401).end();
           return;
         }
-        requests.push(JSON.parse(body));
+        requests.push(body);
         const count = requests.length;
         const presentation = {
           nodes: [
@@ -128,8 +179,8 @@ it.live(
           },
         };
         const call = plannedCalls[count];
-        const output: Item[] = [];
-        const message = (value: string) => ({
+        const output: OutputItem[] = [];
+        const message = (value: string): OutputItem => ({
           id: 'message-' + count,
           type: 'message',
           role: 'assistant',
@@ -182,7 +233,7 @@ it.live(
               arguments: item.arguments,
             });
           } else {
-            const value = (item.content as { text: string }[])[0]!.text;
+            const value = item.content[0].text;
             events.push({
               type: 'response.output_text.delta',
               item_id: item.id,
@@ -222,7 +273,11 @@ it.live(
         }),
         () => Effect.callback<void>((resume) => void model.close(() => resume(Effect.void))),
       );
-      const origin = 'http://127.0.0.1:' + (model.address() as { port: number }).port;
+      const address = model.address();
+      if (address === null || typeof address === 'string') {
+        return yield* Effect.die(new Error('The offline model server has no TCP port'));
+      }
+      const origin = 'http://127.0.0.1:' + address.port;
       const history = yield* MemoryHistory.make;
       const gameAccess = Game.Service.of({
         ...Game.unavailableGameAccess,
@@ -327,16 +382,17 @@ it.live(
         engine
           .send(session, input, 'chat')
           .pipe(Stream.runForEach(onEvent), Effect.timeout('15 seconds'));
+      /** The `i`th model request; fails the turn when there is none or it has another shape. */
+      const request = (i: number) => decodeModelRequest(requests[i]);
       const names = (i: number) =>
-        (requests[i]!.tools as { name: string }[]).map((tool) => tool.name);
+        Effect.map(request(i), ({ tools }) => tools.map((tool) => tool.name));
       const output = (i: number, callId: string) =>
-        (
-          requests[i]!.input as {
-            type?: string;
-            call_id?: string;
-            output?: unknown;
-          }[]
-        ).find((item) => item.type === 'function_call_output' && item.call_id === callId)?.output;
+        Effect.map(
+          request(i),
+          ({ input }) =>
+            input.find((item) => item.type === 'function_call_output' && item.call_id === callId)
+              ?.output,
+        );
       yield* Effect.gen(function* () {
         let chat = newChat('offline', 'test');
         const input = turnInput(
@@ -377,9 +433,10 @@ it.live(
         expect(requests).toHaveLength(1);
         expect(chat.title).toBe('New conversation');
         expect(chat.titleGenerated).not.toBe(true);
-        expect(JSON.stringify(requests[0])).not.toContain('Ratchet delivery');
-        expect(JSON.stringify(requests[0])).not.toContain('Allowed kinds and fields');
-        expect(JSON.stringify(requests[0])).not.toContain('To change a setting:');
+        expect(requests[0]).not.toContain('Ratchet delivery');
+        expect(requests[0]).not.toContain('Allowed kinds and fields');
+        expect(requests[0]).not.toContain('To change a setting:');
+        const firstTools = yield* names(0);
         for (const tool of [
           'skill',
           'tool_search',
@@ -387,10 +444,12 @@ it.live(
           'wisp__present_ui',
           'wow__query_character',
         ]) {
-          expect(names(0)).toContain(tool);
+          expect(firstTools).toContain(tool);
         }
         expect(
-          requests.every((request) => request.store === false && !('safety_identifier' in request)),
+          (yield* Effect.forEach(requests, (body) => decodeModelRequest(body))).every(
+            (request) => request.store === false && !('safety_identifier' in request),
+          ),
         ).toBe(true);
 
         let settingsChat = newChat('settings', 'test');
@@ -423,15 +482,15 @@ it.live(
         expect(settingsChat.activity.map((entry) => entry.name)).toEqual(['wow__get_settings']);
         expect(requests).toHaveLength(5);
         // The skill arrives as a tool result, never as system instructions.
-        expect(JSON.stringify(requests[2])).toContain('Settings capabilities:');
-        const systemInput = (requests[2]!.input as { role?: string }[]).filter(
+        expect(requests[2]).toContain('Settings capabilities:');
+        const systemInput = (yield* request(2)).input.filter(
           (message) => message.role === 'system' || message.role === 'developer',
         );
         expect(systemInput.length).toBeGreaterThan(0);
         expect(JSON.stringify(systemInput)).not.toContain('To change a setting:');
-        const searchResults = JSON.parse(String(output(3, 'tool-call-3'))) as {
-          results: { name?: string }[];
-        };
+        const searchResults = yield* Schema.decodeUnknownEffect(ToolSearchResults)(
+          yield* output(3, 'tool-call-3'),
+        );
         expect(searchResults.results.map((entry) => entry.name)).toContain('wow__get_settings');
         // A disabled capability is neither searchable nor callable.
         expect(searchResults.results.map((entry) => entry.name)).not.toContain(
@@ -439,15 +498,11 @@ it.live(
         );
         // The request's tool list never changes, so the provider can reuse its cache.
         for (let i = 1; i < 5; i++) {
-          expect(names(i)).toEqual(names(0));
+          expect(yield* names(i)).toEqual(firstTools);
         }
-        expect(names(4)).not.toContain('wow__get_settings');
-        expect(toolCalls).toEqual([
-          expect.objectContaining({
-            inspection: expect.objectContaining({ kind: 'settings' }),
-          }),
-        ]);
-        expect(JSON.parse(String(output(4, 'tool-call-4')))).toMatchObject({
+        expect(yield* names(4)).not.toContain('wow__get_settings');
+        expect(toolCalls).toMatchObject([{ inspection: { kind: 'settings' } }]);
+        expect(JSON.parse(String(yield* output(4, 'tool-call-4')))).toMatchObject({
           status: 'available',
           data: { verified: true },
         });
@@ -455,7 +510,7 @@ it.live(
         // Skill instructions remain in history across turns.
         yield* send(turnInput('Continue', undefined, { ...chat, titleGenerated: true }));
         expect(requests).toHaveLength(6);
-        expect(JSON.stringify(requests[5])).toContain('Settings capabilities:');
+        expect(requests[5]).toContain('Settings capabilities:');
 
         // A failed activation enables nothing.
         yield* send(
@@ -465,7 +520,7 @@ it.live(
           }),
         );
         expect(requests).toHaveLength(8);
-        expect(String(output(7, 'tool-call-7'))).toContain('"missing-skill" not found');
+        expect(String(yield* output(7, 'tool-call-7'))).toContain('"missing-skill" not found');
 
         // Capability switches reject a direct deferred call too.
         yield* send(
@@ -475,7 +530,7 @@ it.live(
           }),
         );
         expect(requests).toHaveLength(10);
-        expect(String(output(9, 'tool-call-9'))).toContain('Unknown or disabled tool');
+        expect(String(yield* output(9, 'tool-call-9'))).toContain('Unknown or disabled tool');
         expect(toolCalls).toHaveLength(1);
 
         const richInput = turnInput('Mostrá una comparación entre dos párrafos', undefined, {
@@ -509,7 +564,7 @@ it.live(
         yield* richReply.flush(true);
         const richChat = yield* richReply.chat;
         expect(requests).toHaveLength(14);
-        const reply = richChat.messages.at(-1)!;
+        const reply = defined(richChat.messages.at(-1), 'The rich turn ends with a reply');
         expect(reply.parts).toEqual([
           {
             type: 'text',
@@ -536,13 +591,16 @@ it.live(
           richEvents,
           Date.now(),
         );
-        expect(restored?.at(-1) && replyContent(restored.at(-1)!)).toEqual(replyContent(reply));
+        const restoredReply = restored?.at(-1);
+        expect(restoredReply && replyContent(restoredReply)).toEqual(replyContent(reply));
         // The model sees an acknowledgement, not another copy of the panel.
-        expect(JSON.parse(String(output(11, 'tool-call-11')))).toEqual({
+        expect(JSON.parse(String(yield* output(11, 'tool-call-11')))).toEqual({
           accepted: true,
         });
-        expect(String(output(12, 'tool-call-12'))).toContain('already identifies something else');
-        expect(JSON.parse(String(output(13, 'tool-call-13')))).toEqual({
+        expect(String(yield* output(12, 'tool-call-12'))).toContain(
+          'already identifies something else',
+        );
+        expect(JSON.parse(String(yield* output(13, 'tool-call-13')))).toEqual({
           accepted: true,
         });
 
@@ -564,30 +622,34 @@ it.live(
             }),
         );
         expect(runningLabel).toBe('Reading details for quest #166');
-        expect(
-          questChat.messages.find((entry) => entry.tool?.name === 'questie__get_quest'),
-        ).toMatchObject({
+        const questMessage = questChat.messages.find(
+          (entry) => entry.tool?.name === 'questie__get_quest',
+        );
+        expect(questMessage).toMatchObject({
           text: 'Read quest details for “The Defias Brotherhood”',
-          tool: {
-            inputPreview: '{"questId":166}',
-            resultPreview: expect.stringContaining('The Defias Brotherhood'),
-          },
+          tool: { inputPreview: '{"questId":166}' },
         });
+        expect(questMessage?.tool?.resultPreview).toContain('The Defias Brotherhood');
         // Every turn's model history persists for the next one.
         expect(JSON.stringify(yield* history.entries(session))).toContain(text);
       }).pipe(
         Effect.catchCause((cause) =>
-          Effect.die(
-            new Error(
-              'Offline agent integration failed: ' +
-                JSON.stringify(trace) +
-                '\nModel tools: ' +
-                JSON.stringify(
-                  requests.map((request) =>
-                    (request.tools as { name?: string }[] | undefined)?.map((tool) => tool.name),
-                  ),
+          Effect.forEach(requests, (body) =>
+            decodeModelRequest(body).pipe(
+              Effect.map(({ tools }) => tools.map((tool) => tool.name)),
+              Effect.orElseSucceed(() => null),
+            ),
+          ).pipe(
+            Effect.flatMap((modelTools) =>
+              Effect.die(
+                new Error(
+                  'Offline agent integration failed: ' +
+                    JSON.stringify(trace) +
+                    '\nModel tools: ' +
+                    JSON.stringify(modelTools),
+                  { cause: Cause.squash(cause) },
                 ),
-              { cause: Cause.squash(cause) },
+              ),
             ),
           ),
         ),
