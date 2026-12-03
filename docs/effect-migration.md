@@ -357,19 +357,15 @@ merges.
       `@wisp/protocol`, `@wisp/wow-bridge` and `@wisp/agent`, so `lint:baseline`
       builds them first, the ratchet test fails when one is missing, and the CI lint job runs
       `turbo run build --filter=@wisp/tests^...` before `pnpm lint` ([#411](https://github.com/fedeya/wisp-ai/pull/411)).
-- [ ] The type-aware lint rules (`no-unsafe-*`, `no-unsafe-type-assertion`,
-      `consistent-type-assertions`, `no-non-null-assertion`, `no-explicit-any`) go
-      from `warn` to `error` repo-wide once their counts reach zero. Left in
-      `tests/lint-baseline.json`: `consistent-type-assertions` 20,
-      `no-non-null-assertion` 30, `no-unsafe-type-assertion` 16,
-      `no-unsafe-member-access` 53, `no-unsafe-assignment` 52, `no-explicit-any`
-      13, `no-unsafe-return` 4, `no-unsafe-argument` 10 and `no-unsafe-call` 3.
-      `packages/wow-bridge` ([#416](https://github.com/fedeya/wisp-ai/pull/416)) and the transport tests in `tests/addon`
-      ([#418](https://github.com/fedeya/wisp-ai/pull/418)) have none of them, `apps/agent`'s source is down to
-      `ToolDefinition`'s `any` defaults ([#419](https://github.com/fedeya/wisp-ai/pull/419), [#471](https://github.com/fedeya/wisp-ai/pull/471)), and `apps/desktop` to one cast
-      in a test ([#459](https://github.com/fedeya/wisp-ai/pull/459)); the rest is in `apps/server` (the bulk of it),
-      `apps/web`, `scripts` and `tests`, and one cast in `apps/agent`'s tests. Rules whose count reaches zero in every
-      workspace leave the `warn` block as in [#404](https://github.com/fedeya/wisp-ai/pull/404).
+- [x] The type-aware lint rules (`no-unsafe-*`, `no-unsafe-type-assertion`,
+      `consistent-type-assertions`, `no-non-null-assertion`, `no-explicit-any`) are
+      errors repo-wide. Their findings went to zero in `packages/wow-bridge` ([#416](https://github.com/fedeya/wisp-ai/pull/416)),
+      `tests/addon` ([#418](https://github.com/fedeya/wisp-ai/pull/418)), `apps/agent` ([#419](https://github.com/fedeya/wisp-ai/pull/419), [#471](https://github.com/fedeya/wisp-ai/pull/471), [#573](https://github.com/fedeya/wisp-ai/pull/573)),
+      `apps/desktop` and `packages/db` ([#459](https://github.com/fedeya/wisp-ai/pull/459), [#573](https://github.com/fedeya/wisp-ai/pull/573)), `scripts` ([#574](https://github.com/fedeya/wisp-ai/pull/574)),
+      `apps/web` ([#575](https://github.com/fedeya/wisp-ai/pull/575)), `tests` ([#576](https://github.com/fedeya/wisp-ai/pull/576)) and `apps/server` ([#577](https://github.com/fedeya/wisp-ai/pull/577)). The
+      same PR made errors of the six other warn rules that had no findings left,
+      as in [#404](https://github.com/fedeya/wisp-ai/pull/404), except `react/exhaustive-deps`, which still has one in
+      `apps/web`.
 - [x] Mark the files that are already clean with `// @effect-migrated`, so they
       cannot regress (`pnpm --filter @wisp/tests effect:audit` reports them as
       clean) ([#415](https://github.com/fedeya/wisp-ai/pull/415)). It also marked `game/addon-snapshot.ts` and
@@ -543,15 +539,14 @@ merges.
       `readCompletedResponse` is deleted ([#448](https://github.com/fedeya/wisp-ai/pull/448)). The `#/models` door and its
       consumers are done ([#433](https://github.com/fedeya/wisp-ai/pull/433)), and the proxy is `models/proxy.ts` ([#427](https://github.com/fedeya/wisp-ai/pull/427)).
       `ModelFailures` is a service on `Clock` ([#490](https://github.com/fedeya/wisp-ai/pull/490)).
-- [ ] `models/response-stream.ts`: mark it `// @effect-migrated` (the audit
-      reports it clean) and share its `completedResponse` with
-      `integrations/search/responses.ts`, which has its own copy.
-- [ ] The small server files that are not migrated yet: `agent/agent-session.ts`
-      and `chat/context.ts` (to `turns/`; `context.ts` is migrated, but
-      `chat/character-adoption.ts`, `chat/character-keys.ts` and the packet
-      receiver need its `characterProfile`, and `turns/` imports `#/chat`, so
-      split the profile out of it first), `routines/routine-gate.ts`,
-      `migrations/replies.ts` and `main.ts`'s crash timer. Done:
+- [x] `models/response-stream.ts` is `platform/response-stream.ts`, marked
+      `// @effect-migrated`, and web search reads its Responses stream with it
+      instead of its own copy ([#561](https://github.com/fedeya/wisp-ai/pull/561)).
+- [x] The small server files that were not migrated: the character profile is
+      `chat/character.ts`, and `chat/context.ts` and `agent/agent-session.ts` moved
+      to `turns/` ([#568](https://github.com/fedeya/wisp-ai/pull/568)); `routines/gate.ts` is a service on `Clock` ([#563](https://github.com/fedeya/wisp-ai/pull/563));
+      `migrations/replies.ts` is typed and marked ([#565](https://github.com/fedeya/wisp-ai/pull/565)); and `main.ts`'s crash
+      timer sleeps on `Clock` ([#567](https://github.com/fedeya/wisp-ai/pull/567)). Earlier:
       `migrations/product-json.ts` reads the legacy JSON with `Schema`, `Path` and
       `Digest` ([#531](https://github.com/fedeya/wisp-ai/pull/531)); `account-operations.ts` is `auth/accounts.ts`,
       a service on `FiberSet`, which dropped the `AccountOperations` port and its
@@ -703,7 +698,7 @@ merges.
       `apps/agent` (15 scoreboard patterns) are allowed edges. The engine answers a
       turn with a `Stream` ([#523](https://github.com/fedeya/wisp-ai/pull/523)), and `normalizeModelError` moved to the server's
       proxy ([#549](https://github.com/fedeya/wisp-ai/pull/549)).
-- [ ] The agent's [target structure](#appsagentsrc), one PR per item, in this
+- [x] The agent's [target structure](#appsagentsrc), one PR per item, in this
       order. Each move also updates the paths and links to its files in `docs/`
       and `.agents/skills/`.
   - [x] The imports that tie `host/` to `tools/` and `wisp/`: `ToolStub` and
@@ -768,9 +763,8 @@ Independent of the other phases; these PRs can run in parallel.
       `releaseChannel`'s unsupported versions as `undefined` and takes a branded
       `NightlyVersion` in `newerNightly`, so its callers check with
       `isNightlyVersion` first ([#405](https://github.com/fedeya/wisp-ai/pull/405)); the package has no `throw` or `try` left.
-- [ ] One helper for the case-insensitive Windows names: `scripts/environment.ts`
-      and `apps/agent/src/config/environment.ts` each walk the `ConfigProvider`
-      for them.
+- [x] One helper for the case-insensitive Windows names: `scripts/environment.ts`
+      reads them through the agent's `Environment.variable` ([#562](https://github.com/fedeya/wisp-ai/pull/562)).
 
 The scripts' failure output is now Effect's report on stderr (exit 1 as
 before), a malformed manifest or `build.json` fails with a Schema message, and

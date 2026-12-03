@@ -4,7 +4,7 @@
     "honoImports": 0,
     "nodeIoImports": 1,
     "fetchCalls": 0,
-    "timers": 1,
+    "timers": 0,
     "processEnv": 0,
     "newPromise": 0,
     "asyncFunctions": 0,
