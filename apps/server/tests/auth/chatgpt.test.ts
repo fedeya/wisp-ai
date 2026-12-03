@@ -28,8 +28,8 @@ import {
 import { Jwk, Jwt } from 'effect/jose';
 import { TestClock } from 'effect/testing';
 import * as ChatGPTAuth from '../../src/auth/index.ts';
-import { MAX_ID_TOKEN_LENGTH } from '../../src/auth/issuer.ts';
-import { SecretVault } from '../../src/platform/secret-vault.ts';
+import { MAX_ID_TOKEN_LENGTH, RESOURCE } from '../../src/auth/issuer.ts';
+import { SecretVault, SecretVaultError } from '../../src/platform/secret-vault.ts';
 
 const HostFile = Schema.fromJsonString(Schema.Struct({ hostId: Schema.String }));
 
@@ -64,6 +64,8 @@ interface Issuer {
   refreshes: number;
   /** A claim that makes the id tokens this much longer. */
   padding: string;
+  /** The access token a sign-in gets. */
+  accessToken: string;
   /** The entries the model catalog answers with. */
   catalog: unknown;
 }
@@ -92,6 +94,7 @@ const fakeOpenAI = Effect.gen(function* () {
     tokens: 0,
     refreshes: 0,
     padding: '',
+    accessToken: 'access-private',
     catalog: [
       { slug: 'gpt-test', display_name: 'Test model', visibility: 'list' },
       { slug: 'hidden', visibility: 'hide' },
@@ -148,7 +151,7 @@ const fakeOpenAI = Effect.gen(function* () {
             return Response.json({ error: 'invalid_grant' }, { status: 400 });
           }
           return Response.json({
-            access_token: 'access-private',
+            access_token: issuer.accessToken,
             refresh_token: 'refresh-private',
             id_token: yield* idToken,
             token_type: 'Bearer',
@@ -191,10 +194,18 @@ const fakeOpenAI = Effect.gen(function* () {
   return { issuer, client };
 });
 
-/** Secrets in memory. With `hold`, a write of the signed-in tokens waits for `release`. */
+/**
+ * Secrets in memory. With `hold`, the next write that contains `hold.text`
+ * waits for `release`. With `failing`, every write fails.
+ */
 interface Vault {
   readonly values: Map<string, string>;
-  hold?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> };
+  hold?: {
+    readonly text: string;
+    readonly entered: Deferred.Deferred<void>;
+    readonly release: Deferred.Deferred<void>;
+  };
+  failing?: boolean;
 }
 
 const vaultLayer = (vault: Vault) =>
@@ -204,10 +215,15 @@ const vaultLayer = (vault: Vault) =>
       read: (key) => Effect.sync(() => Redacted.make(vault.values.get(key) ?? '')),
       write: (key, value) =>
         Effect.gen(function* () {
+          if (vault.failing) {
+            return yield* new SecretVaultError({ message: 'Credential storage is unavailable' });
+          }
           const text = Redacted.value(value);
-          if (vault.hold && text.includes('access-private')) {
-            yield* Deferred.succeed(vault.hold.entered, undefined);
-            yield* Deferred.await(vault.hold.release);
+          const hold = vault.hold;
+          if (hold && text.includes(hold.text)) {
+            vault.hold = undefined;
+            yield* Deferred.succeed(hold.entered, undefined);
+            yield* Deferred.await(hold.release);
           }
           vault.values.set(key, text);
         }),
@@ -260,6 +276,26 @@ const fixture = Effect.gen(function* () {
   const accounts = () => vault.values.get('chatgpt:accounts') ?? '';
   return { directory, vault, issuer, client, auth, start, redirect, status, accounts };
 });
+
+/** A fixture signed in to two accounts, the second of them active. */
+const twoAccounts = Effect.gen(function* () {
+  const f = yield* fixture;
+  assert.strictEqual((yield* f.redirect(yield* f.start())).status, 200);
+  f.issuer.audience = 'oaiapp_two';
+  f.issuer.subject = 'player-two';
+  f.issuer.accessToken = 'access-two';
+  assert.strictEqual((yield* f.redirect(yield* f.start({ newAccount: true }))).status, 200);
+  assert.strictEqual((yield* f.auth.state).activeId, 'oaiapp_two');
+  return f;
+});
+
+const SavedActive = Schema.fromJsonString(
+  Schema.Struct({ activeId: Schema.optional(Schema.String) }),
+);
+
+/** The active account the vault has saved. */
+const savedActiveId = (accounts: string) =>
+  Schema.decodeUnknownSync(SavedActive)(accounts).activeId;
 
 /** Waits in real time, as the callback server's I/O does, until `check` holds. */
 const eventually = <E, R>(check: Effect.Effect<boolean, E, R>) =>
@@ -618,6 +654,55 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSignature, FetchHttpCli
       }),
     );
 
+    it.effect('a switch the vault does not save keeps the current account', () =>
+      Effect.gen(function* () {
+        const f = yield* twoAccounts;
+        f.vault.failing = true;
+        const failed = yield* Effect.flip(f.auth.select('oaiapp_one'));
+        assert.strictEqual(failed._tag, 'SecretVaultError');
+        const state = yield* f.auth.state;
+        assert.strictEqual(state.activeId, 'oaiapp_two');
+        assert.strictEqual(savedActiveId(f.accounts()), 'oaiapp_two');
+        // Requests still go out as the current account.
+        const answer = yield* Effect.scoped(
+          Effect.flatMap(
+            f.auth.authorized(HttpClientRequest.post(RESOURCE + '/responses')),
+            (response) => response.json,
+          ),
+        );
+        assert.deepStrictEqual(answer, { answered: 'Bearer access-two' });
+
+        f.vault.failing = false;
+        assert.strictEqual((yield* f.auth.select('oaiapp_one')).activeId, 'oaiapp_one');
+        assert.strictEqual(savedActiveId(f.accounts()), 'oaiapp_one');
+      }),
+    );
+
+    it.effect('a switch while a renewal saves keeps the switch and the renewed tokens', () =>
+      Effect.gen(function* () {
+        const f = yield* twoAccounts;
+        const hold = {
+          text: 'access-renewed',
+          entered: yield* Deferred.make<void>(),
+          release: yield* Deferred.make<void>(),
+        };
+        f.vault.hold = hold;
+        yield* TestClock.adjust('1 hour');
+        const renewal = yield* Effect.forkChild(f.auth.accessToken);
+        yield* Deferred.await(hold.entered);
+        // Runs as far as it can before the renewal's save is released.
+        const select = yield* Effect.forkChild(f.auth.select('oaiapp_one'), {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(hold.release, undefined);
+        yield* Fiber.join(renewal);
+        yield* Fiber.join(select);
+        assert.strictEqual((yield* f.auth.state).activeId, 'oaiapp_one');
+        assert.strictEqual(savedActiveId(f.accounts()), 'oaiapp_one');
+        assert.include(f.accounts(), 'refresh-renewed');
+      }),
+    );
+
     it.effect(
       'unconfirmed revocation still clears local credentials and explains the outcome',
       () =>
@@ -670,6 +755,7 @@ layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerSignature, FetchHttpCli
           const f = yield* fixture;
           const url = yield* f.start();
           const hold = {
+            text: 'access-private',
             entered: yield* Deferred.make<void>(),
             release: yield* Deferred.make<void>(),
           };
