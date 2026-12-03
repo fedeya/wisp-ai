@@ -8,7 +8,7 @@ import { HttpIncomingMessage, HttpServerRequest } from 'effect/http';
 import type { HostError } from '../contract/errors.ts';
 import { MODEL_ORIGIN, MODEL_SESSION_HEADER } from '../contract/agent-rpc.ts';
 import type { ModelRequest, SelectedModel } from '../contract/agent-rpc.ts';
-import { subscriptionCallOptions, filterWebSearch } from './model-tools.ts';
+import { subscriptionCallOptions, filterWebSearch, withoutPropertyNames } from './model-tools.ts';
 import { applyModelReasoning } from './reasoning.ts';
 import { withAnthropicCache } from './prompt-cache.ts';
 
@@ -175,13 +175,13 @@ export const connectionModel = Effect.fnUntraced(function* ({
           Effect.map(untilAborted(searching, params.abortSignal), (enabled) => {
             if (!nativeModel) {
               return filterWebSearch(
-                subscriptionCallOptions(withCacheKey(params, cacheKey)),
+                withoutPropertyNames(subscriptionCallOptions(withCacheKey(params, cacheKey))),
                 enabled,
               );
             }
             let next = applyModelReasoning(params, nativeModel.provider, selected.effort);
             if (nativeModel.provider === 'openai') {
-              next = withCacheKey(next, cacheKey);
+              next = withoutPropertyNames(withCacheKey(next, cacheKey));
             }
             if (nativeModel.provider === 'anthropic' && cacheKey) {
               next = { ...next, prompt: withAnthropicCache(next.prompt) };
