@@ -22,6 +22,7 @@ import { unsavedCapabilitiesLayer } from '../capabilities/fixture.ts';
 import { RoutineRepository } from '#/routines';
 import { PanelRepository } from '#/panels';
 import { gameEvent } from '../game-event-fixture.ts';
+import { match } from '../support.ts';
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -270,7 +271,7 @@ it.effect('a player message starts a turn with the original chat message ID', ()
     );
     expect(f.start).toHaveBeenCalledTimes(1);
     expect(f.start).toHaveBeenCalledWith({
-      chat: expect.objectContaining({ id: 'old' }),
+      chat: match.objectContaining({ id: 'old' }),
       text: 'Hello',
       messageId: 'message',
       context: undefined,
@@ -326,7 +327,7 @@ it.effect('quest sync primes turn context but a new addon session cannot reuse i
     );
     const context = f.start.mock.calls.at(-1)?.[0].context;
     expect(context).toMatchObject({ sections: { character } });
-    expect(context).not.toMatchObject({ sections: { quests: expect.anything() } });
+    expect(context).not.toMatchObject({ sections: { quests: match.anything() } });
   }).pipe(Effect.provide(environment)),
 );
 
@@ -690,7 +691,7 @@ it.effect('applied settings are told in the chat and can be undone from the repl
       action: { kind: 'undo_settings', transactionId: 'tx-1' },
     });
     expect(chat?.messages.at(-1)).toEqual({
-      id: expect.stringMatching(/^settings-[0-9a-f-]{36}$/),
+      id: match.stringMatching(/^settings-[0-9a-f-]{36}$/),
       role: 'system',
       text: 'Settings applied. You can undo these changes.',
     });

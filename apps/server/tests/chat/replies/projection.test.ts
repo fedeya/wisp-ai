@@ -570,7 +570,7 @@ it.effect('acceptance waits for ordered events and publishes only a successful s
     f.settle('ui', output);
     f.text('after', 'Después.');
     expect(f.chat.messages.at(-1)?.parts?.map((part) => part.type)).toEqual(['text', 'ui', 'text']);
-    const restored = rebuildHistory(f.chat, f.events, 0)!;
+    const restored = defined(rebuildHistory(f.chat, f.events, 0));
     expect(restored.map((message) => replyContent(message))).toEqual(
       f.chat.messages.map((message) => replyContent(message)),
     );
@@ -814,7 +814,7 @@ it('the shared projection replays interleaved content, resetting reference keys 
   f.request('ui');
   f.settle('ui');
   f.text('after', 'Después.');
-  const replayed = rebuildHistory(f.chat, f.events, 0)!;
+  const replayed = defined(rebuildHistory(f.chat, f.events, 0));
   expect(replayed).not.toBeNull();
   expect(replayed.map((message) => replyContent(message))).toEqual(
     f.chat.messages.map((message) => replyContent(message)),

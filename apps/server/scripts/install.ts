@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile, cp, access, rename, rm } from 'node:fs/prom
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import * as NodeServices from '@effect/platform-node/NodeServices';
-import { Effect } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import {
   SLOT_COUNT,
   BIT_COUNT,
@@ -13,6 +13,9 @@ import {
 import { migrateGameSaves, retireLegacyAddons } from '../src/migrations/addon-rename.ts';
 import * as AppConfig from '#/platform/config';
 import { addonVersionFromToc } from '../src/game/addon-version.ts';
+const decodeSavedConfig = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 const { paths } = await Effect.runPromise(
   AppConfig.AppConfig.useSync((config) => config).pipe(Effect.provide(AppConfig.layer)),
 );
@@ -59,10 +62,8 @@ for (const helper of addonHelperTocs(addonVersion)) {
 // Complete the helpers before Desktop can see the new main addon on disk.
 await cp(source, path.join(addons, 'WispAI'), { recursive: true });
 if (!process.argv.slice(3).includes('--skip-config')) {
-  let config: { wow: string; model?: string } = { wow };
-  try {
-    config = { ...JSON.parse(await readFile(paths.config, 'utf8')), wow };
-  } catch {}
+  const saved = await readFile(paths.config, 'utf8').catch(() => '');
+  const config = { ...Option.getOrElse(decodeSavedConfig(saved), () => ({})), wow };
   await writeFile(paths.config, JSON.stringify(config, null, 2) + '\n');
 }
 const retired = await Effect.runPromise(

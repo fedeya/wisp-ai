@@ -5,6 +5,7 @@ import { sendChatTurn, withAgentSession, type AgentEngine } from '../../src/turn
 import type { TurnInput } from '@wisp/agent/engine';
 import { turnInput, withConversationHistory } from '../../src/turns/context.ts';
 import type { Chat } from '#/session';
+import { defined, first } from '../support.ts';
 
 function fixture(fields: Partial<Chat> = {}) {
   const state: { chat: Chat } = {
@@ -62,11 +63,11 @@ test('a new session starts with bounded visible history', () => {
   assert.equal(f.created(), 1);
   assert.equal(f.state.chat.agentSession, 'new-1');
   assert.equal(f.sent.length, 1);
-  assert.deepEqual(packedHistory(f.sent[0]!.input), [
+  assert.deepEqual(packedHistory(first(f.sent).input), [
     { role: 'user', text: 'Follow this guide' },
     { role: 'assistant', text: 'We can use that guide.' },
   ]);
-  assert.equal(f.sent[0]!.input.text, 'What is next?');
+  assert.equal(first(f.sent).input.text, 'What is next?');
 });
 
 test('a new session restores assistant history from original replies instead of cached text', () => {
@@ -99,7 +100,7 @@ test('a new session restores assistant history from original replies instead of 
   };
   const before = JSON.stringify(f.state.chat.messages);
   assert.equal(f.send(turnInput('What is next?', undefined, f.state.chat)), f.delivery);
-  const input = f.sent.at(-1)!.input;
+  const input = defined(f.sent.at(-1)).input;
   assert.deepEqual(packedHistory(input), [
     { role: 'user', text: 'Follow this guide' },
     { role: 'assistant', text: markdown },
@@ -137,9 +138,9 @@ test('restored original replies keep the existing history count and per-message 
     ],
   });
   assert.equal(f.send(turnInput('What is next?', undefined, f.state.chat)), f.delivery);
-  const history = packedHistory(f.sent[0]!.input);
+  const history = packedHistory(first(f.sent).input);
   assert.equal(history.length, 12);
-  assert.ok(history[0]!.text.startsWith('3: '));
-  assert.ok(history.at(-1)!.text.startsWith('14: '));
+  assert.ok(first(history).text.startsWith('3: '));
+  assert.ok(defined(history.at(-1)).text.startsWith('14: '));
   assert.ok(history.every((message) => message.text.length === 2000));
 });

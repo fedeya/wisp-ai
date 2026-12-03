@@ -1,7 +1,7 @@
 import { characterIdentity } from '#/chat';
 import { test } from 'vitest';
 import { it } from '@effect/vitest';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import assert from 'node:assert/strict';
 import {
   basicGameContext,
@@ -12,6 +12,11 @@ import {
 } from '../../src/turns/context.ts';
 import { rebuildHistory } from '../../src/chat/history.ts';
 import type { Chat } from '#/session';
+
+/** The quest section of a resolved game context, if it kept one. */
+const decodeQuestSection = Schema.decodeUnknownSync(
+  Schema.Struct({ sections: Schema.Struct({ quests: Schema.optional(Schema.Unknown) }) }),
+);
 
 test('automatic context contains only fundamental character and location data from this message', () => {
   const input = {
@@ -79,8 +84,7 @@ test('quest revisions reuse only a validated summary for the same character and 
   cache.resolve(context);
   const { quests: _quests, ...sections } = context.sections;
   const compact = { ...context, capturedAt: 105, sections };
-  const questSection = (value: unknown) =>
-    (value as { sections: { quests?: unknown } }).sections.quests;
+  const questSection = (value: unknown) => decodeQuestSection(value).sections.quests;
   assert.deepEqual(questSection(cache.resolve(compact)), summary);
   assert.equal(basicGameContext(cache.resolve(compact)).sections.quests, undefined);
   assert.equal(questSection(cache.resolve({ ...compact, questRevision: 2 })), undefined);

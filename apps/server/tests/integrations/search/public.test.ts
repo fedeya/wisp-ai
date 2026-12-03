@@ -9,6 +9,7 @@ import {
   verifiedWebResult,
 } from '../../../src/integrations/search/public.ts';
 import { bodyJson, chatgpt, completed } from './fixtures.ts';
+import { match } from '../../support.ts';
 
 const url = 'https://github.com/fusionpit/WhatsTraining';
 const response = {
@@ -37,7 +38,7 @@ it.effect('ChatGPT searches globally with citations and explicit version instruc
       tool_choice: 'required',
       include: ['web_search_call.action.sources'],
       input: [{ content: [{ text: 'Forever mage Invisibility training' }] }],
-      instructions: expect.stringContaining('game version'),
+      instructions: match.stringContaining('game version'),
     });
     expect(body).not.toHaveProperty('reasoning');
     expect(result).toMatchObject({
@@ -219,10 +220,10 @@ it.effect('ChatGPT receives the chosen research depth and bounds returned findin
     const body = request && bodyJson(request);
     expect(body).toMatchObject({ model: 'gpt-6.1-sol', reasoning: { effort: 'medium' } });
     expect(body).toMatchObject({
-      instructions: expect.stringContaining('at most 3 targeted search queries'),
+      instructions: match.stringContaining('at most 3 targeted search queries'),
     });
     expect(body).toMatchObject({
-      instructions: expect.stringContaining('up to 2 useful findings within 120 seconds'),
+      instructions: match.stringContaining('up to 2 useful findings within 120 seconds'),
     });
     expect(body).toMatchObject({
       input: [

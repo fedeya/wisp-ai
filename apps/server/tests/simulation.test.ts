@@ -70,7 +70,15 @@ const input = { plans: [frostbolt] };
 const playerOf = <P>(request: { raid: { parties: { players: P[] }[] } }) =>
   first(first(request.raid.parties).players);
 
+/** An equipped item as the addon reads it. */
+interface GearItem {
+  slot: number;
+  id: number;
+  link: string;
+}
+
 export function mageSnapshot(level = 11) {
+  const items: GearItem[] = [];
   return {
     sections: {
       character: {
@@ -94,11 +102,12 @@ export function mageSnapshot(level = 11) {
       },
       gear: {
         status: 'available',
-        data: { items: [] as { slot: number; id: number; link: string }[] },
+        data: { items },
       },
     },
   };
 }
+type MageSnapshot = ReturnType<typeof mageSnapshot>;
 
 // Read once while the suite loads, before any Effect runs.
 const classMetadata = Schema.decodeSync(
@@ -397,22 +406,22 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       Effect.gen(function* () {
         const simulator = yield* Simulation.Simulator;
         const cases = [
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.character.data.class = 'UNKNOWN';
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.character.data.level = 0;
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.character.data.game = 'Classic';
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.talents.data.selected = [{ id: 999999, rank: 1 }];
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.gear.status = 'unavailable';
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.gear.data.items = [{ id: 99999999, slot: 1, link: 'item:99999999' }];
           },
         ];
@@ -432,19 +441,19 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
       Effect.gen(function* () {
         const simulator = yield* Simulation.Simulator;
         const cases = [
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.character.data.level = 61;
           },
-          (s: any) => {
-            delete s.sections.character.data.raceToken;
+          (s: MageSnapshot) => {
+            Reflect.deleteProperty(s.sections.character.data, 'raceToken');
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.talents.data.selected = [{ id: 11070, rank: 6 }];
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.spells.data.known = [{ id: 1.5 }];
           },
-          (s: any) => {
+          (s: MageSnapshot) => {
             s.sections.gear.data.items = [{ id: 1, slot: 20, link: 'item:1' }];
           },
         ];
@@ -457,7 +466,7 @@ layer(simulatorWith(NodeChildProcessSpawner.layer))('Simulator', (it) => {
             'Fresh, complete Forever character, raceToken, talents, spells and gear readings are required. Reload the addon if needed.',
           );
         }
-        const incomplete: any = mageSnapshot();
+        const incomplete = mageSnapshot();
         incomplete.sections.gear.status = 'unavailable';
         const fromSnapshot = yield* simulator.run(incomplete, { catalogOnly: true });
         assert.equal(fromSnapshot.status, 'unavailable');

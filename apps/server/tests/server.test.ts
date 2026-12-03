@@ -1,4 +1,4 @@
-import { test, expect, vi } from 'vitest';
+import { assert, test, expect, vi } from 'vitest';
 import {
   ConfigProvider,
   Context,
@@ -26,7 +26,7 @@ import { SessionState } from '#/session';
 import type { Chat } from '#/session';
 import { gameEvent } from './game-event-fixture.ts';
 import { UPLINK_KIND, encodeMessage, replaceUplink } from '@wisp/wow-bridge/mailbox';
-import { statusSchema } from '@wisp/protocol/desktop';
+import { modelSchema, statusSchema } from '@wisp/protocol/desktop';
 import { newChat } from '#/chat';
 import { ModelHost } from '@wisp/agent/contract/agent-rpc';
 import * as AgentWebSearch from '@wisp/agent/contract/web-search';
@@ -39,6 +39,19 @@ const decodeIdentity = Schema.decodeUnknownSync(
     Schema.Struct({ port: Schema.Number, token: Schema.String, pid: Schema.Number }),
   ),
 );
+const decodeConfig = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ wow: Schema.String })),
+);
+const decodeJsonObject = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeSavedConnection = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }));
+const decodeModels = Schema.decodeUnknownSync(Schema.Struct({ models: Schema.Array(modelSchema) }));
+
+/** The port, token and pid the server wrote for the desktop. */
+async function readIdentity(dataDirectory: string) {
+  return decodeIdentity(await readFile(path.join(dataDirectory, 'runtime/desktop.json'), 'utf8'));
+}
 
 async function fixture(configured = true, env: Record<string, string> = {}) {
   const dataDirectory = await mkdtemp(path.join(tmpdir(), 'wisp-runtime-'));
@@ -133,16 +146,15 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
     const started = await start(f);
     server = started;
     const state = () => Effect.runSync(started.session.get);
-    const { port, token } = JSON.parse(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const { port, token } = await readIdentity(f.dataDirectory);
     async function request(route: string, body?: unknown) {
       const response = await fetch(`http://127.0.0.1:${port}${route}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      return { status: response.status, data: await response.json() };
+      const data: unknown = await response.json();
+      return { status: response.status, data };
     }
     const transport = (action: 'pause' | 'resume', wow?: string) =>
       request('/addon/transport', { action, wow });
@@ -170,7 +182,7 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
       status: 400,
       data: { error: 'The Wisp addon is missing from the selected WoW folder.' },
     });
-    expect(JSON.parse(await readFile(config, 'utf8')).wow).toBe(first.folder);
+    expect(decodeConfig(await readFile(config, 'utf8')).wow).toBe(first.folder);
 
     // Failed installs can restore the previous folder. Successful installs switch it.
     expect((await transport('resume')).status).toBe(200);
@@ -178,9 +190,9 @@ test('addon maintenance switches WoW folders without stopping the agent or the d
     await first.hello('old-folder', 3);
     await second.hello('second', 4);
     await vi.waitFor(() => expect(state().activeTransport).toBe('second'), { timeout: 3000 });
-    expect(JSON.parse(await readFile(config, 'utf8')).wow).toBe(second.folder);
+    expect(decodeConfig(await readFile(config, 'utf8')).wow).toBe(second.folder);
     expect((await request('/status')).status).toBe(200);
-    expect((await request('/status')).data.ready).toBe(true);
+    expect(decodeStatus((await request('/status')).data).ready).toBe(true);
   } finally {
     await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
@@ -194,9 +206,7 @@ test('a fresh addon installation starts before a default model is selected', asy
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(f);
-    const identity = JSON.parse(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const identity = await readIdentity(f.dataDirectory);
     const response = await fetch(`http://127.0.0.1:${identity.port}/status`, {
       headers: { authorization: 'Bearer ' + identity.token },
     });
@@ -228,7 +238,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
   );
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input) === 'https://api.exa.ai/search') {
-      exaRequests.push(JSON.parse(String(init?.body)));
+      exaRequests.push(decodeJsonObject(String(init?.body)));
       return exa();
     }
     if (String(input).startsWith('https://mcp.exa.ai/')) {
@@ -244,9 +254,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(f);
-    const identity = JSON.parse(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const identity = await readIdentity(f.dataDirectory);
     const desktop = async (route: string, body?: unknown) => {
       const r = await actualFetch(`http://127.0.0.1:${identity.port}${route}`, {
         method: body ? 'POST' : 'GET',
@@ -254,14 +262,17 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
         body: body ? JSON.stringify(body) : undefined,
       });
       expect(r.ok).toBe(true);
-      return r.json();
+      const data: unknown = await r.json();
+      return data;
     };
-    const { id } = await desktop('/connections/save', {
-      provider: 'compatible',
-      name: 'Local',
-      baseURL: 'http://localhost:1234/v1',
-      models: [{ id: 'local', contextWindow: 64000 }],
-    });
+    const { id } = decodeSavedConnection(
+      await desktop('/connections/save', {
+        provider: 'compatible',
+        name: 'Local',
+        baseURL: 'http://localhost:1234/v1',
+        models: [{ id: 'local', contextWindow: 64000 }],
+      }),
+    );
     server.receive(gameEvent({ type: 'hello', session: 'live', seq: 1, at: 1 }));
     const chat: Chat = {
       ...newChat('search-chat', 'live'),
@@ -324,7 +335,7 @@ test('an API chat searches Wowhead through Exa without a ChatGPT account', async
     });
     expect(exa).toHaveBeenCalledTimes(2);
     setStatus('done');
-    const status = await desktop('/status');
+    const status = decodeStatus(await desktop('/status'));
     expect(status.auth.status).toBe('signed_out');
     expect(status.search).toEqual({ provider: 'auto', hasExaKey: true });
     expect(JSON.stringify(status)).not.toContain('private-exa-key');
@@ -346,9 +357,7 @@ test('the assembled runtime serves validated status, receives packets, persists 
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(f);
-    const identity = JSON.parse(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const identity = await readIdentity(f.dataDirectory);
     const response = await fetch(`http://127.0.0.1:${identity.port}/status`, {
       headers: { authorization: 'Bearer ' + identity.token },
     });
@@ -369,7 +378,7 @@ test('the assembled runtime serves validated status, receives packets, persists 
       ),
     );
     expect(saved.map((chat: { id: string }) => chat.id)).toContain('chat');
-    expect(saved.find((chat: { id: string }) => chat.id === 'chat')!.messages).toEqual([
+    expect(saved.find((chat: { id: string }) => chat.id === 'chat')?.messages).toEqual([
       { role: 'user', text: 'Hello' },
     ]);
     expect(saved.map((chat: { id: string }) => chat.id)).not.toContain('draft');
@@ -385,9 +394,7 @@ test('the desktop stop opens stopping and asks main to stop once its response ha
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(f);
-    const identity = decodeIdentity(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const identity = await readIdentity(f.dataDirectory);
     expect(identity.pid).toBe(process.pid);
     expect(await readFile(path.join(f.dataDirectory, 'runtime/bridge.pid'), 'utf8')).toBe(
       String(process.pid),
@@ -409,13 +416,16 @@ test('an occupied desktop port falls back to a free one the desktop can reach', 
   const f = await fixture();
   const occupied = createServer();
   await new Promise<void>((resolve) => occupied.listen(0, '127.0.0.1', resolve));
-  const port = (occupied.address() as { port: number }).port;
+  const address = occupied.address();
+  assert(
+    address !== null && typeof address !== 'string',
+    'The occupied server listens on a TCP port.',
+  );
+  const { port } = address;
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(f, { ...f.options, desktopPort: port });
-    const desktop = JSON.parse(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const desktop = await readIdentity(f.dataDirectory);
     expect(desktop.port).not.toBe(port);
     const missing = await Effect.runPromise(
       Effect.flip(Effect.flatMap(ModelHost, (host) => host.selected('missing'))).pipe(
@@ -454,9 +464,7 @@ test('desktop API saves a provider and model without WoW', async () => {
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
     server = await start(f);
-    const identity = JSON.parse(
-      await readFile(path.join(f.dataDirectory, 'runtime/desktop.json'), 'utf8'),
-    );
+    const identity = await readIdentity(f.dataDirectory);
     async function request(route: string, body?: unknown) {
       const response = await fetch(`http://127.0.0.1:${identity.port}${route}`, {
         method: body === undefined ? 'GET' : 'POST',
@@ -464,43 +472,49 @@ test('desktop API saves a provider and model without WoW', async () => {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       expect(response.ok).toBe(true);
-      return response.json();
+      const data: unknown = await response.json();
+      return data;
     }
-    const { id } = await request('/connections/save', {
-      provider: 'compatible',
-      name: 'Local model',
-      baseURL: 'http://localhost:1234/v1',
-      models: [
-        { id: 'local-test', contextWindow: 64000 },
-        { id: 'local-other', contextWindow: 32000 },
-      ],
-    });
-    const { models } = await request('/auth/models');
+    const { id } = decodeSavedConnection(
+      await request('/connections/save', {
+        provider: 'compatible',
+        name: 'Local model',
+        baseURL: 'http://localhost:1234/v1',
+        models: [
+          { id: 'local-test', contextWindow: 64000 },
+          { id: 'local-other', contextWindow: 32000 },
+        ],
+      }),
+    );
+    const { models } = decodeModels(await request('/auth/models'));
+    const [defaultModel, otherModel] = models;
+    expect(defaultModel).toBeDefined();
+    expect(otherModel).toBeDefined();
     expect(models).toMatchObject([
       { slug: `connection:${id}:local-test`, efforts: [] },
       { slug: `connection:${id}:local-other`, efforts: [] },
     ]);
     // Without a saved model the default is the first; the saved one wins as soon as it is saved.
-    expect(decodeStatus(await request('/status')).model).toBe(models[0].slug);
+    expect(decodeStatus(await request('/status')).model).toBe(defaultModel?.slug);
     // A flag override and the model are saved to the same config.local.json.
     await request('/features/set', { id: 'ask_wisp_moments', enabled: false });
-    await request('/auth/model', { model: models[1].slug });
+    await request('/auth/model', { model: otherModel?.slug });
     const status = decodeStatus(await request('/status'));
-    expect(status.model).toBe(models[1].slug);
+    expect(status.model).toBe(otherModel?.slug);
     expect(status).toMatchObject({ ready: true, gameConnected: false, modelConnected: true });
     expect(status.auth.status).toBe('signed_out');
     expect(status.features.flags).toContainEqual(
       expect.objectContaining({ id: 'ask_wisp_moments', enabled: false, override: false }),
     );
     expect(
-      JSON.parse(await readFile(path.join(f.dataDirectory, 'config.local.json'), 'utf8')),
+      decodeJsonObject(await readFile(path.join(f.dataDirectory, 'config.local.json'), 'utf8')),
     ).toEqual({
       features: { ask_wisp_moments: false },
-      model: models[1].slug,
+      model: otherModel?.slug,
     });
     expect(status.connections[0]?.models[0]?.contextWindow).toBe(64000);
     await request('/connections/remove', { id });
-    expect((await request('/status')).modelConnected).toBe(false);
+    expect(decodeStatus(await request('/status')).modelConnected).toBe(false);
   } finally {
     await server?.stop();
     await rm(f.dataDirectory, { recursive: true, force: true });
